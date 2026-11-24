@@ -1,0 +1,10 @@
+private/
+.env*
+!.env.r7.example
+.git/
+node_modules/
+test-results/
+playwright-report/
+.patrol-tmp/
+.superpowers/
+.DS_Store

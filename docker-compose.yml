@@ -1,0 +1,25 @@
+services:
+  runner:
+    build:
+      context: .
+      dockerfile: docker/runner/Dockerfile
+      args:
+        R7_BUILD_REVISION: ${R7_BUILD_REVISION:-}
+    environment:
+      TZ: Europe/Moscow
+      BASE_URL: ${BASE_URL:-}
+      CORP_LOGIN_HOST: ${CORP_LOGIN_HOST:-}
+      R7_USER1_LOGIN: ${R7_USER1_LOGIN:-}
+      R7_USER1_PASSWORD: ${R7_USER1_PASSWORD:-}
+      R7_USER1_FULL_NAME: ${R7_USER1_FULL_NAME:-}
+      R7_USER2_LOGIN: ${R7_USER2_LOGIN:-}
+      R7_USER2_PASSWORD: ${R7_USER2_PASSWORD:-}
+      R7_USER2_FULL_NAME: ${R7_USER2_FULL_NAME:-}
+      R7_USER3_LOGIN: ${R7_USER3_LOGIN:-}
+      R7_USER3_PASSWORD: ${R7_USER3_PASSWORD:-}
+      R7_USER3_FULL_NAME: ${R7_USER3_FULL_NAME:-}
+    init: true
+    ipc: host
+    volumes:
+      - ./private/auth:/app/private/auth
+      - ./private/runs:/app/private/runs

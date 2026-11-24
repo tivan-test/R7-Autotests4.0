@@ -1,0 +1,344 @@
+import { expect, spyOn, test } from 'bun:test';
+import * as crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { refreshSnapshot, readCurrentSnapshot, readSnapshotPair, writeSnapshotPair } from '../runner/backup';
+import { Juxt, type ReadTool } from '../runner/juxt';
+import type { Snapshot } from '../runner/safe-export';
+import { verifyWebPcSnapshot } from '../runner/web-pc-snapshot';
+import manifest from '../catalog/web-pc.json';
+
+const inputColumns: Snapshot['schema']['columns'] = [
+  { id: 'id', name: 'ID', type: 'text' },
+  { id: 'select', name: 'Автотест', type: 'select' },
+  { id: 'pre', name: 'Предусловие', type: 'multilineText' },
+  { id: 'post', name: 'Постусловие', type: 'multilineText' },
+  { id: 'steps', name: 'Шаги', type: 'multilineText' },
+  { id: 'journal', name: 'Журнал', type: 'url' },
+  { id: 'new', name: 'Новая колонка', type: 'text' },
+  { id: 'feedback', name: 'Обратная связь от агента', type: 'multilineText' },
+  { id: 'r7_coverage_smoke', name: 'Связанные автотесты · web-pc', type: 'reference', referenceMultiple: true, referenceDocumentId: 3282, referenceDisplayColumnId: 'id' },
+];
+const registryColumns: Snapshot['schema']['columns'] = [
+  inputColumns[0], inputColumns[2], inputColumns[3],
+  { id: 'kind', name: 'Вид', type: 'select' },
+  { id: 'result', name: 'Фактический прогон', type: 'select' },
+  { id: 'checked', name: 'Последняя проверка', type: 'datetime' },
+];
+const uuid = (n: number) => '11111111-1111-1111-1111-' + String(n).padStart(12, '0');
+const journal = 'https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3300';
+const time = '2026-11-24T12:00:00Z';
+const registry = manifest.tests.map(test => ({
+  id: test.registryRowId,
+  data: { id: test.id, kind: 'smoke', result: 'Работает', checked: time },
+}));
+const requiredInputRows = manifest.tests.filter(test => test.role === 'smoke').map(test => {
+  const source = readFileSync(new URL('../../' + test.file, import.meta.url), 'utf8');
+  const id = /^\/\/ Источник:.*строка ([\da-f-]+)$/im.exec(source)![1];
+  return { id, data: { select: 'Готово', feedback: journal, r7_coverage_smoke: [
+    { id: registry.find(row => row.data.id === test.id)!.id, label: test.id },
+  ] } };
+});
+const sm1Uuid = registry.find(row => row.data.id === 'SM-0001')!.id;
+const data = {
+  id: 'Ручной-42', select: null, pre: 'условие\nвторая строка', post: 'нет',
+  steps: 'Автор | шаг\nследующий шаг', journal, new: 'произвольное поле',
+  r7_coverage_smoke: [{ id: sm1Uuid, label: 'SM-0001' }],
+};
+function fixture(problem?: 'page' | 'duplicate') {
+  const offsets: number[] = [];
+  const client = new Juxt('test-token');
+  client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) => {
+    const { documentId, offset, limit } = args;
+    const input = documentId === 3288;
+    if (tool === 'datatable_get_schema') return { documentId, columns: input ? inputColumns : registryColumns } as T;
+    expect(limit).toBe(100);
+    if (input) offsets.push(Number(offset));
+    const rows = input && problem
+      ? offset === 0 ? Array.from({ length: 100 }, (_, i) => ({ id: uuid(i), data }))
+        : problem === 'duplicate' ? [{ id: uuid(0), data }] : (() => { throw Error('page failed'); })()
+      : input ? [{ id: uuid(0), data }, ...requiredInputRows] : registry;
+    return { documentId, offset, limit, rows } as T;
+  };
+  return { client, offsets };
+}
+
+test('exports all live columns, preserves typed blanks, references, journal and multiline values', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-export-'));
+  try {
+    const { client } = fixture();
+    await refreshSnapshot(root, client, () => time);
+    const { input, webPc, directory } = await readCurrentSnapshot(root);
+    expect(input.rows[0].data).toEqual(data);
+    expect(input.schema.columns).toEqual(inputColumns);
+    expect(input.exportedAt).toBe(time);
+    expect(webPc.rows.find(row => row.data.id === 'SM-0001')?.id).toBe(sm1Uuid);
+    const md = await readFile(join(directory, 'input.md'), 'utf8');
+    expect(md).toContain('Автор \\| шаг<br>следующий шаг');
+    expect(md).toContain('условие<br>вторая строка | нет');
+    expect(md).toContain('Ручной-42 |  |');
+    expect(md).toContain('Новая колонка');
+    expect(md).toContain('произвольное поле');
+    expect(md).toContain(journal.replace('&', '&amp;'));
+    expect(md).toContain('SM-0001 (' + sm1Uuid + ')');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test.each(['page', 'duplicate'] as const)('second-page %s leaves pointer and all four files untouched', async problem => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-export-'));
+  try {
+    await refreshSnapshot(root, fixture().client, () => time);
+    const { directory } = await readCurrentSnapshot(root);
+    const files = await readdir(directory);
+    expect(files).toHaveLength(4);
+    const pointer = await readFile(join(root, 'current.json'));
+    const before = await Promise.all(files.map(file => readFile(join(directory, file))));
+    const { client, offsets } = fixture(problem);
+    await expect(refreshSnapshot(root, client, () => time)).rejects.toThrow(problem === 'page' ? 'page failed' : /повтор/);
+    expect(offsets.slice(0, 2)).toEqual([0, 100]);
+    expect(await readFile(join(root, 'current.json'))).toEqual(pointer);
+    expect(await Promise.all(files.map(file => readFile(join(directory, file))))).toEqual(before);
+    expect(await readdir(root)).toHaveLength(2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('stored Markdown is checked against the JSON source', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-export-'));
+  try {
+    await refreshSnapshot(root, fixture().client, () => time);
+    const { directory } = await readCurrentSnapshot(root);
+    await writeFile(join(directory, 'input.md'), 'утраченные поля');
+    await expect(readCurrentSnapshot(root)).rejects.toThrow(/Markdown/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('rereads both tables when stable pagination still observes a changed value', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-export-'));
+  try {
+    const { client } = fixture();
+    const call = client.call.bind(client);
+    let inputSchemaReads = 0;
+    let registrySchemaReads = 0;
+    client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) => {
+      const result = await call<T>(tool, args);
+      if (tool === 'datatable_get_schema') {
+        if (args.documentId === 3288) inputSchemaReads++;
+        else registrySchemaReads++;
+      } else if (args.documentId === 3288 && inputSchemaReads >= 2) {
+        const page = result as { rows: { data: typeof data }[] };
+        page.rows[0].data = { ...data, new: 'обновлено' };
+      }
+      return result;
+    };
+    await refreshSnapshot(root, client, () => time);
+    expect(inputSchemaReads).toBe(4);
+    expect(registrySchemaReads).toBe(4);
+    expect((await readCurrentSnapshot(root)).input.rows[0].data.new).toBe('обновлено');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('unsupported column leaves the last complete snapshot selected', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-export-'));
+  try {
+    await refreshSnapshot(root, fixture().client, () => time);
+    const pointer = await readFile(join(root, 'current.json'));
+    const { client } = fixture();
+    const call = client.call.bind(client);
+    client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) =>
+      tool === 'datatable_get_schema' && args.documentId === 3282
+        ? { documentId: 3282, columns: [...registryColumns, { id: 'unsupported', name: 'Особое поле', type: 'unknown' }] } as T
+        : call<T>(tool, args);
+    await expect(refreshSnapshot(root, client, () => time)).rejects.toThrow(/3282.*Особое поле/);
+    expect(await readFile(join(root, 'current.json'))).toEqual(pointer);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('trusted import preserves original timestamps and rechecks the whole pair', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-export-'));
+  const dest = await mkdtemp(join(tmpdir(), 'r7-import-'));
+  try {
+    const source = await refreshSnapshot(root, fixture().client, () => time);
+    const pair = await readSnapshotPair(source, []);
+    await writeSnapshotPair(dest, pair);
+    const { input, webPc } = await readCurrentSnapshot(dest);
+    expect({ input, webPc }).toEqual(pair);
+    expect(input.exportedAt).toBe(time);
+    expect(webPc.exportedAt).toBe(time);
+  } finally {
+    await Promise.all([rm(root, { recursive: true, force: true }), rm(dest, { recursive: true, force: true })]);
+  }
+});
+
+test('registry Git links may be empty or point to the matching test', async () => {
+  const snapshot = await readCurrentSnapshot();
+  const column = snapshot.webPc.schema.columns.find(column => column.name === 'Git code')!.id;
+  const spec = manifest.tests[0];
+  const row = snapshot.webPc.rows.find(row => row.id === spec.registryRowId)!;
+  row.data[column] = 'https://github.com/tivan-test/R7-Autotests4.0/blob/main/' + spec.file;
+  await verifyWebPcSnapshot(snapshot);
+  row.data[column] = 'https://github.com/tivan-test/R7-Autotests4.0/blob/main/' + manifest.tests[1].file;
+  await expect(verifyWebPcSnapshot(snapshot)).rejects.toThrow('Git code');
+});
+
+test('changing the registry UUID and its input link together still fails the historical check', async () => {
+  const snapshot = await readCurrentSnapshot();
+  const id = snapshot.webPc.schema.columns.find(column => column.name === 'ID')!.id;
+  const registry = snapshot.webPc.rows.find(row => row.data[id] === 'SM-0001')!;
+  const source = snapshot.input.rows.find(row => (row.data.r7_coverage_smoke as { id: string }[] | undefined)
+    ?.some(link => link.id === registry.id))!;
+  registry.id = uuid(999);
+  source.data.r7_coverage_smoke = [{ id: registry.id, label: 'SM-0001' }];
+  await expect(verifyWebPcSnapshot(snapshot)).rejects.toThrow(/исторический UUID SM-0001/);
+});
+
+test('lookup tables and MCP methods outside the read scope are rejected locally', async () => {
+  const client = new Juxt('test-token');
+  await expect(client.call('datatable_get_schema', { documentId: 3345 })).rejects.toThrow(/только чтение/);
+  await expect(client.call('doc_upsert' as ReadTool, { documentId: 3288 })).rejects.toThrow(/только чтение/);
+});
+
+test('pagination requests an empty page after a full page without continuation metadata', async () => {
+  const { client, offsets } = fixture();
+  const call = client.call.bind(client);
+  client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) => {
+    const result = await call<T>(tool, args);
+    if (tool === 'datatable_get_rows' && args.documentId === 3288) {
+      const page = result as { rows: unknown[] };
+      page.rows = args.offset === 0 ? Array.from({ length: 100 }, (_, i) => ({ id: uuid(i), data })) : [];
+    }
+    return result;
+  };
+  expect(await client.rows(3288, ['id'])).toHaveLength(100);
+  expect(offsets).toEqual([0, 100]);
+});
+
+test('diagnostic secrets are removed from JSON and Markdown without changing the author’s conditions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-export-'));
+  try {
+    const { client } = fixture();
+    const call = client.call.bind(client);
+    const secret = 'fixture-secret-123';
+    const diagnostic = `Шаг завершился\nAuthorization: Bearer ${secret}\nсверка сохранена`;
+    client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) => {
+      const result = await call<T>(tool, args);
+      if (tool === 'datatable_get_rows' && args.documentId === 3288) {
+        const page = result as { rows: { data: typeof data }[] };
+        page.rows[0].data = { ...data, new: diagnostic };
+      }
+      return result;
+    };
+    const directory = await refreshSnapshot(root, client, () => time, [secret]);
+    for (const file of ['input.json', 'input.md']) {
+      const saved = await readFile(join(directory, file), 'utf8');
+      expect(saved).not.toContain(secret);
+      expect(saved).toContain('REDACTED');
+    }
+    expect((await readCurrentSnapshot(root)).input.rows[0].data.pre).toBe(data.pre);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test.each(['missing setup', 'coordinated UUID change'] as const)('activation rejects %s without changing the stored pair', async problem => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-activate-'));
+  try {
+    const original = await readCurrentSnapshot();
+    const directory = await writeSnapshotPair(root, { input: original.input, webPc: original.webPc });
+    const paths = [join(root, 'current.json'), ...(await readdir(directory)).map(file => join(directory, file))];
+    expect(paths).toHaveLength(5);
+    const before = await Promise.all(paths.map(path => readFile(path)));
+    const changed = structuredClone({ input: original.input, webPc: original.webPc });
+    const id = changed.webPc.schema.columns.find(column => column.name === 'ID')!.id;
+    if (problem === 'missing setup') changed.webPc.rows = changed.webPc.rows.filter(row => row.data[id] !== 'SM-0000');
+    else {
+      const registry = changed.webPc.rows.find(row => row.data[id] === 'SM-0001')!;
+      const ref = changed.input.rows.flatMap(row => row.data.r7_coverage_smoke as { id: string }[] ?? [])
+        .find(ref => ref.id === registry.id)!;
+      registry.id = ref.id = uuid(999);
+    }
+    const expected = problem === 'missing setup' ? /SM-0000/ : /исторический UUID SM-0001/;
+    const source = await mkdtemp(join(tmpdir(), 'r7-source-'));
+    try {
+      await writeFile(join(source, 'input.json'), JSON.stringify(changed.input));
+      await writeFile(join(source, 'web-pc.json'), JSON.stringify(changed.webPc));
+      await expect(writeSnapshotPair(root, await readSnapshotPair(source, []))).rejects.toThrow(expected);
+    } finally {
+      await rm(source, { recursive: true, force: true });
+    }
+    const client = new Juxt('test-token');
+    client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) => {
+      const table = args.documentId === 3288 ? changed.input : changed.webPc;
+      if (tool === 'datatable_get_schema') return table.schema as T;
+      const offset = Number(args.offset);
+      const limit = Number(args.limit);
+      return { offset, limit, hasMore: offset + limit < table.rows.length, rows: table.rows.slice(offset, offset + limit) } as T;
+    };
+    await expect(refreshSnapshot(root, client, () => time)).rejects.toThrow(expected);
+    expect(await Promise.all(paths.map(path => readFile(path)))).toEqual(before);
+    expect(await readdir(root)).toHaveLength(2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a directory name collision preserves the current pointer and every file of the existing export', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-activate-'));
+  const forcedUuid = '12345678-1111-1111-1111-111111111111';
+  const random = spyOn(crypto, 'randomUUID').mockReturnValue(forcedUuid as ReturnType<typeof crypto.randomUUID>);
+  try {
+    const { input, webPc } = await readCurrentSnapshot();
+    const directory = await writeSnapshotPair(root, { input, webPc });
+    const paths = [join(root, 'current.json'), ...(await readdir(directory)).map(file => join(directory, file))];
+    expect(paths).toHaveLength(5);
+    const before = await Promise.all(paths.map(path => readFile(path)));
+    const foreignPointer = join(root, '.' + basename(directory) + '.json');
+    await writeFile(foreignPointer, 'указатель другого экспорта');
+    await expect(writeSnapshotPair(root, { input, webPc })).rejects.toThrow();
+    expect(await Promise.all(paths.map(path => readFile(path)))).toEqual(before);
+    expect(await readFile(foreignPointer, 'utf8')).toBe('указатель другого экспорта');
+    expect(await readdir(root)).toHaveLength(3);
+  } finally {
+    random.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('failed pointer publication cleans only this attempt and preserves the previous snapshot', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-activate-'));
+  try {
+    const { input, webPc } = await readCurrentSnapshot();
+    const directory = await writeSnapshotPair(root, { input, webPc });
+    const pointer = join(root, 'current.json');
+    const paths = [pointer, ...(await readdir(directory)).map(file => join(directory, file))];
+    expect(paths).toHaveLength(5);
+    const before = await Promise.all(paths.map(path => readFile(path)));
+    const contents = await readdir(root);
+    const originalRename = fs.rename;
+    const rename = spyOn(fs, 'rename').mockImplementation(async (source, destination) => {
+      if (destination === pointer) throw Error('pointer publication failed');
+      return originalRename(source, destination);
+    });
+    try {
+      await expect(writeSnapshotPair(root, { input, webPc })).rejects.toThrow('pointer publication failed');
+    } finally {
+      rename.mockRestore();
+    }
+    expect(await Promise.all(paths.map(path => readFile(path)))).toEqual(before);
+    expect(await readdir(root)).toEqual(contents);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

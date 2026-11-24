@@ -1,0 +1,229 @@
+import { expect, test } from 'bun:test';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join } from 'node:path';
+import manifest from '../catalog/web-pc.json';
+import { buildRunResult, parsePlaywrightReport } from '../runner/run-result';
+
+const revision = '1234567890abcdef1234567890abcdef12345678';
+const project = join(import.meta.dir, '../..');
+
+test('selected Runner operations retain setup, every attempt and their private diagnostics', () => {
+  const root = mkdtempSync(join(tmpdir(), 'r7-results-'));
+  try {
+    mkdirSync(join(root, 'automation'));
+    cpSync(join(project, 'package.json'), join(root, 'package.json'));
+    for (const part of ['runner', 'catalog', 'settings.env']) {
+      cpSync(join(project, 'automation', part), join(root, 'automation', part), { recursive: true });
+    }
+    symlinkSync(join(project, 'node_modules'), join(root, 'node_modules'), 'dir');
+    symlinkSync(join(project, 'automation/snapshots'), join(root, 'automation/snapshots'), 'dir');
+    writeFileSync(join(root, 'playwright.config.ts'), `
+      export default { testDir: './tests/web-pc', globalSetup: './global-setup.ts', projects: [
+        { name: 'setup', testMatch: /\\.setup\\.ts/ },
+        { name: 'chromium', testMatch: /\\.spec\\.ts/, dependencies: ['setup'] },
+      ] };
+    `);
+    writeFileSync(join(root, 'global-setup.ts'), `
+      export default () => {
+        if (process.env.BASE_URL.endsWith(':9')) process.exit(17);
+        if (process.env.BASE_URL.endsWith(':10')) { process.stdout.write('{oops'); process.stderr.write('echo SM'); process.exit(18); }
+        if (process.env.BASE_URL.endsWith(':11')) process.kill(process.ppid, 'SIGINT');
+        const port = new URL(process.env.BASE_URL).port;
+        if (!['12', '13', '14', '15'].includes(port)) return;
+        const attempt = { workerIndex: 0, retry: 0, status: 'passed', duration: 1,
+          startTime: '2026-11-24T08:00:00.000Z', annotations: [], attachments: [], errors: [] };
+        const spec = (title, file, projectName, extra = {}) => ({ title, file,
+          tests: [{ projectName, annotations: [], expectedStatus: 'passed', results: [{ ...attempt, ...extra }] }] });
+        const setup = spec('SM-0000 Fixture', 'setup/SM-0000-login.setup.ts', 'setup');
+        const file = 'smoke/SM-0001-chats-section.spec.ts';
+        const product = spec('SM-0001 Fixture', file, 'chromium', port === '12' ?
+          { steps: [{ title: 'outer', error: {}, steps: [null] }] } :
+          port === '14' ? { status: 'failed', error: { message: 123 } } : {});
+        const extras = port === '13' ? [
+          spec('SM-0002 Fixture', 'smoke/SM-0002-calls-section.spec.ts', 'chromium'),
+          spec('SM-0001 Fixture', file, 'firefox'),
+        ] : port === '15' ? [
+          spec('SM-0001 Second record', file, 'chromium'),
+          spec('Invalid title echo SM', 'smoke/unknown.spec.ts', '__proto__'),
+          spec('SM-0999 Unknown ID', 'smoke/SM-0999-unknown.spec.ts', 'chromium'),
+        ] : [];
+        process.stdout.write(JSON.stringify({ errors: [], suites: [{ specs: [setup, product, ...extras] }] }));
+        process.exit(0);
+      };
+    `);
+    for (const { id, role, file } of manifest.tests) {
+      const target = join(root, file);
+      mkdirSync(dirname(target), { recursive: true });
+      const body = role === 'setup' ? `
+        if (process.env.BASE_URL.endsWith(':8')) {
+          await test.step('Авторский шаг входа', () => { throw Error('fixture login failure'); });
+        }
+      ` : id === 'SM-0001' ? `
+        if (process.env.BASE_URL.endsWith(':6')) test.skip(true, 'Fixture skip reason');
+        if (process.env.BASE_URL.endsWith(':7')) test.skip(true);
+        if (process.env.BASE_URL.endsWith(':3') || (process.env.BASE_URL.endsWith(':4') && !info.retry)) {
+          const file = info.outputPath('SM-fixture.txt');
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, 'private artifact');
+          await info.attach('diagnostic', { path: file, contentType: 'text/plain' });
+          const shot = info.outputPath('fixture.png');
+          writeFileSync(shot, Buffer.from('89504e470d0a1a0a', 'hex'));
+          await info.attach('screenshot', { path: shot, contentType: 'image/png' });
+          await withTestCleanup({
+            testInfo: info,
+            page: { screenshot: async () => { throw Error('fixture has no browser'); } },
+            cleanup: () => { throw Error('fixture cleanup failure'); },
+          }, () => test.step('2. Авторский шаг', () => { throw Error('echo SM'); }));
+        }
+      ` : '';
+      writeFileSync(target, `
+        import { test } from '@playwright/test';
+        import { mkdirSync, writeFileSync } from 'node:fs';
+        import { dirname } from 'node:path';
+        import { withTestCleanup } from '../../../automation/runner/test-cleanup';
+        test('${id} Fixture', { tag: ['@${role === 'setup' ? 'smoke' : role}', '@accounts-1'] }, async ({}, info) => { ${body} });
+      `);
+    }
+
+    const runs = join(root, 'private/runs/run');
+    const operations = new Set<string>();
+    function run(port: number, code: number, prepared = true, buildRevision = revision) {
+      const env = { PATH: process.env.PATH, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}`,
+        R7_BUILD_REVISION: buildRevision, CORP_LOGIN_HOST: '127.0.0.1',
+        R7_USER1_LOGIN: 'fixture-user', R7_USER1_PASSWORD: 'SM', ...(prepared ? { R7_USER1_FULL_NAME: 'Fixture Person' } : {}) };
+      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts', '-g', 'SM-0001 '],
+        { cwd: root, env, timeout: 20_000 });
+      const output = proc.stdout.toString() + proc.stderr.toString();
+      expect(proc.exitCode, output).toBe(code);
+      const dirs = readdirSync(runs).filter(name => !operations.has(name));
+      expect(dirs).toHaveLength(1);
+      operations.add(dirs[0]);
+      const dir = join(runs, dirs[0]);
+      const json = readFileSync(join(dir, 'result.json'), 'utf8');
+      const report = readFileSync(join(dir, 'report.md'), 'utf8');
+      const saved = JSON.parse(json);
+      expect(dirs[0]).toEndWith(saved.operationId);
+      expect(report).toContain(saved.operationId);
+      expect(output + json + report).not.toContain('echo SM');
+      expect(saved).toMatchObject({ codeRevision: buildRevision || null, expectedProductIds: ['SM-0001'], setupId: 'SM-0000',
+        published: false, docId: 0, journal: '' });
+      return { dir, saved, report, setup: saved.tests['SM-0000'].setup, product: saved.tests['SM-0001'].chromium };
+    }
+
+    const success = run(2, 0);
+    expect(success.setup).toMatchObject({ status: 'passed', role: 'setup' });
+    expect(success.product).toMatchObject({ passed: true, flaky: false, retryCount: 0 });
+    expect(success.saved.executedProductIds).toEqual(['SM-0001']);
+    expect(success.product.registryRowId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(success.report).toContain(revision);
+
+    const failed = run(3, 1);
+    expect(failed.saved.operationId).not.toBe(success.saved.operationId);
+    expect(Date.parse(failed.saved.startedAt) - Date.parse(success.saved.startedAt)).toBeLessThan(60_000);
+    expect(failed.product.attempts.map(({ number, status }: { number: number; status: string }) => [number, status]))
+      .toEqual([[1, 'failed'], [2, 'failed']]);
+    expect(failed.product.attempts[0]).toMatchObject({ step: '2. Авторский шаг', expectation: expect.stringContaining('открыт раздел «Чаты»'), error: expect.stringContaining('echo ***'),
+      cleanupErrors: ['fixture cleanup failure'] });
+    expect(failed.report).toContain('fixture cleanup failure');
+    expect(failed.report).toContain('Всего проверок с подготовкой — 2. Прошли — 1. Упали — 1.');
+    const html = readFileSync(join(failed.dir, 'report.html'), 'utf8');
+    for (const attempt of failed.product.attempts) {
+      const shot = attempt.artifacts.find((path: string) => path.endsWith('.png'));
+      expect(shot).toBeDefined();
+      expect(failed.report).toContain(`![Снимок экрана · SM-0001 · попытка ${attempt.number}](${shot})`);
+      expect(html).toContain(`src="${shot}"`);
+    }
+    const [attachment] = failed.product.attempts[0].artifacts;
+    expect(isAbsolute(attachment)).toBe(false);
+    expect(failed.report).toContain(`](${attachment})`);
+    expect(readFileSync(join(failed.dir, attachment), 'utf8')).toBe('private artifact');
+    const raw = readFileSync(join(failed.dir, 'playwright.json'), 'utf8');
+    expect(raw).toContain(attachment);
+    expect(raw).not.toContain('echo SM');
+    expect(raw).not.toContain(root);
+    expect(readFileSync(join(failed.dir, 'first-failure.jsonl'), 'utf8')).not.toContain('echo SM');
+
+    const flaky = run(4, 0);
+    expect(flaky.product).toMatchObject({ passed: true, flaky: true, retryCount: 1 });
+    expect(flaky.product.attempts[0].error).toContain('echo ***');
+    expect(flaky.product.attempts[1].status).toBe('passed');
+
+    const skipped = run(6, 0);
+    expect(skipped.product).toMatchObject({ status: 'skipped', reason: 'Fixture skip reason' });
+    expect(skipped.saved.executedProductIds).toEqual([]);
+    expect(run(7, 1).product).toMatchObject({ status: 'skipped', reason: expect.stringContaining('причин') });
+    const blocked = run(8, 1);
+    expect(blocked.setup.status).toBe('failed');
+    expect(blocked.product).toMatchObject({ status: 'blocked', attempts: [] });
+    expect(blocked.saved.executedProductIds).toEqual([]);
+
+    for (const [port, exit, expected] of [[9, 17, /JSON/], [10, 18, /JSON/], [11, 130, /SIGINT/]] as const) {
+      const incomplete = run(port, exit);
+      expect(incomplete.product.status).toBe('missing');
+      expect(incomplete.saved.executedProductIds).toEqual([]);
+      expect(incomplete.report).toMatch(expected);
+    }
+    for (const port of [12, 14]) {
+      const corrupt = run(port, 1);
+      expect(corrupt.saved).toMatchObject({ outcome: 'incomplete', playwrightExitCode: 0, executedProductIds: [] });
+      expect(corrupt.product).toMatchObject({ status: 'missing', attempts: [] });
+      expect(corrupt.report).toContain('повреждённый или неполный JSON');
+    }
+    const extra = run(13, 1);
+    expect(extra.saved.playwrightExitCode).toBe(0);
+    expect(extra.product.status).toBe('passed');
+    expect(extra.saved.expected.map(({ id, project }: { id: string; project: string }) => [id, project])).toEqual([['SM-0001', 'chromium']]);
+    expect(extra.saved.executedProductIds).toEqual(['SM-0001', 'SM-0002']);
+    expect(extra.saved.tests['SM-0002'].chromium).toMatchObject({ status: 'passed', outsidePlan: true, attempts: [{ number: 1, status: 'passed' }] });
+    expect(extra.saved.tests['SM-0001'].firefox).toMatchObject({ status: 'passed', outsidePlan: true, attempts: [{ number: 1, status: 'passed' }] });
+    expect(extra.report).toContain('вне плана');
+
+    const conflicting = run(15, 1);
+    expect(conflicting.product).toMatchObject({ status: 'missing', attempts: [] });
+    expect(conflicting.saved.executedProductIds).toEqual(['SM-0001', 'SM-0999']);
+    expect(conflicting.saved.unmatchedTests).toHaveLength(3);
+    expect(conflicting.saved.unmatchedTests.map((item: { test: { status: string } }) => item.test.status))
+      .toEqual(['passed', 'passed', 'passed']);
+    expect(conflicting.saved.tests['SM-0999'].chromium.status).toBe('passed');
+    expect(conflicting.report).toContain('Некорректный ID');
+
+    const prep = run(2, 1, false);
+    expect(prep.product.status).toBe('missing');
+    expect(prep.saved.diagnostics).toContain('Не задан R7_USER1_FULL_NAME.');
+
+    rmSync(join(root, 'automation/snapshots'));
+    const noSnapshot = run(2, 0, true, '');
+    expect(noSnapshot.report).toContain('непроверенная');
+    expect(noSnapshot.report).toContain('UUID');
+    expect(noSnapshot.product.registryRowId).toBeUndefined();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 90_000);
+
+test('a successful setup and mismatching Playwright records leave planned pairs incomplete', async () => {
+  const setupFile = 'setup/SM-0000-login.setup.ts';
+  const productFile = 'smoke/SM-0001-chats-section.spec.ts';
+  const observed = { workerIndex: 0, retry: 0, status: 'passed', duration: 1,
+    startTime: '2026-11-24T08:00:00.000Z', annotations: [], attachments: [], errors: [] };
+  function spec(id: string, file: string, projectName: string) {
+    return { file, title: id + ' Fixture', tests: [{ projectName, annotations: [], expectedStatus: 'passed', results: [observed] }] };
+  }
+  const report = parsePlaywrightReport(JSON.stringify({ errors: [], suites: [{ specs: [
+    spec('SM-0000', setupFile, 'setup'),
+    spec('SM-0001', productFile, 'firefox'),
+    spec('SM-0001', 'smoke/wrong.spec.ts', 'chromium'),
+  ] }] }));
+  const { result } = await buildRunResult({
+    plan: { setupId: 'SM-0000', setupFile, expectedProductIds: ['SM-0001'], browsers: ['chromium'],
+      expected: [{ id: 'SM-0001', project: 'chromium', file: productFile }] },
+    startedAt: new Date(observed.startTime), runDir: '/unused', operationId: 'fixture',
+    report, stand: null, finished: true, playwrightExitCode: 0, signal: null, diagnostics: [], failures: [],
+  });
+  expect(result).toMatchObject({ finished: true, outcome: 'incomplete', exitCode: 1, executedProductIds: ['SM-0001'] });
+  expect(result.tests['SM-0000'].setup.status).toBe('passed');
+  expect(result.tests['SM-0001'].chromium).toMatchObject({ status: 'missing', attempts: [] });
+  expect(result.tests['SM-0001'].firefox.status).toBe('passed');
+  expect(result.unmatchedTests).toMatchObject([{ id: 'SM-0001', project: 'chromium', test: { file: 'smoke/wrong.spec.ts', status: 'passed' } }]);
+});

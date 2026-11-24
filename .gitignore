@@ -1,0 +1,9 @@
+private/
+.env*
+!.env.r7.example
+node_modules/
+test-results/
+playwright-report/
+.patrol-tmp/
+.superpowers/
+.DS_Store

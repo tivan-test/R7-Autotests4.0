@@ -1,0 +1,246 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import type { JSONReport } from '@playwright/test/reporter';
+import manifest from '../catalog/web-pc.json';
+import { prepareAccounts, type AccountNumber } from './accounts';
+import { baseUrl, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
+import { firstFailures } from './failure-reporter';
+import { allSpecs, buildRunResult, parsePlaywrightReport, saveRunResult, writeAtomic } from './run-result';
+import { browserNames, requiredAccountCount, selectProductIds, type CatalogItem, type SelectionOptions } from './selection';
+
+type BrowserProject = typeof browserNames[number];
+type ProductTest = CatalogItem & { projects: readonly string[]; file: string };
+type RunOptions = SelectionOptions & { browsers: BrowserProject[] };
+const setupId = 'SM-0000';
+const testDirectory = 'tests/web-pc/';
+const requiredSetup = manifest.tests.find(test => test.id === setupId && test.role === 'setup');
+
+async function playwright(args: string[], env: Record<string, string>, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const child = Bun.spawn([process.execPath, '--no-env-file', join(ROOT, 'node_modules/@playwright/test/cli.js'), 'test', ...args], {
+    cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe',
+  });
+  const stop = () => child.kill('SIGTERM');
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  else {
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+  }
+  try {
+    const [code, stdout, stderr] = await Promise.all([
+      child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+    ]);
+    return { code, stdout, stderr, signal: child.signalCode === null ? null : String(child.signalCode) };
+  } finally {
+    if (signal) signal.removeEventListener('abort', stop);
+    else {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+    }
+  }
+}
+
+export async function loadProductCatalog(): Promise<ProductTest[]> {
+  const listed = await playwright(['--list', '--reporter=json'], testEnv([]));
+  if (listed.code !== 0) throw new Error(listed.stderr.trim() || 'Playwright не смог получить каталог.');
+  const report: JSONReport = JSON.parse(listed.stdout);
+  const specs = allSpecs(report.suites);
+  const setups = specs.filter(spec => spec.tests.some(test => test.projectName === 'setup'));
+  if (setups.length !== 1 || !setups[0].title.startsWith(setupId + ' ') ||
+      requiredSetup?.file !== testDirectory + setups[0].file) throw new Error('Ожидался один setup SM-0000 из манифеста.');
+  requiredAccountCount({ id: setupId, title: setups[0].title, tags: setups[0].tags.map(tag => '@' + tag) });
+  const byLocation = new Map<string, ProductTest>();
+  for (const spec of specs.filter(spec => spec !== setups[0])) {
+    const id = /^(SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0];
+    const kind = spec.file.startsWith('smoke/') ? 'smoke' : 'regress';
+    const tags = spec.tags.map(tag => '@' + tag);
+    const kindTags = tags.filter(tag => tag === '@smoke' || tag === '@regress');
+    if (!id || id === setupId || id.slice(0, 2) !== (kind === 'smoke' ? 'SM' : 'RG') ||
+        kindTags.length !== 1 || kindTags[0] !== `@${kind}` || !spec.file.startsWith(`${kind}/${id}-`)) {
+      throw new Error(`Некорректный продуктовый ID или тег: ${spec.file}.`);
+    }
+    const key = JSON.stringify([spec.file, spec.line, spec.column, spec.title]);
+    const previous = byLocation.get(key);
+    const projects = [...(previous?.projects ?? []), ...spec.tests.map(test => test.projectName)];
+    if (projects.length !== new Set(projects).size) throw new Error(`повтор ID ${id}`);
+    byLocation.set(key, { id, title: spec.title, tags, file: spec.file, projects });
+  }
+  const catalog = [...byLocation.values()];
+  verifyRequiredDiscovery(catalog);
+  return catalog;
+}
+
+function verifyRequiredDiscovery(catalog: readonly ProductTest[]): void {
+  const missing = manifest.tests.filter(({ id, role, file }) => role !== 'setup' &&
+    !catalog.some(test => test.id === id && testDirectory + test.file === file && test.tags.includes(`@${role}`)));
+  if (missing.length) throw new Error(`В каталоге Playwright отсутствуют обязательные тесты: ${missing.map(test => test.id).join(', ')}.`);
+}
+
+export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions) {
+  if (!requiredSetup) throw new Error('В манифесте нет setup SM-0000.');
+  const expectedProductIds = selectProductIds(catalog, options);
+  const additionalAccounts = new Set<AccountNumber>();
+  const expected = expectedProductIds.flatMap(id => {
+    const item = catalog.find(entry => entry.id === id)!;
+    const count = requiredAccountCount(item);
+    if (count >= 2) additionalAccounts.add(2);
+    if (count === 3) additionalAccounts.add(3);
+    const projects = item.tags.includes('@regress') ? ['chromium'] : options.browsers;
+    return projects.map(project => {
+      if (!item.projects.includes(project)) throw new Error(`${id} отсутствует в проекте ${project}.`);
+      return { id, project, file: item.file };
+    });
+  });
+  return {
+    setupId: setupId as typeof setupId,
+    setupFile: requiredSetup.file.slice(testDirectory.length),
+    expectedProductIds,
+    expected,
+    browsers: [...new Set(expected.map(pair => pair.project))],
+    additionalAccounts: [...additionalAccounts].sort(),
+  };
+}
+
+function optionsFromCli(args: string[]): RunOptions & { list?: boolean } {
+  const { values } = parseArgs({
+    args,
+    options: {
+      only: { type: 'string' },
+      grep: { type: 'string', short: 'g' },
+      browsers: { type: 'string', default: 'chromium' },
+      list: { type: 'boolean' },
+    },
+  });
+  const { only, grep, browsers, list } = values;
+  if (only !== undefined && only !== 'smoke' && only !== 'regress') throw new Error('--only принимает smoke или regress.');
+  if (grep !== undefined && !grep.trim()) throw new Error('Фильтр -g должен быть непустым.');
+  const projects = browsers.split(',').map(name => name.trim() as BrowserProject);
+  if (projects.some(name => !browserNames.includes(name))) throw new Error(`--browsers принимает ${browserNames.join(', ')}.`);
+  return { only, grep: grep === undefined ? undefined : new RegExp(grep), browsers: [...new Set(projects)], list };
+}
+
+async function main(args: string[]): Promise<number> {
+  const options = optionsFromCli(args);
+  const plan = makeRunPlan(await loadProductCatalog(), options);
+  const startedAt = new Date();
+  const operationId = randomUUID();
+  const runDir = join(RUN_RUNS, `${startedAt.toISOString().replace(/[:.]/g, '-')}_${operationId}`);
+  console.log(`Проекты: ${plan.browsers.join(', ')}. Подготовка: ${plan.setupId}. Тесты: ${plan.expectedProductIds.join(', ')}.`);
+
+  if (options.list) {
+    const directory = mkdtempSync(join(tmpdir(), 'r7-list-'));
+    try {
+      const listed = await runSelectedPlaywright(plan, directory, [], true);
+      if (listed.stderr) process.stderr.write(redact(listed.stderr));
+      process.stdout.write(redact(listed.stdout));
+      return listed.code;
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+
+  const accounts = [1, ...plan.additionalAccounts] as const;
+  mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  const controller = new AbortController();
+  const interrupt = () => controller.abort('SIGINT');
+  const terminate = () => controller.abort('SIGTERM');
+  process.once('SIGINT', interrupt);
+  process.once('SIGTERM', terminate);
+  const diagnostics: string[] = [];
+  let stand: string | null = null;
+  let reply: Awaited<ReturnType<typeof runSelectedPlaywright>> | undefined;
+  let report: JSONReport | undefined;
+  try {
+    stand = redact(baseUrl());
+    loadRunnerEnv(accounts);
+    stand = redact(baseUrl());
+    if (plan.additionalAccounts.length) await prepareAccounts(plan.additionalAccounts);
+    reply = await runSelectedPlaywright(plan, runDir, accounts, false, controller.signal);
+    if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
+    report = parsePlaywrightReport(reply.stdout);
+  } catch (error) {
+    diagnostics.push(redact(error instanceof Error ? error.message : String(error)));
+  }
+
+  try {
+    const signal = (controller.signal.reason as string | undefined) ?? reply?.signal ?? null;
+    if (signal) diagnostics.push(`Прогон прерван сигналом ${signal}.`);
+    const failures = firstFailures(join(runDir, 'first-failure.jsonl'));
+    if (!report) for (const failure of failures) {
+      diagnostics.push(`${failure.title} · ${failure.project} · попытка ${failure.retry + 1}. ${failure.step}: ${failure.message}`);
+    }
+    const { result, attachments } = await buildRunResult({
+      plan, runDir, operationId, startedAt, stand, report, finished: !!reply && !signal,
+      playwrightExitCode: reply?.code ?? null, signal, diagnostics, failures,
+    });
+    saveRunResult(runDir, result);
+    if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments) + '\n');
+    if (result.exitCode) {
+      console.error(`Исход прогона — ${result.outcome === 'incomplete' ? 'неполный' : 'с ошибками'}.`);
+      for (const diagnostic of result.diagnostics) console.error(diagnostic.split('\n')[0]);
+      for (const [id, projects] of Object.entries(result.tests)) {
+        for (const [project, test] of Object.entries(projects)) {
+          const reason = test.reason || test.error;
+          if (reason) console.error(`${id} · ${project} — ${reason.split('\n')[0]}`);
+        }
+      }
+    }
+    console.log(`Материалы прогона: ${runDir}`);
+    return result.exitCode;
+  } finally {
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', terminate);
+  }
+}
+
+export function redactPlaywrightReport(report: JSONReport, artifacts = new Map<string, string>()): string {
+  const sourcePaths = [...new Set([ROOT, realpathSync(ROOT)])];
+  const scrub = (input: string) => redact(sourcePaths.reduce((value, path) => value.replaceAll(path + '/', ''), input));
+  return JSON.stringify(report, function (key, value) {
+    if (typeof value !== 'string') return value;
+    // Preserve Playwright's known identifiers and outcomes when a short credential overlaps them.
+    if (key === 'title') return redactTestTitle(value);
+    if (['projectId', 'projectName'].includes(key) && (value === 'setup' || browserNames.some(name => name === value))) return value;
+    if (['status', 'expectedStatus'].includes(key) &&
+        /^(?:passed|failed|timedOut|skipped|interrupted|expected|unexpected|flaky)$/.test(value)) return value;
+    if (key === 'path' && typeof this?.contentType === 'string') return artifacts.get(value);
+    if (key === 'buffer' || (key === 'body' && typeof this?.contentType === 'string')) {
+      // Body is opaque binary unless the attachment declares itself as text.
+      if (key === 'body' && !/^(?:text\/|application\/json)/i.test(this.contentType)) return undefined;
+      const decoded = Buffer.from(value, 'base64').toString('utf8');
+      const masked = scrub(decoded);
+      return masked === decoded ? value : Buffer.from(masked).toString('base64');
+    }
+    return scrub(value);
+  }, 2);
+}
+
+async function runSelectedPlaywright(
+  plan: ReturnType<typeof makeRunPlan>, directory: string, accounts: readonly AccountNumber[], list = false, signal?: AbortSignal,
+) {
+  const testList = join(directory, 'playwright-tests.txt');
+  writeFileSync(testList, plan.expected.map(({ project, file }) => `[${project}] › ${file}`).join('\n') + '\n');
+  const reporter = join(ROOT, 'automation/runner/failure-reporter.ts');
+  return playwright([
+    ...plan.browsers.map(project => `--project=${project}`),
+    `--test-list=${testList}`,
+    `--output=${join(directory, 'artifacts')}`,
+    '--workers=1', '--retries=1',
+    ...(list ? ['--list', '--reporter=list'] : [`--reporter=json,${reporter}`]),
+  ], {
+    ...testEnv(accounts),
+    R7_FAILURE_DIAGNOSTICS_FILE: join(directory, 'first-failure.jsonl'),
+  }, signal);
+}
+
+if (import.meta.main) {
+  try {
+    process.exitCode = await main(process.argv.slice(2).filter(arg => arg !== '--'));
+  } catch (error) {
+    console.error(redact(error instanceof Error ? error.message : String(error)));
+    process.exitCode = 1;
+  }
+}

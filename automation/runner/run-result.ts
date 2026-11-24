@@ -1,0 +1,360 @@
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
+import type { JSONReport, JSONReportSpec, JSONReportSuite, JSONReportTest, JSONReportTestResult, JSONReportTestStep } from '@playwright/test/reporter';
+import { readCurrentSnapshot } from './backup';
+import { redact, redactTestTitle } from './env';
+import type { FirstFailure } from './failure-reporter';
+import { browserNames } from './selection';
+import { CLEANUP_FAILURE } from './test-cleanup';
+
+type TestPair = { id: string; project: string; file: string };
+type Plan = {
+  setupId: 'SM-0000'; setupFile: string; expected: TestPair[]; expectedProductIds: string[]; browsers: string[];
+};
+type AttemptStatus = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted';
+type PairStatus = AttemptStatus | 'blocked' | 'missing';
+type Attempt = {
+  number: number; status: AttemptStatus; startTime: string; ms: number; step: string; error: string;
+  reason?: string; expectation?: string; cleanupErrors: string[]; artifacts: string[];
+};
+type BrowserResult = {
+  role: 'setup' | 'product'; file: string; title: string; status: PairStatus; reason?: string;
+  passed: boolean; flaky: boolean; retryCount: number; ms: number; step: string; error: string; shots: string[];
+  registryRowId?: string; expectation?: string; outsidePlan?: true; attempts: Attempt[];
+};
+
+export type RunResult = {
+  operationId: string; finished: boolean; docId: 0; journal: ''; published: false;
+  codeRevision: string | null; startedAt: string; finishedAt: string; stand: string | null;
+  setupId: 'SM-0000'; browsers: string[]; expected: TestPair[]; expectedProductIds: string[]; executedProductIds: string[];
+  exitCode: number; playwrightExitCode: number | null; signal: string | null;
+  outcome: 'passed' | 'failed' | 'incomplete'; diagnostics: string[];
+  registry: { snapshot?: string; exportedAt?: string; uncheckedIds: string[]; reason?: string };
+  tests: Record<string, Record<string, BrowserResult>>;
+  unmatchedTests: { id: string | null; project: string; test: BrowserResult }[];
+};
+
+export function allSpecs(suites: JSONReportSuite[]): JSONReportSpec[] {
+  return suites.flatMap(suite => [...suite.specs, ...allSpecs(suite.suites ?? [])]);
+}
+
+function validError(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { message, value: serialized } = value as { message?: unknown; value?: unknown };
+  return optionalString(message) && optionalString(serialized);
+}
+
+const optionalString = (value: unknown): boolean => value === undefined || typeof value === 'string';
+const validErrors = (errors: unknown): boolean => Array.isArray(errors) && errors.every(validError);
+
+function validSteps(steps: unknown): boolean {
+  return steps === undefined || (Array.isArray(steps) && steps.every(step =>
+    step && typeof step.title === 'string' && (step.error === undefined || validError(step.error)) && validSteps(step.steps)));
+}
+
+const validAnnotations = (annotations: unknown): boolean => Array.isArray(annotations) && annotations.every(annotation =>
+  annotation && typeof annotation.type === 'string' &&
+  (annotation.description === undefined || typeof annotation.description === 'string'));
+
+const statuses: readonly AttemptStatus[] = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
+
+export function parsePlaywrightReport(stdout: string): JSONReport {
+  if (!stdout.trim()) throw Error('Playwright завершился без JSON.');
+  try {
+    const report = JSON.parse(stdout) as JSONReport;
+    if (!Array.isArray(report.suites) || !validErrors(report.errors)) throw Error();
+    for (const spec of allSpecs(report.suites)) {
+      if (typeof spec.title !== 'string' || typeof spec.file !== 'string' || !Array.isArray(spec.tests)) throw Error();
+      for (const test of spec.tests) {
+        if (typeof test.projectName !== 'string' || !Array.isArray(test.results) || !validAnnotations(test.annotations) ||
+            !statuses.includes(test.expectedStatus)) throw Error();
+        for (const result of test.results) {
+          if (!Number.isInteger(result.workerIndex) || !Number.isInteger(result.retry) || result.retry < 0 ||
+              !statuses.includes(result.status as AttemptStatus) || !validErrors(result.errors) ||
+              !validSteps(result.steps) || (result.error !== undefined && !validError(result.error)) ||
+              !Array.isArray(result.attachments) || !validAnnotations(result.annotations) ||
+              !result.attachments.every(attachment => attachment && typeof attachment.name === 'string' &&
+                typeof attachment.contentType === 'string' && optionalString(attachment.path) && optionalString(attachment.body)) ||
+              typeof result.startTime !== 'string' || !Number.isFinite(result.duration)) throw Error();
+        }
+      }
+    }
+    return report;
+  } catch {
+    throw Error('Playwright вернул повреждённый или неполный JSON.');
+  }
+}
+
+type RegistryRow = { registryRowId: string; expectation?: string };
+
+async function registryLinks(ids: string[]): Promise<{ registry: RunResult['registry']; links: Map<string, RegistryRow> }> {
+  const links = new Map<string, RegistryRow>();
+  try {
+    const { webPc, directory } = await readCurrentSnapshot();
+    const idsColumn = webPc.schema.columns.filter(column => column.name === 'ID');
+    const expectations = webPc.schema.columns.filter(column => column.name === 'Ожидание');
+    if (idsColumn.length !== 1 || expectations.length !== 1) throw Error('В снимке web-pc нужны однозначные столбцы ID и «Ожидание».');
+    const uncheckedIds = [];
+    for (const id of ids) {
+      const matches = webPc.rows.filter(row => row.data[idsColumn[0].id] === id);
+      if (matches.length !== 1) { uncheckedIds.push(id); continue; }
+      const expected = matches[0].data[expectations[0].id];
+      links.set(id, { registryRowId: matches[0].id, ...(typeof expected === 'string' && { expectation: redact(expected) }) });
+    }
+    return { registry: { snapshot: redact(basename(directory)), exportedAt: webPc.exportedAt, uncheckedIds,
+      ...(uncheckedIds.length && { reason: 'В снимке web-pc отсутствует однозначная строка для части выбранных ID.' }) }, links };
+  } catch (error) {
+    const reason = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'Локальный снимок недоступен.'
+      : error instanceof Error ? redact(error.message) : 'Не удалось проверить локальный снимок.';
+    return { registry: { uncheckedIds: ids, reason }, links };
+  }
+}
+
+// Links in the saved reports use generated names only. Source attachments may only come from this run.
+function saveAttachment(runDir: string, pairNumber: number, retry: number, index: number, source: string, contentType: string) {
+  if (!isAbsolute(source)) return undefined;
+  try {
+    const artifactRoot = realpathSync(join(runDir, 'artifacts'));
+    const path = realpathSync(source);
+    const fromRoot = relative(artifactRoot, path);
+    if (!fromRoot || fromRoot === '..' || fromRoot.startsWith('../') || isAbsolute(fromRoot) || !statSync(path).isFile()) return undefined;
+    const extension = contentType === 'image/png' ? '.png'
+      : /^[.][a-z0-9]{1,8}$/.test(extname(path)) ? extname(path) : '';
+    const name = `attachments/${pairNumber}-${retry + 1}-${index + 1}${extension}`;
+    mkdirSync(join(runDir, 'attachments'), { recursive: true, mode: 0o700 });
+    copyFileSync(path, join(runDir, name));
+    return name;
+  } catch {
+    return undefined;
+  }
+}
+
+function failedStep(steps: JSONReportTestStep[]): JSONReportTestStep | undefined {
+  for (const step of steps) {
+    if (step.error) return failedStep(step.steps ?? []) ?? step;
+  }
+}
+
+function skip(test: JSONReportTest, result?: JSONReportTestResult) {
+  const annotation = [...(result?.annotations ?? []), ...(test.annotations ?? [])].find(item => item.type === 'skip' || item.type === 'fixme');
+  if (!annotation && test.expectedStatus !== 'skipped') return undefined;
+  return { reason: annotation?.description?.trim() ? redact(annotation.description.trim()) : 'Явный пропуск без указанной причины.',
+    explained: Boolean(annotation?.description?.trim()) };
+}
+
+function summarizeAttempt(result: JSONReportTestResult, diagnostic: FirstFailure | undefined, reason: string | undefined,
+  expectation: string | undefined,
+  copy: (source: string, index: number, contentType: string) => string | undefined): Attempt {
+  const status = result.status as AttemptStatus;
+  const step = failedStep(result.steps ?? []);
+  const cleanupErrors = [];
+  const artifacts = [];
+  for (const [index, attachment] of result.attachments.entries()) {
+    if (attachment.name === CLEANUP_FAILURE && attachment.contentType === 'application/json' && attachment.body) {
+      try {
+        const data = JSON.parse(Buffer.from(attachment.body, 'base64').toString('utf8'));
+        if (typeof data?.message === 'string') cleanupErrors.push(redact(data.message));
+      } catch { /* An unreadable attachment may still accompany a valid attempt. */ }
+    }
+    if (attachment.path) {
+      const saved = copy(attachment.path, index, attachment.contentType);
+      if (saved) artifacts.push(saved);
+    }
+  }
+  const error = diagnostic?.message ?? step?.error?.message ?? step?.error?.value ??
+    result.errors.map(item => item.message).filter(Boolean).join('\n');
+  const title = redact(diagnostic?.step ?? step?.title ?? '');
+  const stepNumber = /^(\d+)\./.exec(title)?.[1];
+  const expectedStep = stepNumber && expectation?.split(/\r?\n/).find(line =>
+    new RegExp(`^\\s*\\d+\\.\\s+После шага ${stepNumber}(?!\\d)`, 'i').test(line));
+  return { number: result.retry + 1, status, startTime: result.startTime, ms: result.duration,
+    step: title, error: redact(error || result.error?.message || result.error?.value || ''), cleanupErrors, artifacts,
+    ...(reason && { reason }), ...(expectedStep && { expectation: expectedStep.trim() }) };
+}
+
+type RunInput = {
+  plan: Plan; runDir: string; operationId: string; startedAt: Date; stand: string | null;
+  report?: JSONReport; finished: boolean; playwrightExitCode: number | null; signal: string | null;
+  diagnostics: string[]; failures: FirstFailure[];
+};
+
+export async function buildRunResult(input: RunInput): Promise<{ result: RunResult; attachments: Map<string, string> }> {
+  const { plan, runDir, operationId, startedAt, finished, stand, report, playwrightExitCode, signal, failures } = input;
+  const actual = (report ? allSpecs(report.suites) : []).flatMap(spec => spec.tests.map(test => ({
+    id: /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0] ?? null,
+    file: spec.file, project: test.projectName, title: spec.title, test,
+  })));
+  const expected = [{ id: plan.setupId, file: plan.setupFile, project: 'setup' }, ...plan.expected];
+  const claimed = new Set<typeof actual[number]>();
+  const planned = expected.map(pair => {
+    const matches = actual.filter(item => item.id === pair.id && item.file === pair.file && item.project === pair.project);
+    const match = matches.length === 1 ? matches[0] : undefined;
+    if (match) claimed.add(match);
+    return { ...pair, match, duplicate: matches.length > 1, planned: true };
+  });
+  const extra = actual.filter(item => !claimed.has(item) && item.test.results.some(result => result.workerIndex >= 0));
+  const assessments = [...planned, ...extra.map(match => ({
+    id: match.id, file: match.file, project: match.project, match, duplicate: false, planned: false,
+  }))];
+  const registryIds = [...new Set([plan.setupId, ...plan.expectedProductIds, ...extra.flatMap(item => item.id ? [item.id] : [])])];
+  const { registry, links } = await registryLinks(registryIds);
+  const tests: RunResult['tests'] = Object.create(null);
+  const unmatchedTests: RunResult['unmatchedTests'] = [];
+  const diagnostics = [...input.diagnostics, ...(report?.errors.map(error => redact(error.message ?? error.value ?? 'Ошибка Playwright без сообщения.')) ?? [])];
+  const attachments = new Map<string, string>();
+  const executed = new Set<string>();
+  let incomplete = !report || !finished || !!signal;
+  let failed = !!playwrightExitCode || !!report?.errors.length;
+
+  for (const [pairIndex, item] of assessments.entries()) {
+    const { id, file, project, match, duplicate } = item;
+    const role = id === plan.setupId && project === 'setup' ? 'setup' : 'product';
+    const projectLabel = project === 'setup' || browserNames.some(name => name === project) ? project : redact(project);
+    const fileLabel = item.planned ? file : redact(file);
+    const title = match ? redactTestTitle(match.title) : id ?? '';
+    const observed = match?.test.results.filter(result => result.workerIndex >= 0) ?? [];
+    const final = observed.at(-1);
+    const skipped = match && skip(match.test, final);
+    const registryRow = id ? links.get(id) : undefined;
+    const ambiguous = actual.some(other => other !== match && other.project === project && other.title === match?.title);
+    const attempts = observed.map(attempt => {
+      const diagnostic = ambiguous ? undefined : failures.find(entry => entry.project === project && entry.retry === attempt.retry &&
+        entry.title === title);
+      return summarizeAttempt(attempt, diagnostic, attempt.status === 'skipped' ? skipped?.reason : undefined,
+        registryRow?.expectation, (source, index, contentType) => {
+          const saved = saveAttachment(runDir, pairIndex + 1, attempt.retry, index, source, contentType);
+          if (saved) attachments.set(source, saved);
+          else diagnostics.push(`${id ?? title} · ${projectLabel} · попытка ${attempt.retry + 1}: вложение недоступно в каталоге этого прогона.`);
+          return saved;
+        });
+    });
+    let status: PairStatus = final?.status ?? 'missing';
+    let reason: string | undefined;
+    if (duplicate) {
+      reason = 'Playwright вернул несколько результатов для выбранной пары.';
+    } else if (!final && role === 'product' && ['failed', 'timedOut', 'skipped'].includes(tests[plan.setupId].setup.status)) {
+      status = 'blocked';
+      reason = `Подготовка ${plan.setupId} не прошла.`;
+    } else if (!final && skipped) {
+      status = 'skipped';
+    } else if (!final) {
+      reason = 'Фактическая попытка отсутствует в отчёте Playwright.';
+    }
+    if (status === 'skipped') {
+      reason = skipped?.reason ?? 'Playwright пропустил тест без объяснения.';
+      if (!skipped?.explained || role === 'setup' || attempts.some(attempt => ['failed', 'timedOut'].includes(attempt.status))) failed = true;
+    }
+    if (id && id !== plan.setupId && attempts.some(attempt => attempt.status !== 'skipped')) executed.add(id);
+    if (status === 'missing' || status === 'blocked' || status === 'interrupted') incomplete = true;
+    if (status === 'failed' || status === 'timedOut') failed = true;
+    const passed = status === 'passed';
+    const flaky = passed && attempts.slice(0, -1).some(attempt => attempt.status !== 'passed');
+    const retryCount = Math.max(0, ...observed.map(attempt => attempt.retry));
+    const summary: BrowserResult = { ...registryRow, role, file: fileLabel, title,
+      status, ...(reason && { reason }), ...(!item.planned && { outsidePlan: true as const }), passed, flaky, retryCount,
+      ms: attempts.reduce((duration, attempt) => duration + attempt.ms, 0),
+      step: passed ? '' : attempts.at(-1)?.step ?? '', error: passed ? '' : attempts.at(-1)?.error ?? reason ?? '',
+      shots: attempts.flatMap(attempt => attempt.artifacts.filter(path => path.endsWith('.png'))), attempts };
+    if (!item.planned) {
+      failed = true;
+      const details = id ? `${id} · ${projectLabel}` : `Некорректный ID у «${title}» · ${projectLabel}`;
+      diagnostics.push(`Фактическая попытка вне плана — ${details}, файл ${fileLabel}.`);
+    }
+    if (id && !Object.hasOwn(tests[id] ?? {}, projectLabel)) {
+      (tests[id] ??= Object.create(null))[projectLabel] = summary;
+    } else {
+      unmatchedTests.push({ id, project: projectLabel, test: summary });
+    }
+  }
+
+  const codeRevision = /^[a-f\d]{40}$/i.test(process.env.R7_BUILD_REVISION ?? '') ? process.env.R7_BUILD_REVISION! : null;
+  const exitCode = signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : playwrightExitCode || Number(failed || incomplete);
+  return { attachments, result: {
+    operationId, finished, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), codeRevision, stand,
+    docId: 0, journal: '', published: false, setupId: plan.setupId, browsers: plan.browsers, expected: plan.expected,
+    expectedProductIds: plan.expectedProductIds, executedProductIds: [...executed],
+    exitCode, playwrightExitCode, signal, outcome: incomplete ? 'incomplete' : failed ? 'failed' : 'passed',
+    diagnostics, registry, tests, unmatchedTests,
+  } };
+}
+
+const markdown = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/[\\`*_[\]~!]/g, '\\$&').replace(/\r\n?|\n/g, '<br>');
+const descriptions: Record<PairStatus, string> = {
+  passed: 'прошёл', failed: 'упал', skipped: 'пропущен', timedOut: 'превышено время ожидания',
+  interrupted: 'прерван', blocked: 'заблокирован', missing: 'попытка отсутствует',
+};
+
+function reportMarkdown(result: RunResult): string {
+  const labels = { passed: 'пройден', failed: 'с ошибками', incomplete: 'неполный' };
+  const listed = Object.entries(result.tests).flatMap(([id, projects]) =>
+    Object.entries(projects).map(([project, test]) => ({ id, project, test })));
+  const planned = listed.filter(({ test }) => !test.outsidePlan);
+  const passed = planned.filter(({ test }) => test.passed).length;
+  const failed = planned.filter(({ test }) => test.status === 'failed' || test.status === 'timedOut').length;
+  const lines = [
+    '# Локальный прогон web-pc', '',
+    `**Всего проверок с подготовкой — ${planned.length}. Прошли — ${passed}. Упали — ${failed}. Остальные — ${planned.length - passed - failed}.**`,
+    '', `Операция — ${result.operationId}`,
+    `Редакция — ${result.codeRevision ?? 'непроверенная (при сборке не передан полный SHA)'}`,
+    `Начало — ${result.startedAt}. Окончание — ${result.finishedAt}.`,
+    `Контур — ${markdown(result.stand ?? 'не определён')}. Браузеры — ${result.browsers.join(', ')}.`,
+    `Исход — ${labels[result.outcome]}. Код выхода Runner — ${result.exitCode}.`,
+    `Запрошенные ID — ${result.expectedProductIds.join(', ')}.`,
+    `ID, проверка которых выполнялась — ${result.executedProductIds.join(', ') || 'нет'}.`,
+    `Снимок web-pc — ${result.registry.snapshot ? markdown(result.registry.snapshot) : 'недоступен'}.`,
+  ];
+  if (result.registry.uncheckedIds.length) lines.push(
+    `UUID не проверены для ${result.registry.uncheckedIds.join(', ')}. ${markdown(result.registry.reason ?? '')}`);
+  for (const diagnostic of result.diagnostics) lines.push('', `Диагностика прогона — ${markdown(diagnostic)}`);
+  for (const { id, project, test } of [...listed, ...result.unmatchedTests]) {
+    lines.push('', `## ${markdown(test.title)} · ${markdown(project)}`, '',
+      `${test.role === 'setup' ? 'Подготовка' : 'Проверка'} — ${descriptions[test.status]}${test.flaky ? ', нестабильно' : ''}.`);
+    if (test.outsidePlan) lines.push('Фактическая запись вне плана.');
+    if (test.registryRowId) lines.push(`UUID — ${test.registryRowId}.`);
+    if (test.expectation) lines.push(`Ожидание из снимка для теста ${id} — ${markdown(test.expectation)}`);
+    if (test.reason) lines.push(markdown(test.reason));
+    for (const attempt of test.attempts) {
+      lines.push('', `### Попытка ${attempt.number} · ${descriptions[attempt.status]}`, '');
+      if (attempt.step) lines.push(`Шаг — ${markdown(attempt.step)}`);
+      if (attempt.expectation) lines.push(`Ожидание шага — ${markdown(attempt.expectation)}`);
+      if (attempt.error) lines.push(`Фактически — ${markdown(attempt.error)}`);
+      if (attempt.reason) lines.push(markdown(attempt.reason));
+      for (const cleanup of attempt.cleanupErrors) lines.push(`Ошибка очистки — ${markdown(cleanup)}`);
+      for (const artifact of attempt.artifacts) {
+        if (artifact.endsWith('.png')) {
+          lines.push('', `![Снимок экрана · ${markdown(id ?? project)} · попытка ${attempt.number}](${artifact})`, '');
+        } else {
+          lines.push(`[Вложение](${artifact})`);
+        }
+      }
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+// Same-directory temporary file and rename, as in the former publication-state writer.
+export function writeAtomic(file: string, content: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const temp = file + '.' + randomUUID() + '.tmp';
+  try {
+    writeFileSync(temp, content, { flag: 'wx', mode: 0o600 });
+    renameSync(temp, file);
+  } finally { rmSync(temp, { force: true }); }
+}
+
+export function saveRunResult(runDir: string, result: RunResult): void {
+  const report = reportMarkdown(result);
+  writeAtomic(join(runDir, 'report.md'), report);
+  writeAtomic(join(runDir, 'result.json'), JSON.stringify(result, null, 2) + '\n');
+  const content = Bun.markdown.html(report, {
+    noHtmlBlocks: true, noHtmlSpans: true, autolinks: false, hardSoftBreaks: true,
+  }).replaceAll('&lt;br&gt;', '<br>');
+  writeAtomic(join(runDir, 'report.html'), `<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Прогон web-pc · ${result.startedAt.slice(0, 10)}</title>
+<style>body{max-width:64rem;margin:2rem auto;padding:0 1rem;font:16px/1.5 system-ui,sans-serif;color:#202124;overflow-wrap:anywhere}h2{margin-top:2rem;border-top:1px solid #ccc;padding-top:1rem}img{display:block;max-width:100%;height:auto}</style>
+</head><body><main>${content}</main></body></html>\n`);
+}

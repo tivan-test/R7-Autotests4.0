@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if [ -f private/.env.juxt ]; then
+  exec docker compose --env-file private/.env.r7 --env-file private/.env.juxt run --rm runner "$@"
+fi
+exec docker compose --env-file private/.env.r7 run --rm runner "$@"

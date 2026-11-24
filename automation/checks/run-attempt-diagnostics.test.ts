@@ -92,7 +92,7 @@ test('selected Runner operations retain setup, every attempt and their private d
       const env = { PATH: process.env.PATH, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}`,
         R7_BUILD_REVISION: buildRevision, CORP_LOGIN_HOST: '127.0.0.1',
         R7_USER1_LOGIN: 'fixture-user', R7_USER1_PASSWORD: 'SM', ...(prepared ? { R7_USER1_FULL_NAME: 'Fixture Person' } : {}) };
-      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts', '-g', 'SM-0001 '],
+      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts', '--local', '-g', 'SM-0001 '],
         { cwd: root, env, timeout: 20_000 });
       const output = proc.stdout.toString() + proc.stderr.toString();
       expect(proc.exitCode, output).toBe(code);

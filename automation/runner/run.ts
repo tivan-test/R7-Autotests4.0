@@ -7,6 +7,8 @@ import type { JSONReport } from '@playwright/test/reporter';
 import manifest from '../catalog/web-pc.json';
 import { prepareAccounts, type AccountNumber } from './accounts';
 import { baseUrl, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
+import { RunJuxt } from './juxt-run';
+import { publishSaved, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
 import { allSpecs, buildRunResult, parsePlaywrightReport, saveRunResult, writeAtomic } from './run-result';
 import { browserNames, requiredAccountCount, selectProductIds, type CatalogItem, type SelectionOptions } from './selection';
@@ -82,6 +84,7 @@ function verifyRequiredDiscovery(catalog: readonly ProductTest[]): void {
 export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions) {
   if (!requiredSetup) throw new Error('В манифесте нет setup SM-0000.');
   const expectedProductIds = selectProductIds(catalog, options);
+  if (!expectedProductIds.length && options.browsers.some(browser => browser !== 'chromium')) throw Error('Отдельный SM-0000 выполняется в Chromium.');
   const additionalAccounts = new Set<AccountNumber>();
   const expected = expectedProductIds.flatMap(id => {
     const item = catalog.find(entry => entry.id === id)!;
@@ -99,36 +102,50 @@ export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions
     setupFile: requiredSetup.file.slice(testDirectory.length),
     expectedProductIds,
     expected,
-    browsers: [...new Set(expected.map(pair => pair.project))],
+    browsers: expected.length ? [...new Set(expected.map(pair => pair.project))] : ['chromium'],
     additionalAccounts: [...additionalAccounts].sort(),
   };
 }
 
-function optionsFromCli(args: string[]): RunOptions & { list?: boolean } {
+function optionsFromCli(args: string[]): RunOptions & { list?: boolean; local?: boolean; resume?: string } {
   const { values } = parseArgs({
     args,
     options: {
       only: { type: 'string' },
+      ids: { type: 'string' },
+      local: { type: 'boolean' },
+      publish: { type: 'boolean' },
+      'resume-publication': { type: 'string' },
       grep: { type: 'string', short: 'g' },
       browsers: { type: 'string', default: 'chromium' },
       list: { type: 'boolean' },
     },
   });
-  const { only, grep, browsers, list } = values;
+  const { only, grep, browsers, list, local, publish, ids } = values;
+  const resume = values['resume-publication'];
+  if (local && publish) throw Error('Выберите --publish или --local.');
+  if (resume !== undefined && (args.length !== (args[0].includes('=') ? 1 : 2) || !resume)) {
+    throw Error('--resume-publication используется отдельно и ожидает UUID прогона.');
+  }
   if (only !== undefined && only !== 'smoke' && only !== 'regress') throw new Error('--only принимает smoke или regress.');
   if (grep !== undefined && !grep.trim()) throw new Error('Фильтр -g должен быть непустым.');
   const projects = browsers.split(',').map(name => name.trim() as BrowserProject);
   if (projects.some(name => !browserNames.includes(name))) throw new Error(`--browsers принимает ${browserNames.join(', ')}.`);
-  return { only, grep: grep === undefined ? undefined : new RegExp(grep), browsers: [...new Set(projects)], list };
+  return { only, ids: ids?.split(',').map(value => value.trim()), grep: grep === undefined ? undefined : new RegExp(grep), browsers: [...new Set(projects)], list, local, resume };
 }
 
 async function main(args: string[]): Promise<number> {
   const options = optionsFromCli(args);
+  if (options.resume) {
+    const dir = savedRunDirectory(options.resume);
+    await publish(dir, new RunJuxt());
+    return 0;
+  }
   const plan = makeRunPlan(await loadProductCatalog(), options);
   const startedAt = new Date();
   const operationId = randomUUID();
   const runDir = join(RUN_RUNS, `${startedAt.toISOString().replace(/[:.]/g, '-')}_${operationId}`);
-  console.log(`Проекты: ${plan.browsers.join(', ')}. Подготовка: ${plan.setupId}. Тесты: ${plan.expectedProductIds.join(', ')}.`);
+  console.log(`Проекты: ${plan.browsers.join(', ')}. Подготовка: ${plan.setupId}. Продуктовые тесты: ${plan.expectedProductIds.join(', ') || 'не выбраны'}.`);
 
   if (options.list) {
     const directory = mkdtempSync(join(tmpdir(), 'r7-list-'));
@@ -142,6 +159,7 @@ async function main(args: string[]): Promise<number> {
     }
   }
 
+  const publisher = options.local ? undefined : new RunJuxt();
   const accounts = [1, ...plan.additionalAccounts] as const;
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   const controller = new AbortController();
@@ -189,11 +207,26 @@ async function main(args: string[]): Promise<number> {
       }
     }
     console.log(`Материалы прогона: ${runDir}`);
+    if (publisher && !signal) {
+      try {
+        await publish(runDir, publisher);
+      } catch (error) {
+        console.error('Публикация Juxt не завершена:', redact(error instanceof Error ? error.message : String(error)));
+        console.error(`Продолжить без запуска тестов: ./run-tests --resume-publication ${operationId}`);
+        return result.exitCode || 1;
+      }
+    }
     return result.exitCode;
   } finally {
     process.off('SIGINT', interrupt);
     process.off('SIGTERM', terminate);
   }
+}
+
+async function publish(dir: string, client: RunJuxt) {
+  const { url, confirmed, newer } = await publishSaved(dir, client);
+  console.log(`Отчёт в Juxt: ${url}. Проверено записей реестра: ${confirmed}.`);
+  if (newer.length) console.log(`В реестре сохранены более свежие результаты: ${newer.join(', ')}.`);
 }
 
 export function redactPlaywrightReport(report: JSONReport, artifacts = new Map<string, string>()): string {
@@ -222,10 +255,12 @@ async function runSelectedPlaywright(
   plan: ReturnType<typeof makeRunPlan>, directory: string, accounts: readonly AccountNumber[], list = false, signal?: AbortSignal,
 ) {
   const testList = join(directory, 'playwright-tests.txt');
-  writeFileSync(testList, plan.expected.map(({ project, file }) => `[${project}] › ${file}`).join('\n') + '\n');
+  const setupOnly = !plan.expected.length;
+  writeFileSync(testList, setupOnly ? `[setup] › ${plan.setupFile}\n` :
+    plan.expected.map(({ project, file }) => `[${project}] › ${file}`).join('\n') + '\n');
   const reporter = join(ROOT, 'automation/runner/failure-reporter.ts');
   return playwright([
-    ...plan.browsers.map(project => `--project=${project}`),
+    ...(setupOnly ? ['setup'] : plan.browsers).map(project => `--project=${project}`),
     `--test-list=${testList}`,
     `--output=${join(directory, 'artifacts')}`,
     '--workers=1', '--retries=1',

@@ -11,4 +11,5 @@ COPY automation ./automation
 ARG R7_BUILD_REVISION
 ENV R7_BUILD_REVISION=${R7_BUILD_REVISION}
 
-ENTRYPOINT ["bun", "--no-env-file", "automation/runner/run.ts"]
+COPY docker/runner/entrypoint.sh /usr/local/bin/r7-runner
+ENTRYPOINT ["/usr/local/bin/r7-runner"]

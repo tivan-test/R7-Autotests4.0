@@ -10,6 +10,11 @@ test('Playwright discovers ten product IDs, with setup as a separate role', asyn
   expect(selectProductIds(catalog, {})).toEqual(Array.from({ length: 10 }, (_, i) => `SM-${String(i + 1).padStart(4, '0')}`));
   expect(selectProductIds(catalog, { grep: /SM-0001 / })).toEqual(['SM-0001']);
   expect(selectProductIds(catalog, { only: 'smoke' })).toHaveLength(10);
+  expect(selectProductIds(catalog, { ids: ['SM-0003', 'SM-0001', 'SM-0003'] })).toEqual(['SM-0001', 'SM-0003']);
+  expect(selectProductIds(catalog, { ids: ['SM-0000'] })).toEqual([]);
+  expect(() => selectProductIds(catalog, { ids: ['SM-0001', 'RG-0999'] })).toThrow('RG-0999');
+  expect(() => selectProductIds(catalog, { ids: [''] })).toThrow('--ids');
+  expect(() => selectProductIds(catalog, { ids: ['SM-0002'], only: 'regress' })).toThrow('--ids');
   expect(() => selectProductIds(catalog, { only: 'regress' })).toThrow('нет тестов');
   expect(makeRunPlan(catalog, { browsers: ['firefox'], grep: /SM-0001 / })).toMatchObject({
     setupId: 'SM-0000',

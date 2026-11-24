@@ -10,6 +10,7 @@ export type Row = { id: string; data: Args; createdAt?: string; updatedAt?: stri
 export const isRowId = (id: unknown): id is string => typeof id === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id);
 export class JuxtError extends Error {}
 export class ChangingTable extends JuxtError {}
+export class JuxtAccessDenied extends JuxtError {}
 class ExpiredJuxtSession extends JuxtError {}
 
 export function juxtToken(source: Record<string, string | undefined> = process.env): string {
@@ -49,6 +50,7 @@ export class Juxt {
       throw new ExpiredJuxtSession(`${method}: HTTP 404, сессия MCP истекла`);
     const receivedSessionId = res.headers.get('mcp-session-id') ?? undefined;
     const hide = (message: string) => this.hideCredentials(message, sessionId, receivedSessionId);
+    if (res.status === 401 || res.status === 403) throw new JuxtAccessDenied(`Juxt: HTTP ${res.status}, проверьте токен и права доступа.`);
     if (!res.ok) throw new JuxtError(`${method}: HTTP ${res.status} ${hide(res.statusText)}`);
     let response: RpcResponse | undefined;
     try { response = parseBody(res.headers.get('content-type') ?? '', text); }
@@ -106,6 +108,10 @@ export class Juxt {
         (args.documentId !== DOC.input && args.documentId !== DOC.webPc)) {
       throw new JuxtError('Экспорт разрешает только чтение схемы и строк 3288 и 3282.');
     }
+    return this.requestTool<T>(tool, args);
+  }
+
+  protected async requestTool<T>(tool: string, args: Args): Promise<T> {
     await this.connect();
     const res = await this.rpc('tools/call', { name: tool, arguments: args });
     if (!res?.result || !Array.isArray(res.result.content) || res.result.isError) {
@@ -118,7 +124,7 @@ export class Juxt {
     } catch {
       throw new JuxtError(`Таблица ${args.documentId}: ${tool} вернул некорректный JSON.`);
     }
-    if (!parsed || parsed.rejected || parsed.failed) throw new JuxtError(`Таблица ${args.documentId}: ошибка ${tool}.`);
+    if (!parsed || (Array.isArray(parsed.rejected) ? parsed.rejected.length : parsed.rejected) || (Array.isArray(parsed.failed) ? parsed.failed.length : parsed.failed)) throw new JuxtError(`Таблица ${args.documentId}: ошибка ${tool}.`);
     return parsed;
   }
 

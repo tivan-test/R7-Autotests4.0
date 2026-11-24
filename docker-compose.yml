@@ -7,6 +7,7 @@ services:
         R7_BUILD_REVISION: ${R7_BUILD_REVISION:-}
     environment:
       TZ: Europe/Moscow
+      JUXT_TOKEN_CODEX: ${JUXT_TOKEN_CODEX:-}
       BASE_URL: ${BASE_URL:-}
       CORP_LOGIN_HOST: ${CORP_LOGIN_HOST:-}
       R7_USER1_LOGIN: ${R7_USER1_LOGIN:-}

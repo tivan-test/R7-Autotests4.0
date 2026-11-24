@@ -25,7 +25,7 @@ type BrowserResult = {
 };
 
 export type RunResult = {
-  operationId: string; finished: boolean; docId: 0; journal: ''; published: false;
+  operationId: string; finished: boolean; docId: number; journal: string; published: boolean;
   codeRevision: string | null; startedAt: string; finishedAt: string; stand: string | null;
   setupId: 'SM-0000'; browsers: string[]; expected: TestPair[]; expectedProductIds: string[]; executedProductIds: string[];
   exitCode: number; playwrightExitCode: number | null; signal: string | null;
@@ -305,6 +305,7 @@ function reportMarkdown(result: RunResult): string {
     `ID, проверка которых выполнялась — ${result.executedProductIds.join(', ') || 'нет'}.`,
     `Снимок web-pc — ${result.registry.snapshot ? markdown(result.registry.snapshot) : 'недоступен'}.`,
   ];
+  if (result.journal) lines.push('', `[Документ прогона в Juxt](${result.journal}) · ${result.published ? 'публикация подтверждена' : 'обновление реестра не завершено'}.`);
   if (result.registry.uncheckedIds.length) lines.push(
     `UUID не проверены для ${result.registry.uncheckedIds.join(', ')}. ${markdown(result.registry.reason ?? '')}`);
   for (const diagnostic of result.diagnostics) lines.push('', `Диагностика прогона — ${markdown(diagnostic)}`);

@@ -48,6 +48,28 @@ export class RunJuxt extends Juxt {
     return documentId;
   }
 
+  async completeReportImages(documentId: number, operationId: string, text: string, illustrated: string, body: string) {
+    const meta = await this.requestTool<{ parentId: number; type: string; isPublished: boolean; portalExposed: boolean; publicUrl: string | null }>(
+      'doc_get', { documentId });
+    if (meta.parentId !== runsFolder || meta.type !== 'document' || meta.isPublished !== false ||
+        meta.portalExposed !== false || meta.publicUrl !== null) throw Error('Вложить PNG можно только в закрытый документ папки прогонов.');
+    const read = async () => (await this.requestTool<{ markdown: string }>('doc_get_content', { documentId })).markdown;
+    const current = await read();
+    if (!current.split(/\r?\n/).some(line => line.trim() === 'Operation ID: ' + operationId)) throw Error('Документ принадлежит другому прогону.');
+    const pngLinks = (s: string) => s.match(/!\[[^\]\n]*\]\(data:image\/png;base64,[A-Za-z0-9+/=]+\)/g) ?? [];
+    const expected = pngLinks(illustrated);
+    if (!expected.length) throw Error('В отчёте не найдено ожидаемых вложений PNG.');
+    const matches = (s: string) => {
+      const actual = pngLinks(s);
+      return actual.length === expected.length && expected.every((url, index) => url === actual[index]);
+    };
+    if (matches(current)) return;
+    const prose = (s: string) => s.replace(/\r\n/g, '\n').trim();
+    if (prose(current) !== prose(text)) throw Error('Текст журнала изменился. Вложения сохранены локально.');
+    await this.requestTool('doc_upsert', { project: PROJECT, documentId, body, format: 'pmjson' });
+    if (!matches(await read())) throw Error('Juxt не подтвердил изображения в журнале. Исходные PNG сохранены локально.');
+  }
+
   async record(update: RunUpdate): Promise<'confirmed' | 'newer'> {
     if (!isRowId(update.uuid) || !/^(SM|RG)-\d{4}$/.test(update.id) || !Number.isFinite(Date.parse(update.at))) {
       throw Error('Не подтверждена идентичность теста или время попытки.');

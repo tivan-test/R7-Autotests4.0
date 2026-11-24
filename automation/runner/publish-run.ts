@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { redact, RUN_RUNS } from './env';
 import { redactor } from './export-redaction';
 import { isRowId, JuxtAccessDenied, juxtToken } from './juxt';
 import { type Browser, journalUrl, type RunJuxt, type RunUpdate } from './juxt-run';
+import { journalDocument } from './journal-document';
 import { saveRunResult, type RunResult } from './run-result';
 import { browserNames } from './selection';
 
@@ -23,7 +24,7 @@ const nameOf = (date: string) => new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short',
 }).format(new Date(date)).replace(',', '');
 
-export function journalBody(result: RunResult): string {
+export function journalBody(result: RunResult, images?: Map<string, string>): string {
   const entries = Object.entries(result.tests).flatMap(([id, projects]) =>
     Object.entries(projects).filter(([, test]) => !test.outsidePlan).map(([project, test]) => ({ id, project, test })));
   const passed = entries.filter(({ test }) => test.status === 'passed').length;
@@ -33,7 +34,7 @@ export function journalBody(result: RunResult): string {
   if (result.codeRevision) lines.push('', `Версия: [${result.codeRevision.slice(0, 7)}](https://github.com/tivan-test/R7-Autotests4.0/commit/${result.codeRevision}).`);
   lines.push('', '## Результаты', '');
   for (const { project, test } of entries) lines.push(`- ${clean(test.title)} · ${project} — ${labels[test.status]}${test.flaky ? ' после повтора' : ''}.`);
-  for (const { project, test } of entries.filter(({ test }) => !test.passed || test.flaky)) {
+  for (const { id, project, test } of entries.filter(({ test }) => !test.passed || test.flaky)) {
     lines.push('', `### ${clean(test.title)} · ${project}`);
     if (test.reason) lines.push('', clean(test.reason));
     for (const attempt of test.attempts.filter(a => a.status !== 'passed')) {
@@ -41,8 +42,13 @@ export function journalBody(result: RunResult): string {
       if (attempt.step) lines.push('', `Шаг: ${clean(attempt.step)}`);
       if (attempt.expectation || test.expectation) lines.push('', `Ожидание: ${clean(attempt.expectation || test.expectation!)}`);
       if (attempt.error) lines.push('', clean(attempt.error.split(/\n\s*(?:Call log:|at )/)[0]).slice(0, 1200));
+      for (const file of attempt.artifacts) {
+        const image = images?.get(file);
+        if (image) lines.push('', `![${clean(id)} · ${clean(project)} · попытка ${attempt.number}](${image})`);
+      }
     }
-    if (test.shots.length) lines.push('', `Скриншоты в локальном HTML-отчёте: ${test.shots.length}.`);
+    const local = test.shots.filter(file => !images?.has(file)).length;
+    if (local) lines.push('', `Скриншоты в локальном HTML-отчёте: ${local}.`);
   }
   for (const diagnostic of result.diagnostics) lines.push('', 'Диагностика: ' + clean(diagnostic.split('\n')[0]).slice(0, 500));
   lines.push('', 'Operation ID: ' + result.operationId);
@@ -71,7 +77,30 @@ function completedRows(result: RunResult): RunUpdate[] {
   return updates;
 }
 
-type Publisher = Pick<RunJuxt, 'checkRegistry' | 'findReport' | 'createReport' | 'record'>;
+// Use only the numbered copies made by saveAttachment. Juxt's image editor
+// accepts individual images up to 10 MiB.
+function reportImages(dir: string, result: RunResult): Map<string, string> {
+  const images = new Map<string, string>();
+  const root = realpathSync(dir);
+  for (const projects of Object.values(result.tests)) for (const test of Object.values(projects)) {
+    if (test.outsidePlan || (test.passed && !test.flaky)) continue;
+    for (const attempt of test.attempts.filter(a => a.status !== 'passed')) for (const file of attempt.artifacts) {
+      if (!/^attachments\/\d+-\d+-\d+\.png$/.test(file) || !test.shots.includes(file) || images.has(file)) continue;
+      const path = join(root, file);
+      try {
+        if (realpathSync(path) !== path) continue;
+        const info = statSync(path);
+        if (!info.isFile() || info.size > 10 * 1024 * 1024) continue;
+        const png = readFileSync(path);
+        if (!png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) continue;
+        images.set(file, 'data:image/png;base64,' + png.toString('base64'));
+      } catch { /* Missing artifacts remain listed in the local report. */ }
+    }
+  }
+  return images;
+}
+
+type Publisher = Pick<RunJuxt, 'checkRegistry' | 'findReport' | 'createReport' | 'completeReportImages' | 'record'>;
 
 export async function publishSaved(dir: string, client: Publisher): Promise<{ url: string; confirmed: number; newer: string[] }> {
   const result: RunResult = JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'));
@@ -103,6 +132,11 @@ export async function publishSaved(dir: string, client: Publisher): Promise<{ ur
   const newer: string[] = [];
   for (const update of updates) {
     if (await client.record(update) === 'newer') newer.push(update.id);
+  }
+  const images = reportImages(dir, result);
+  if (images.size) {
+    const illustrated = journalBody(result, images);
+    await client.completeReportImages(doc, result.operationId, journalBody(result), illustrated, journalDocument(illustrated));
   }
   result.published = true;
   saveRunResult(dir, result);

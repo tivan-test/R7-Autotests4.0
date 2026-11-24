@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JuxtAccessDenied } from '../runner/juxt';
@@ -19,11 +19,28 @@ class Fixture extends RunJuxt {
   failAt = '';
   loseCreateReply = false;
   denyCreation = false;
+  publicReport = false;
+  imageWrites = 0;
+  dropImages = false;
   constructor() { super('fixture'); }
   protected async requestTool<T>(tool: string, args: Args): Promise<T> {
     if (tool === 'doc_tree') {
       expect(args.rootDocumentId).toBe(3300);
       return { nodes: this.docs } as T;
+    }
+    if (tool === 'doc_get') return { ...this.docs.find(d => d.id === args.documentId), isPublished: this.publicReport,
+      portalExposed: false, publicUrl: null } as T;
+    if (tool === 'doc_upsert' && args.documentId) {
+      const doc = this.docs.find(d => d.id === args.documentId)!;
+      expect(args.format).toBe('pmjson');
+      const body = JSON.parse(String(args.body));
+      const images = body.content.filter((node: { type: string }) => node.type === 'componentResizableImage');
+      expect(body.type).toBe('doc');
+      expect(body.content.some((node: { type: string }) => node.type === 'bulletList')).toBe(true);
+      expect(String(args.body)).toContain('Received: hidden');
+      if (!this.dropImages) for (const image of images) doc.markdown += `\n\n![${image.attrs.alt}](${image.attrs.src})`;
+      this.imageWrites++;
+      return { documentId: doc.id } as T;
     }
     if (tool === 'doc_upsert') {
       expect(args.parentId).toBe(3300);
@@ -79,6 +96,79 @@ function fixture() {
   const read = () => JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'));
   return { dir, client: new Fixture(), read, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/cWQAAAAASUVORK5CYII=';
+function addScreenshot(dir: string) {
+  const f = join(dir, 'result.json');
+  const result: RunResult = JSON.parse(readFileSync(f, 'utf8'));
+  const test = result.tests['SM-0002'].chromium;
+  const shot = 'attachments/3-1-1.png';
+  mkdirSync(join(dir, 'attachments'));
+  writeFileSync(join(dir, shot), Buffer.from(tinyPng, 'base64'));
+  test.shots.push(shot);
+  test.attempts[0].artifacts.push(shot);
+  writeFileSync(f, JSON.stringify(result));
+  return join(dir, shot);
+}
+
+test('resume adds a saved PNG to its failed attempt and verifies it without duplicating the report or result', async () => {
+  const f = fixture();
+  try {
+    addScreenshot(f.dir);
+    const result = f.read() as RunResult;
+    const failed = result.tests['SM-0002'].chromium;
+    const retryShot = 'attachments/3-2-1.png';
+    writeFileSync(join(f.dir, retryShot), Buffer.from(tinyPng, 'base64'));
+    failed.shots.push(retryShot);
+    failed.attempts.push({ ...failed.attempts[0], number: 2, artifacts: [retryShot] });
+    writeFileSync(join(f.dir, 'result.json'), JSON.stringify(result));
+    f.client.dropImages = true;
+    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('не подтвердил изображения');
+    expect(f.read().published).toBe(false);
+    expect(f.client.writes).toHaveLength(3);
+    f.client.dropImages = false;
+    await publishSaved(f.dir, f.client);
+    await publishSaved(f.dir, f.client);
+    expect(f.client.docs).toHaveLength(1);
+    expect(f.client.imageWrites).toBe(2);
+    const markdown = f.client.docs[0].markdown;
+    expect(markdown).toContain('Received: hidden');
+    expect(markdown).toContain('![SM-0002 · chromium · попытка 1](data:image/png;base64,' + tinyPng + ')');
+    expect(markdown).toContain('![SM-0002 · chromium · попытка 2](data:image/png;base64,' + tinyPng + ')');
+    expect(f.read().published).toBe(true);
+  } finally { f.cleanup(); }
+});
+
+test('public documents and symlinked artifacts do not receive private PNG bytes', async () => {
+  const f = fixture();
+  try {
+    const shot = addScreenshot(f.dir);
+    f.client.publicReport = true;
+    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('закрытый документ');
+    expect(f.client.imageWrites).toBe(0);
+    f.client.publicReport = false;
+    rmSync(shot);
+    symlinkSync(join(f.dir, 'result.json'), shot);
+    await publishSaved(f.dir, f.client);
+    expect(f.client.imageWrites).toBe(0);
+    expect(f.client.docs[0].markdown).not.toContain('data:image');
+  } finally { f.cleanup(); }
+});
+
+test('resume preserves edits to the existing journal', async () => {
+  const f = fixture();
+  try {
+    addScreenshot(f.dir);
+    f.client.dropImages = true;
+    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('не подтвердил изображения');
+    const doc = f.client.docs[0];
+    doc.markdown = doc.markdown.replace('Fixture', '_Fixture_');
+    f.client.dropImages = false;
+    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('Текст журнала изменился');
+    expect(doc.markdown).toContain('_Fixture_');
+    expect(f.client.imageWrites).toBe(1);
+  } finally { f.cleanup(); }
+});
 
 test('report precedes registry writes; resume confirms rather than repeating a successful operation', async () => {
   const f = fixture();

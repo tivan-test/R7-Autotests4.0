@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -89,4 +90,72 @@ test('после сбоя и повторного старта читает пе
     await expect(init()).rejects.toThrow();
     await expect(readFile(join(dir, 'baseline.json'))).rejects.toThrow();
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+test('открывает замороженный порядок из прежней версии и восстанавливает его после потери queue.json', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'campaign-prior-'));
+  try {
+    const waves = planWaves(baseline.sources);
+    waves[0].sourceUuids.reverse();
+    const queue = { version: 1, campaignId: baseline.campaignId, baselineSha256: hash(baseline), waves };
+    const event = { event: 'baseline-created', campaignId: baseline.campaignId, exportedAt: baseline.exportedAt,
+      mode: baseline.provenance.mode, baselineSha256: hash(baseline), queueSha256: hash(queue) };
+    await writeFile(join(dir, 'baseline.json'), JSON.stringify(baseline));
+    await writeFile(join(dir, 'queue.json'), JSON.stringify(queue));
+    await writeFile(join(dir, 'journal.jsonl'), JSON.stringify(event) + '\n');
+    const resume = () => initializeCampaign(dir, baseline.campaignId, async () => { throw Error('повторный импорт'); });
+    expect((await resume()).queue).toEqual(queue);
+    await unlink(join(dir, 'queue.json'));
+    expect((await resume()).queue).toEqual(queue);
+    const reordered = structuredClone(queue);
+    reordered.waves[0].sourceUuids.reverse();
+    await writeFile(join(dir, 'queue.json'), JSON.stringify(reordered));
+    await expect(resume()).rejects.toThrow();
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('отклоняет неверный UUID, повтор, потерянную строку и некорректную волну даже с согласованным хешем', async () => {
+  const waves = planWaves(baseline.sources);
+  const changes = [
+    (w: typeof waves) => { w[0].sourceUuids[0] = 'unknown'; },
+    (w: typeof waves) => { w[0].sourceUuids[0] = w[0].sourceUuids[1]; },
+    (w: typeof waves) => { w[0].sourceUuids.pop(); },
+    (w: typeof waves) => { w[0].sourceUuids.push(w[1].sourceUuids.pop()!); },
+    (w: typeof waves) => { w[0].waveId = 2; },
+  ];
+  for (const change of changes) {
+    const dir = await mkdtemp(join(tmpdir(), 'campaign-invalid-'));
+    try {
+      const queue = { version: 1, campaignId: baseline.campaignId, baselineSha256: hash(baseline), waves: structuredClone(waves) };
+      change(queue.waves);
+      const event = { event: 'baseline-created', campaignId: baseline.campaignId, exportedAt: baseline.exportedAt,
+        mode: baseline.provenance.mode, baselineSha256: queue.baselineSha256, queueSha256: hash(queue) };
+      await writeFile(join(dir, 'baseline.json'), JSON.stringify(baseline));
+      await writeFile(join(dir, 'queue.json'), JSON.stringify(queue));
+      await writeFile(join(dir, 'journal.jsonl'), JSON.stringify(event) + '\n');
+      await expect(initializeCampaign(dir, baseline.campaignId, async () => baseline)).rejects.toThrow();
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('показывает мобильную подготовку и очистку отдельно от веб-проверки, включая сохранённую ведомость', async () => {
+  const sourceUuid = 'b96ddfee-910c-4d91-bb51-53c256ff7071';
+  for (const androidPreparation of [false, true]) {
+    const dir = await mkdtemp(join(tmpdir(), 'campaign-resources-'));
+    try {
+      const initial = structuredClone(baseline);
+      if (androidPreparation) {
+        const manual = initial.tables.input.rows.find(row => row.id === sourceUuid)!;
+        manual.data[column('Предусловие')] = 'На устройстве Android войти в аккаунт П2.';
+      }
+      await writeFile(join(dir, 'baseline.json'), JSON.stringify(initial));
+      const opened = await initializeCampaign(dir, initial.campaignId, async () => { throw Error('повторный импорт'); });
+      expect(opened.resources[sourceUuid]).toEqual({ execution: null, preparation: androidPreparation ? 'Android' : 'мобильный клиент',
+        cleanup: 'мобильный клиент' });
+      expect(opened.queue.waves.find(w => w.sourceUuids.includes(sourceUuid))?.waveId).toBe(11);
+      expect(await readFile(join(dir, 'baseline.json'), 'utf8')).toBe(JSON.stringify(initial));
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  }
 });

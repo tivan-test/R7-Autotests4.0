@@ -20,13 +20,33 @@ function columnId(table: Snapshot, name: string): string {
   return matches[0].id;
 }
 
-function deviceHint(description: string, steps: string, precondition: string): string | null {
-  if (/(?:в|на) веб-клиенте/i.test(steps) && !/мобильн[а-яё]* клиент/i.test(steps)) return null;
-  const text = [description, steps, precondition].join('\n');
+function mobileDevice(text: string): string | null {
   if (/\bAndroid\b/i.test(text)) return 'Android';
   if (/\biOS\b/i.test(text)) return 'iOS';
   if (/(?:на|с|в) (?:поддерживаем[а-яё]* )?мобильн[а-яё]* клиент/i.test(text)) return 'мобильный клиент';
   return null;
+}
+
+function deviceHint(description: string, steps: string, precondition: string): string | null {
+  if (/(?:в|на) веб-клиенте/i.test(steps) && !/мобильн[а-яё]* клиент/i.test(steps)) return null;
+  return mobileDevice([description, steps, precondition].join('\n'));
+}
+
+// Рассчитывается также для ранее сохранённых baseline, чьи контрольные суммы остаются действительными.
+function phaseResources(table: Snapshot) {
+  const pre = columnId(table, 'Предусловие');
+  const post = columnId(table, 'Постусловие');
+  const steps = columnId(table, 'Шаги воспроизведения');
+  const title = columnId(table, 'Описание');
+  const expected = columnId(table, 'Ожидание');
+  return Object.fromEntries(table.rows.map(row => {
+    const text = (column: string) => String(row.data[column] ?? '');
+    const executionText = [text(title), text(steps), text(expected)].join('\n');
+    const explicitDevice = mobileDevice(executionText);
+    const web = /веб-клиент|в браузере/i.test(executionText);
+    const preparation = mobileDevice(text(pre));
+    return [row.id.toLowerCase(), { preparation, execution: explicitDevice ?? (web ? null : preparation), cleanup: mobileDevice(text(post)) }];
+  }));
 }
 
 function inputRows(table: Snapshot) {
@@ -75,7 +95,8 @@ export async function captureBaseline(campaignId: string, pair: SnapshotPair, pr
 }
 export type Baseline = Awaited<ReturnType<typeof captureBaseline>>;
 
-export function planWaves(sources: readonly Source[]) {
+// Правило первого формата используется при восстановлении старого журнала без копии очереди.
+function planWavesV1(sources: readonly Source[]) {
   const priority = (row: Source) => row.device ? 2 : row.kind === 'smoke' && row.accounts === '1' ? 0 : 1;
   const sorted = sources.filter(row => row.inCohort).sort((a, b) =>
     priority(a) - priority(b) || (priority(a) > 0 ? byText(a.section, b.section) : 0) ||
@@ -86,6 +107,8 @@ export function planWaves(sources: readonly Source[]) {
   }
   return waves;
 }
+
+export const planWaves = planWavesV1;
 
 export function compareCampaignInput(baseline: Baseline, table: Snapshot) {
   const current = new Map(inputRows(table).map(row => [row.sourceUuid, row]));
@@ -118,17 +141,39 @@ async function publishOnce(path: string, content: string) {
   finally { await unlink(tmp); }
 }
 
+type Queue = { version: number; campaignId: string; baselineSha256: string; waves: ReturnType<typeof planWaves> };
+
+function validateQueue(queue: Queue, baseline: Baseline, baselineSha256: string) {
+  if (queue?.version !== 1 || queue.campaignId !== baseline.campaignId ||
+      queue.baselineSha256 !== baselineSha256 || !Array.isArray(queue.waves)) throw Error('Очередь принадлежит другой исходной ведомости.');
+  const remaining = new Set(baseline.sources.filter(row => row.inCohort).map(row => row.sourceUuid));
+  for (const [index, wave] of queue.waves.entries()) {
+    if (wave?.waveId !== index + 1 || !Array.isArray(wave.sourceUuids) || !wave.sourceUuids.length || wave.sourceUuids.length > 10)
+      throw Error('В очереди неверный номер или размер волны.');
+    for (const uuid of wave.sourceUuids) {
+      if (!isRowId(uuid) || !remaining.delete(uuid)) throw Error('В очереди чужой или повторный UUID.');
+    }
+  }
+  if (remaining.size) throw Error('В очереди отсутствуют UUID когорты.');
+}
+
+async function optionalText(path: string) {
+  try { return await readFile(path, 'utf8'); }
+  catch (error) { if (!missing(error)) throw error; }
+}
+
 export async function initializeCampaign(directory: string, campaignId: string, capture: () => Promise<Baseline>) {
   await mkdir(directory, { mode: 0o700, recursive: true });
   const baselinePath = join(directory, 'baseline.json');
   const queuePath = join(directory, 'queue.json');
   const journalPath = join(directory, 'journal.jsonl');
+  const recoveryPath = join(directory, 'queue.original.json');
   let stored: string;
   try { stored = await readFile(baselinePath, 'utf8'); }
   catch (error) {
     if (!missing(error)) throw error;
     // Если ведомость исчезла после начала кампании, новый снимок может изменить её состав.
-    if (!(await exists(queuePath) || await exists(journalPath))) {
+    if (!(await exists(queuePath) || await exists(journalPath) || await exists(recoveryPath))) {
       const candidate = await capture();
       if (candidate.campaignId !== campaignId) throw Error('Исходные данные принадлежат другой кампании.');
       await publishOnce(baselinePath, JSON.stringify(candidate, null, 2) + '\n');
@@ -137,14 +182,33 @@ export async function initializeCampaign(directory: string, campaignId: string, 
   }
   const baseline = JSON.parse(stored) as Baseline;
   if (baseline.version !== 1 || baseline.campaignId !== campaignId) throw Error('Другая версия или идентификатор исходной ведомости.');
-  const queue = { version: 1, campaignId, baselineSha256: digest(baseline), waves: planWaves(baseline.sources) };
+  const baselineSha256 = digest(baseline);
+  const [queueText, recoveryText, journalText] = await Promise.all([queuePath, recoveryPath, journalPath].map(optionalText));
+  const persisted = queueText ?? recoveryText;
+  const queue: Queue = persisted !== undefined ? JSON.parse(persisted) : {
+    version: 1, campaignId, baselineSha256,
+    waves: journalText === undefined ? planWaves(baseline.sources) : planWavesV1(baseline.sources),
+  };
+  validateQueue(queue, baseline, baselineSha256);
   const event = { event: 'baseline-created', campaignId, exportedAt: baseline.exportedAt, mode: baseline.provenance.mode,
-    baselineSha256: queue.baselineSha256, queueSha256: digest(queue) };
-  // При прерывании дописываем отсутствующие производные файлы из уже принятого baseline.
-  await publishOnce(queuePath, JSON.stringify(queue, null, 2) + '\n');
-  if (!isDeepStrictEqual(JSON.parse(await readFile(queuePath, 'utf8')), queue)) throw Error('Очередь не совпадает с исходной ведомостью.');
-  await publishOnce(journalPath, JSON.stringify(event) + '\n');
-  if (!isDeepStrictEqual(JSON.parse((await readFile(journalPath, 'utf8')).split('\n')[0]), event))
-    throw Error('Первоначальная запись журнала расходится с исходной ведомостью.');
-  return { baseline, queue };
+    baselineSha256, queueSha256: digest(queue) };
+  const checkJournal = (text: string) => {
+    if (!isDeepStrictEqual(JSON.parse(text.split('\n')[0]), event))
+      throw Error('Первоначальная запись журнала расходится с исходной ведомостью.');
+  };
+  if (journalText !== undefined) checkJournal(journalText);
+
+  // Сверяем сохранившиеся копии до восстановления любой утраченной. publishOnce сохраняет победителя гонки.
+  if (recoveryText !== undefined && !isDeepStrictEqual(JSON.parse(recoveryText), queue))
+    throw Error('Копия исходной очереди расходится с сохранённым порядком.');
+  for (const [path, contents] of [[recoveryPath, recoveryText], [queuePath, queueText]] as const) {
+    if (contents !== undefined) continue;
+    await publishOnce(path, JSON.stringify(queue, null, 2) + '\n');
+    if (!isDeepStrictEqual(JSON.parse(await readFile(path, 'utf8')), queue)) throw Error('Конфликт записи очереди.');
+  }
+  if (journalText === undefined) {
+    await publishOnce(journalPath, JSON.stringify(event) + '\n');
+    checkJournal(await readFile(journalPath, 'utf8'));
+  }
+  return { baseline, queue, resources: phaseResources(baseline.tables.input) };
 }

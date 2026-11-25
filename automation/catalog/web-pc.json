@@ -1158,6 +1158,46 @@
       "sourceSha256": "c33f2551a9a1eac9aee1b8309d0da5a125858eb9488d54393db6bd2090935969",
       "sourceUuid": "18c86872-1677-4c71-a0bf-a8e471576b64",
       "registryRowId": "8760b417-5bfa-4406-94cc-1ede2efa3e83"
+    },
+    {
+      "id": "SM-0100",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0100-audio-video-tab.spec.ts",
+      "sourceSha256": "f7600c30ccb3747a35f67898c2a8d57da7bc92412fdcab17c96ca27700727009",
+      "sourceUuid": "05e259e0-8f1a-42a4-8498-b7d08cce9400",
+      "registryRowId": "a82fac94-eca5-4ff2-9aa1-445dc09ee245"
+    },
+    {
+      "id": "RG-0114",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0114-edit-profile-description.spec.ts",
+      "sourceSha256": "1d1c1966ef0aea4a3e13bea2e77b5ed468182520efea9a2600543d1fe2f2b306",
+      "sourceUuid": "f8011d14-17ef-45c8-813d-c9100702cb94",
+      "registryRowId": "b9d949ba-f521-4f81-95f3-399f9750f96f"
+    },
+    {
+      "id": "RG-0115",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0115-custom-status-options.spec.ts",
+      "sourceSha256": "c85147524b1844da2bb9f5e8b5011b2349e022ef7cb6ca5a7f79bf38cdc4fd21",
+      "sourceUuid": "a5e9eebd-b2cc-4b0d-8747-1c571194fa62",
+      "registryRowId": "faf7a219-fe2d-4f95-abcb-c8c91df724a4"
+    },
+    {
+      "id": "RG-0116",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0116-open-custom-status.spec.ts",
+      "sourceSha256": "34f7fe07c528be4b4ac441a81fdc45dd37277ff6dd3a0014b79aab2a0afdfd77",
+      "sourceUuid": "9dfffb4f-d512-430e-98f4-c22cddb122a1",
+      "registryRowId": "474455de-3943-4ffb-9d39-96a2dfe38d6d"
+    },
+    {
+      "id": "RG-0117",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0117-select-vacation-status.spec.ts",
+      "sourceSha256": "ea1636923081631c2096e63da4fc36045da0f8cce13a053ab67cdb172f02c98e",
+      "sourceUuid": "c8da2658-a4d4-4fb3-9132-8e063ba079cd",
+      "registryRowId": "585ac7da-1410-4fdd-857e-ad734537fb78"
     }
   ],
   "issuedIds": [

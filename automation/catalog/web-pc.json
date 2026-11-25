@@ -1774,6 +1774,14 @@
       "sourceSha256": "281eb29e57e3b486dce0b5e338456a32518b93c1196910fff8acca27fe659f02",
       "sourceUuid": "d58088cd-c044-4071-acee-159ed606b87e",
       "registryRowId": "4914edcd-3466-4c3f-af75-c619b03730b3"
+    },
+    {
+      "id": "SM-0117",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0117-invitation-with-extension.spec.ts",
+      "sourceSha256": "0f6cf9f2743ae6f55c2013785bb00916386e2ea9837d73fc6a4d90b087a7f3cd",
+      "sourceUuid": "5c7a7fe6-e2be-4d0a-9aad-1905a160a5c0",
+      "registryRowId": "981b590f-63cd-4e28-b98f-edc9b2097be0"
     }
   ],
   "issuedIds": [

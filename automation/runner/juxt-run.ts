@@ -1,5 +1,5 @@
 import { journalDocument } from './journal-document';
-import { DOC, isRowId, Juxt, PROJECT } from './juxt';
+import { DOC, isRowId, Juxt, JuxtAccessDenied, PROJECT, type Row } from './juxt';
 
 export const runsFolder = 3300;
 // The run remains historical evidence when a current registry row cannot receive its result.
@@ -102,13 +102,37 @@ export class RunJuxt extends Juxt {
     if (!matches(await read())) throw Error('Juxt не подтвердил изображения в журнале. Исходные PNG сохранены локально.');
   }
 
+  private async registryRows(id:string, columns:string[]):Promise<Row[]> {
+    type Page={documentId?:number;offset?:number;limit?:number;hasMore?:boolean;total?:number;totalCount?:number;rows:Row[]};
+    let page:Page | undefined;
+    try {
+      page=await this.call<Page>('datatable_get_rows',{documentId:DOC.webPc,offset:0,limit:2,columns:JSON.stringify(columns),
+        filters:JSON.stringify([{columnId:idField,operator:'equals',value:id}])});
+    } catch(error) {
+      if(error instanceof JuxtAccessDenied) throw error;
+      // Older Juxt deployments can reject filtered reads. The full read still enforces UUID and uniqueness.
+    }
+    const rows = page?.rows;
+    if (page?.documentId === DOC.webPc && page.offset === 0 && page.limit === 2 && page.hasMore === false &&
+        Array.isArray(rows) && rows.length > 0 && rows.length <= 2 &&
+        (page.total === undefined || page.total === rows.length) &&
+        (page.totalCount === undefined || page.totalCount === rows.length)) {
+      const complete = rows.every(row => isRowId(row?.id) && row.data && typeof row.data === 'object' &&
+        !Array.isArray(row.data) && row.data[idField] === id &&
+        typeof row.data[timeField] === 'string' && Number.isFinite(Date.parse(row.data[timeField])) &&
+        Object.keys(row.data).length === columns.length && columns.every(column => Object.hasOwn(row.data,column)));
+      if (complete && new Set(rows.map(row => row.id.toLowerCase())).size === rows.length) return rows;
+    }
+    return this.rows(DOC.webPc,columns);
+  }
+
   async inspectResult(update: RunUpdate, inheritedBrowsers?:RunUpdate['browsers']) {
     const columns=resultFields(update);
     for (const [name,value] of Object.entries(inheritedBrowsers ?? {})) {
       if (!Object.hasOwn(browserFields,name) || typeof value!=='boolean') throw Error('Некорректные факты матрицы.');
       columns[browserFields[name as Browser][1]]=value;
     }
-    const rows=await this.rows(DOC.webPc,[idField,...Object.keys(columns)]);
+    const rows=await this.registryRows(update.id,[idField,...Object.keys(columns)]);
     const matches=rows.filter(row=>row.data[idField]===update.id);
     if (matches.length!==1 || matches[0].id!==update.uuid) throw new CurrentRowDeferred('Расходятся ID и UUID '+update.id);
     const data=matches[0].data;

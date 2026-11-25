@@ -459,3 +459,72 @@ test('old text-only Playwright diff can receive its PNG once while new journals 
     expect(doc.markdown).toBe(illustrated);
   }finally{f.cleanup();}
 });
+
+
+class FilteredRegistry extends Fixture {
+  filters=0;
+  scans=0;
+  constructor() {
+    super();
+    for (const row of this.table) Object.assign(row.data,{[at]:null,[chrome]:null,[status]:null});
+  }
+  filtered?: (page:Args)=>unknown;
+  protected override async requestTool<T>(name:string,args:Args):Promise<T> {
+    if(name!=='datatable_get_rows') return super.requestTool<T>(name,args);
+    if(!args.filters) {this.scans++;return super.requestTool<T>(name,args);}
+    this.filters++;
+    expect(args.documentId).toBe(3282);
+    expect(args.offset).toBe(0);
+    expect(args.limit).toBe(2);
+    const [filter]=JSON.parse(String(args.filters));
+    expect(filter).toEqual({columnId:idField,operator:'equals',value:'SM-0003'});
+    const matches=this.table.filter(r=>r.data[idField]===filter.value);
+    const page={documentId:3282,offset:0,limit:2,hasMore:matches.length>2,rows:matches.slice(0,2)};
+    return (this.filtered ? this.filtered(page) : page) as T;
+  }
+}
+test('fresh filtered registry reads follow the matching UUID across reorder and a concurrent newer result',async()=>{
+  const client=new FilteredRegistry(),row=client.table.find(r=>r.data[idField]==='SM-0003')!;
+  const update={id:'SM-0003',uuid:row.id,at:start,browsers:{chromium:false}};
+  row.data[at]='2026-11-24T10:00:00Z';
+  expect(await client.inspectResult(update)).toBe('pending');
+  client.table.reverse();
+  await expect(client.record(update,async()=>{row.data[at]='2026-11-26T10:00:00Z';})).resolves.toBe('newer');
+  expect(client.writes).toEqual([]);
+  Object.assign(row.data,{[at]:start,[status]:'Упал',[chrome]:false});
+  expect(await client.inspectResult(update)).toBe('confirmed');
+  row.data[chrome]=true;
+  expect(await client.inspectResult(update)).toBe('pending');
+  expect(client.filters).toBe(5);expect(client.scans).toBe(0);
+});
+test('filtered duplicate IDs, changed row identities and absent rows never receive a write',async()=>{
+  for(const mode of ['duplicate','wrong uuid','absent']) {
+    const client=new FilteredRegistry(),row=client.table.find(r=>r.data[idField]==='SM-0003')!;
+    const update={id:'SM-0003',uuid:row.id,at:start,browsers:{chromium:true}};
+    if(mode==='duplicate') client.table.push({id:operationId,data:{...row.data}});
+    if(mode==='wrong uuid')row.id=operationId;
+    if(mode==='absent')client.table=client.table.filter(r=>r!==row);
+    await expect(client.record(update)).rejects.toThrow('UUID');
+    expect(client.writes).toEqual([]);expect(client.filters).toBe(1);
+  }
+});
+test('unsupported filters, wrong page or foreign rows fall back to the complete current registry',async()=>{
+  const faults:((p:Args)=>unknown)[]=[()=>{throw Error('unsupported filter');},p=>({...p,documentId:3288}),p=>({...p,offset:1}),
+    p=>({...p,limit:100}),p=>({...p,hasMore:true}),p=>({...p,total:30}),p=>({...p,rows:[]}),p=>({...p,rows:[{id:operationId,data:null}]}),
+    p=>({...p,rows:[...(p.rows as object[]),{id:operationId,data:{[idField]:'SM-0040'}}]})];
+  for (const column of [at, status, chrome]) faults.push(p => ({
+    ...p, rows:(p.rows as {id:string;data:Args}[]).map(r => ({id:r.id,data:Object.fromEntries(
+      Object.entries(r.data).filter(([key]) => key !== column))})),
+  }));
+  for (const blank of [null, '', 'invalid date']) faults.push(p => ({
+    ...p, rows:(p.rows as {id:string;data:Args}[]).map(r => ({...r,data:{...r.data,[at]:blank}})),
+  }));
+  for(const fault of faults) {
+    const client=new FilteredRegistry(),row=client.table.find(r=>r.data[idField]==='SM-0003')!;
+    const update={id:'SM-0003',uuid:row.id,at:start,browsers:{chromium:true}};
+    client.filtered=fault;
+    row.data[at]='2026-11-26T10:00:00Z';
+    expect(await client.record(update)).toBe('newer');
+    expect(client.writes).toEqual([]);expect(client.filters).toBe(1);expect(client.scans).toBe(1);
+  }
+});

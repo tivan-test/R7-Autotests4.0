@@ -1630,6 +1630,46 @@
       "sourceSha256": "58bb4faeb4e639fc7aca4f82ab8de9ff757b3a0ac42d66f04037bbd2d0b75347",
       "sourceUuid": "a4cdb321-b105-441d-84cf-8943f27472c5",
       "registryRowId": "64830e32-367c-4a59-bd7d-62e07952e959"
+    },
+    {
+      "id": "SM-0109",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0109-third-user-joins-by-link.spec.ts",
+      "sourceSha256": "f5a443d74b0f081fa3fd93670ff87b2610c65042a48a5946ec094801b22af191",
+      "sourceUuid": "0e589a6e-7fc5-4e72-a11d-1f76e0bca0d1",
+      "registryRowId": "dcc25541-f831-4676-b25b-ded46986a36a"
+    },
+    {
+      "id": "RG-0154",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0154-reopen-existing-membership-link.spec.ts",
+      "sourceSha256": "1aecde6639784cd413683d1f4408fbc68b950b60f26b31548a1c42d56920a856",
+      "sourceUuid": "14ef7a71-24ac-4f0a-aa46-decc393f6b85",
+      "registryRowId": "f34aee69-37df-426e-a81a-72a8956ed69e"
+    },
+    {
+      "id": "RG-0155",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0155-pending-guest-cannot-read.spec.ts",
+      "sourceSha256": "0d0e308295ed6a60b17ee6a87da2a29857d20390a3d9192c81c0558524516207",
+      "sourceUuid": "6f2cc077-f322-4550-bf33-97fefebc2266",
+      "registryRowId": "118ab322-ab86-4a51-a036-131f17cad239"
+    },
+    {
+      "id": "RG-0156",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0156-approved-guest-can-read.spec.ts",
+      "sourceSha256": "5463c0c6ea7c94019240f8ce16782b934a0f80875097583f2408ec172c50b3f4",
+      "sourceUuid": "15890c99-0aff-445e-a5e9-bf872abf7dcf",
+      "registryRowId": "d05d1c64-179b-430b-92d4-9e04ddb8f127"
+    },
+    {
+      "id": "RG-0157",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0157-rejected-guest-cannot-read.spec.ts",
+      "sourceSha256": "83fa1fe2ac59ae12c34c4f9a69f5f69c90af378999d30d4e44f408dc76e31ac6",
+      "sourceUuid": "0d93fbef-e070-44ad-80af-665e8664fd2f",
+      "registryRowId": "6f309b21-e050-4e44-9c97-81612382c868"
     }
   ],
   "issuedIds": [

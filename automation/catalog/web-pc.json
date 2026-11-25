@@ -1942,6 +1942,86 @@
       "sourceSha256": "ac47092c7ee6fb69a53aaa7e9feadbced854487125d16ac6b8cd30559bf53d85",
       "sourceUuid": "864b44f7-ff38-4ffb-ac37-735c97f31031",
       "registryRowId": "213b6bb4-7800-4781-8cf5-6883574fe992"
+    },
+    {
+      "id": "SM-0120",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0120-send-owned-group-text.spec.ts",
+      "sourceSha256": "bb06209d3f333790d73f01795321d8e6a93235d9c748c3f08e0d5745cedf6a04",
+      "sourceUuid": "66a0096d-9bca-4357-8bd0-d3a3ef3092bc",
+      "registryRowId": "183482c0-e44b-4000-b2a7-a0464cd25ae7"
+    },
+    {
+      "id": "SM-0121",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0121-quote-peer-question.spec.ts",
+      "sourceSha256": "5a05c4478131f374f7a9be457c590514d0539cbc801ec669b6c0db4011b06b27",
+      "sourceUuid": "0f8241b4-d11c-48dc-b599-885fc2d385ce",
+      "registryRowId": "c3767f4b-97c4-41f3-b590-02afe38c98f2"
+    },
+    {
+      "id": "RG-0193",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0193-paste-copied-group-message.spec.ts",
+      "sourceSha256": "9ac6313acc698866502b9786f1fdbdd6f8dbbdc920796c31a9b78d5637766e88",
+      "sourceUuid": "049cea73-8a68-4005-9102-c348da9bffc0",
+      "registryRowId": "790de327-13b2-48e8-b0d6-4c5b93f14916"
+    },
+    {
+      "id": "RG-0194",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0194-cancel-own-message-deletion.spec.ts",
+      "sourceSha256": "f5b9fa87266d5c5f1fde174078f184f49387f9591f5975fa6722569b6a03e94a",
+      "sourceUuid": "be90687c-e331-4e4e-89de-a42d6758f2c8",
+      "registryRowId": "e979e4bd-7994-4ec8-bd28-5be0e9744de5"
+    },
+    {
+      "id": "SM-0122",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0122-jump-to-matching-group-message.spec.ts",
+      "sourceSha256": "f5745a26cb5efcfad566e55f5fbddfa9040dc5e1a0e4599cb800f0bb4238ed2e",
+      "sourceUuid": "6da6470e-7359-4340-b09e-a3e7efd54511",
+      "registryRowId": "60b76e2d-8c62-4f1e-a04d-a1b2ca5ba174"
+    },
+    {
+      "id": "RG-0195",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0195-cancel-group-message-pin.spec.ts",
+      "sourceSha256": "9068e1ad6902a60f545dadea34c340ff1fee888b10f5dc2c0e6271d4f774d096",
+      "sourceUuid": "308304f6-7dd5-4528-84c7-1e7f044b9f7c",
+      "registryRowId": "beb4792f-7ea2-478b-b5eb-e144b1edb171"
+    },
+    {
+      "id": "SM-0123",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0123-open-contacts-from-group-message.spec.ts",
+      "sourceSha256": "5f08d99d3a73d645209770294c75bc928065d92ceeb4c8d444b5b60d583375c3",
+      "sourceUuid": "82ff2775-dd22-4a34-ac1e-d370eb70a16d",
+      "registryRowId": "0a6af349-86a3-4b02-982f-00995597ba96"
+    },
+    {
+      "id": "SM-0124",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0124-find-sent-address-in-group-links.spec.ts",
+      "sourceSha256": "3dae28fea6cf91336fc02095cdeb4fde833fed385aef358a279cce86ae39c6e5",
+      "sourceUuid": "dc5df7d8-836a-40b9-930e-b77523a6cf05",
+      "registryRowId": "180dd5d8-a315-499d-abb0-5deded92f7ab"
+    },
+    {
+      "id": "RG-0196",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0196-edit-link-in-owned-message.spec.ts",
+      "sourceSha256": "9028c30e97a2f0bb08907b846e66a5d98679a080d879652ae4d383b0930f5af0",
+      "sourceUuid": "08257a21-3233-453c-9ed1-ba93fcc742c4",
+      "registryRowId": "b13a96d4-21a4-40a6-9147-ef695ab953e7"
+    },
+    {
+      "id": "RG-0197",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0197-last-sent-text-in-inactive-group-row.spec.ts",
+      "sourceSha256": "e815df575a4da041079060b399ee5b9d4b1d924d9c79ca7e63e7761244235c9c",
+      "sourceUuid": "e934bef4-8430-4988-9b04-fb55b357cdad",
+      "registryRowId": "66ffaca2-4052-47b9-97ad-03562815af5b"
     }
   ],
   "issuedIds": [

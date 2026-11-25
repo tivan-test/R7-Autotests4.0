@@ -123,6 +123,7 @@ test('отклоняет неверный UUID, повтор, потерянну
     (w: typeof waves) => { w[0].sourceUuids[0] = w[0].sourceUuids[1]; },
     (w: typeof waves) => { w[0].sourceUuids.pop(); },
     (w: typeof waves) => { w[0].sourceUuids.push(w[1].sourceUuids.pop()!); },
+    (w: typeof waves) => { w[w.length - 1].sourceUuids.push(w[0].sourceUuids.pop()!); },
     (w: typeof waves) => { w[0].waveId = 2; },
   ];
   for (const change of changes) {
@@ -158,4 +159,20 @@ test('показывает мобильную подготовку и очист
       expect(await readFile(join(dir, 'baseline.json'), 'utf8')).toBe(JSON.stringify(initial));
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
+});
+
+test('не принимает 357 UUID в 37 волнах после разбиения первой десятки на 5 и 5', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'campaign-split-'));
+  try {
+    const groups = planWaves(baseline.sources).map(w => w.sourceUuids);
+    groups.splice(1, 0, groups[0].splice(5));
+    const waves = groups.map((sourceUuids, index) => ({ waveId: index + 1, sourceUuids }));
+    const queue = { version: 1, campaignId: baseline.campaignId, baselineSha256: hash(baseline), waves };
+    await writeFile(join(dir, 'baseline.json'), JSON.stringify(baseline));
+    await writeFile(join(dir, 'queue.json'), JSON.stringify(queue));
+    await expect(initializeCampaign(dir, baseline.campaignId, async () => baseline)).rejects.toThrow();
+    for (const file of ['journal.jsonl', 'queue.original.json']) {
+      await expect(readFile(join(dir, file))).rejects.toHaveProperty('code', 'ENOENT');
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

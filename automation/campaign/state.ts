@@ -147,8 +147,11 @@ function validateQueue(queue: Queue, baseline: Baseline, baselineSha256: string)
   if (queue?.version !== 1 || queue.campaignId !== baseline.campaignId ||
       queue.baselineSha256 !== baselineSha256 || !Array.isArray(queue.waves)) throw Error('Очередь принадлежит другой исходной ведомости.');
   const remaining = new Set(baseline.sources.filter(row => row.inCohort).map(row => row.sourceUuid));
+  const waveCount = Math.ceil(remaining.size / 10);
+  if (queue.waves.length !== waveCount) throw Error('Число волн не соответствует размеру когорты.');
   for (const [index, wave] of queue.waves.entries()) {
-    if (wave?.waveId !== index + 1 || !Array.isArray(wave.sourceUuids) || !wave.sourceUuids.length || wave.sourceUuids.length > 10)
+    const waveSize = Math.min(10, remaining.size);
+    if (wave?.waveId !== index + 1 || !Array.isArray(wave.sourceUuids) || wave.sourceUuids.length !== waveSize)
       throw Error('В очереди неверный номер или размер волны.');
     for (const uuid of wave.sourceUuids) {
       if (!isRowId(uuid) || !remaining.delete(uuid)) throw Error('В очереди чужой или повторный UUID.');

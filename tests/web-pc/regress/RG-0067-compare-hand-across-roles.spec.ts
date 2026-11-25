@@ -1,8 +1,8 @@
 // Источник: Ввод ручных tests, строка 9a89ea0f-31ec-4f2f-92d1-119df83f1c61
 // Редакция: 65c2488a45e430f18aa8b3f54c7a52821456110a89c6253d5e48c2cd45775b8b
 import { expect, test } from '@playwright/test';
-import { withMeeting } from '../fixtures/conferences/revisions/dabcb26def6cf44a/session';
-import { handControl, viewMember } from '../fixtures/conferences/revisions/890881b0f583ee18/hand';
+import { withMeeting } from '../fixtures/conferences/revisions/c31b6507b8b801bc/session';
+import { handControl, viewMember } from '../fixtures/conferences/revisions/b1299149e622a7a4/hand';
 
 test.use({ channel: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
 

@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 358ebb2b-e054-4cda-8625-79f5a00be555
 // Редакция: 4134b11ed5a42265c781a08f39c514fb6e03921d72fc8415c30f536e6bc66eb8
 import { expect, test } from '@playwright/test';
-import { withMeeting, prepareMedia, remoteVideo } from '../fixtures/conferences/revisions/dabcb26def6cf44a/session';
+import { withMeeting, prepareMedia, remoteVideo } from '../fixtures/conferences/revisions/c31b6507b8b801bc/session';
 
 test.use({ channel: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
 

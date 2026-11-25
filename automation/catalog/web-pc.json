@@ -715,7 +715,7 @@
       "id": "RG-0066",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0066-hand-visible-to-attendee.spec.ts",
-      "sourceSha256": "bfe3814895ed55aaabd0a0ce71ef38e1cb8889391b7706977160d8cc1280697c",
+      "sourceSha256": "e878961674c209fdfa604117553a318095f884f853135ad51c0818a2fdc284c0",
       "sourceUuid": "57822aa4-6b29-4bb1-add1-6c23045879b1",
       "registryRowId": "44caac87-2943-43cb-b8cf-3116c020198a"
     },
@@ -723,7 +723,7 @@
       "id": "RG-0067",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0067-compare-hand-across-roles.spec.ts",
-      "sourceSha256": "587fd3c83006b21ac5b0d6f0c1b922aecdad2e89869578765bf88cccaccf6c1e",
+      "sourceSha256": "e221aa184f6c2386212a903baa0b5dd67436c3d4ef92894731a8939377f0ac7f",
       "sourceUuid": "9a89ea0f-31ec-4f2f-92d1-119df83f1c61",
       "registryRowId": "30cda174-2881-4742-a62f-0dba3175b392"
     },
@@ -731,7 +731,7 @@
       "id": "RG-0068",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0068-lower-hand-for-attendee.spec.ts",
-      "sourceSha256": "fbf8e23ab15e9762d926032bec85e0574112a4f374f3086e24d13711008af58b",
+      "sourceSha256": "bd1472688d564cb33352d5e553e17ac2d6334cc6961e0b56cccc6ed8bf0900da",
       "sourceUuid": "f6adf439-80ca-442f-ac71-6ef2053fd579",
       "registryRowId": "46bba1f7-d940-4295-a16d-ea7b300b6d83"
     },
@@ -1347,7 +1347,7 @@
       "id": "RG-0136",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0136-show-muted-member.spec.ts",
-      "sourceSha256": "0e308e1611d412201f1509b4342a708bd290036fcc2e9899a5c51181a745a19b",
+      "sourceSha256": "d147286853f1198c55c3d898013ae170c9faad8a081f447d3e4326657fb47def",
       "sourceUuid": "358ebb2b-e054-4cda-8625-79f5a00be555",
       "registryRowId": "ab754c94-53d3-4d19-ae0b-8316ece4105c"
     },

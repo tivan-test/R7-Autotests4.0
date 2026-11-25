@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 5ddb1260-8a25-44a6-a66b-12d100bfa473
 // Редакция: 3c051d70d5db1d05b729d3134825f7fd3603e1e93c0850d85b011d9da2f276b0
 import { expect, test } from '@playwright/test';
-import { withFavorite } from '../fixtures/contact-cards/contact';
+import { withFavorite } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
 
 test('SM-0080 Удаление контакта из избранных через меню чата', {
   tag: ['@smoke', '@accounts-2'],

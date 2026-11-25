@@ -547,7 +547,7 @@
       "id": "SM-0078",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0078-share-peer-into-group.spec.ts",
-      "sourceSha256": "200b55468ea97a8af0cd857fe7912990e39f799ec9a4eead6269a80f51227c62",
+      "sourceSha256": "31e7e00b89aeae81634d89f0240545d3b7d92b6c08cf6c42f2ce30b4f62d5c3c",
       "sourceUuid": "d4712885-d92d-4dc9-a99e-4014a9a3b0b0",
       "registryRowId": "510bfa8a-5f30-4cb2-830a-3e5121b23a13"
     },
@@ -555,7 +555,7 @@
       "id": "SM-0079",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0079-favorite-contact.spec.ts",
-      "sourceSha256": "e7d95fd800d08d56c2dba75a15d8d9d6c12f2430482867e10621f3241067560a",
+      "sourceSha256": "b4de61eb563502a91fada777c87b3a64ebc773cac68d264298e6b85cb174de95",
       "sourceUuid": "28834264-1718-43da-8c38-573cf16de3f3",
       "registryRowId": "ab1b2672-51a9-413c-ab62-543f3f2b3a2e"
     },
@@ -563,7 +563,7 @@
       "id": "SM-0080",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0080-remove-favorite-contact.spec.ts",
-      "sourceSha256": "18f28d078a1daeac5be308871c638f2daee654f2eaed596515a0e3d8706c255e",
+      "sourceSha256": "88ee734c2ed89e32dab10882a0cc6aa2da9ff49da45823e4390cdb5e802e9f90",
       "sourceUuid": "5ddb1260-8a25-44a6-a66b-12d100bfa473",
       "registryRowId": "a3650235-e07d-4baf-a2bd-3ae4e46a426f"
     },
@@ -571,7 +571,7 @@
       "id": "SM-0081",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0081-find-shared-group.spec.ts",
-      "sourceSha256": "5b41512a71e8efd653904117db4662d9fc1fc041b699ea48dccc4b19ea14900f",
+      "sourceSha256": "181d8435f4f96f1693beeedcbb53d302afe22c5b0e2cad793672a54f98e71ffc",
       "sourceUuid": "1ff86b35-96b5-4444-b28b-73ed027d32e9",
       "registryRowId": "ed3d1257-7ffc-46b1-90f9-3142dffa80a0"
     },
@@ -579,7 +579,7 @@
       "id": "SM-0082",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0082-open-shared-group.spec.ts",
-      "sourceSha256": "4b10b17d6f05f8725d6e65fe1717466a77c80cb84b2eaa2c8442b1b027d30b7b",
+      "sourceSha256": "52f4b9b99d0865ce6d632e1291bb9a05fbc893cddfe4c04309f4b1f4d3184b1a",
       "sourceUuid": "9545b198-9a16-4ea6-a143-4a44d8c7e1f8",
       "registryRowId": "60ebe4af-e5fe-4db1-8b29-111f04090d42"
     },
@@ -587,7 +587,7 @@
       "id": "SM-0083",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0083-open-contact-forwarding.spec.ts",
-      "sourceSha256": "b40cd38344b4283499f24549b946d62671861baae206cbe61fbfe5e72a6880ac",
+      "sourceSha256": "1bc85a6e5056d6374dc79476807b0b14d0a93ce185ada6784daf5520c44ac689",
       "sourceUuid": "22bb1d4c-aecb-4b38-b59f-2d9a73388859",
       "registryRowId": "0327b3c4-b41e-4070-8fd7-471428763241"
     },
@@ -595,7 +595,7 @@
       "id": "SM-0084",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0084-search-highlighted-contact.spec.ts",
-      "sourceSha256": "71dac959e3be200f59381f3ecaf91cce71ffd2bc16090be1044844fa09c9d924",
+      "sourceSha256": "306b1175d171218c51c105298adbf561ee3c402e87ee99af719f5c1b37b8919d",
       "sourceUuid": "04c0b1e0-6014-4e4a-8dc3-ccf3d76cad86",
       "registryRowId": "b0c44353-0eff-479e-b050-033fc9c0eeb3"
     },
@@ -603,7 +603,7 @@
       "id": "SM-0085",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0085-open-directory-contact.spec.ts",
-      "sourceSha256": "2418c69a79ae274e2e73ab681c18bae0f6eecf95c20fb5c814a87023aadbea59",
+      "sourceSha256": "a50dcf3ff2138f3df96a6b5d3fcba8b8d7376490d2a44eacb2526fb06fbe31dc",
       "sourceUuid": "29a42366-bfbe-46ec-9b53-d79af068d6d9",
       "registryRowId": "f88fc5f3-5549-4160-b135-83b0b6bf1837"
     },
@@ -611,7 +611,7 @@
       "id": "SM-0086",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0086-open-searched-contact.spec.ts",
-      "sourceSha256": "943bba4baa6171cf51c2601e75ad41b1a70ce49bf635be84a7a868faa771118b",
+      "sourceSha256": "ac4b8fc8503bedd3c0b5d4c612c51378de01938510959f9513a4358c7ec5b398",
       "sourceUuid": "00aae0e6-ac92-42b2-98d6-f740ff9d0764",
       "registryRowId": "09256948-af35-42a2-92f3-7898df3fb1fa"
     },

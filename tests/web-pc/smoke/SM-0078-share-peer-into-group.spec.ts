@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка d4712885-d92d-4dc9-a99e-4014a9a3b0b0
 // Редакция: 3fdeb723869825500f0f0e0c47cebc9abdce24624fcf31300e97f1060d1d17b8
 import { expect, test } from '@playwright/test';
-import { contactInfo, contactChoice, withCommonGroup } from '../fixtures/contact-cards/contact';
+import { contactInfo, contactChoice, withCommonGroup } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
 import { groupTile } from '../fixtures/conferences/group';
 import { participantName } from '../fixtures/calls-and-stickers/call';
 

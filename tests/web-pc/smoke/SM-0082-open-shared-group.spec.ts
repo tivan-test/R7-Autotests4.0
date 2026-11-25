@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 9545b198-9a16-4ea6-a143-4a44d8c7e1f8
 // Редакция: 7d6274ef27a0724463b4eb965cf7ecbc75d991fb9d47d984ddb927383e256ab4
 import { expect, test } from '@playwright/test';
-import { contactInfo, withCommonGroup, chatHeader } from '../fixtures/contact-cards/contact';
+import { contactInfo, withCommonGroup, chatHeader } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
 
 test('SM-0082 Открытие группы из «Общих чатов» контакта', {
   tag: ['@smoke', '@accounts-2'],

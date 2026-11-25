@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 22bb1d4c-aecb-4b38-b59f-2d9a73388859
 // Редакция: ad01053fc83241ae561745f96e6690c92fae1d6ae87e9a9813a1e11181364da8
 import { expect, test } from '@playwright/test';
-import { contactInfo, contactChoice, withCommonGroup } from '../fixtures/contact-cards/contact';
+import { contactInfo, contactChoice, withCommonGroup } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
 
 test('SM-0083 Открыть выбор чата для карточки контакта', {
   tag: ['@smoke', '@accounts-2'],

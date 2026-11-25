@@ -1,4 +1,4 @@
-import { DOC, isRowId, PROJECT, type DocumentId, type Row } from '../runner/juxt';
+import { DOC, isRowId, JuxtError, PROJECT, type DocumentId, type Row } from '../runner/juxt';
 import { RunJuxt, sameReport, CurrentRowDeferred } from '../runner/juxt-run';
 import { optionalManualId, type Snapshot } from '../runner/safe-export';
 
@@ -16,6 +16,7 @@ export const field = (table: Snapshot, name: string) => {
 const inputWrites: readonly string[] = [fields.status, fields.feedback, fields.links];
 
 export class CampaignJuxt extends RunJuxt {
+  private readonly positions = new WeakMap<Snapshot,Map<string,number>>();
   private readonly projections = new WeakMap<Snapshot, string[]>();
 
   private async checkTable(table: Snapshot) {
@@ -45,9 +46,41 @@ export class CampaignJuxt extends RunJuxt {
     return this.rows(table.documentId, this.projections.get(table) ?? await this.checkTable(table));
   }
   async readRow(table: Snapshot, uuid: string): Promise<Row> {
-    const row = (await this.readTable(table)).find(r => r.id === uuid);
+    const input = table.documentId === DOC.input;
+    let positions = input ? this.positions.get(table) : undefined;
+    if (input && !positions) {
+      positions = new Map(table.rows.map((row,index) => [row.id,index]));
+      this.positions.set(table,positions);
+    }
+    const offset = positions?.get(uuid);
+    const record = (row: Row) => {
+      if (!row.data || typeof row.data !== 'object' || Array.isArray(row.data))
+        throw new JuxtError('Таблица '+table.documentId+': некорректные данные строки на странице.');
+      return row;
+    };
+    if (offset !== undefined) {
+      const columns = this.projections.get(table) ?? await this.checkTable(table);
+      const page = await this.call<{documentId?:number;offset?:number;limit?:number;rows:Row[];total?:number;totalCount?:number;hasMore?:boolean}>(
+        'datatable_get_rows',{documentId:table.documentId,offset,limit:1,columns:JSON.stringify(columns)});
+      const count = page?.total ?? page?.totalCount;
+      if (!Array.isArray(page?.rows) || page.rows.length > 1 ||
+          (page.documentId !== undefined && page.documentId !== table.documentId) ||
+          (page.offset !== undefined && page.offset !== offset) || (page.limit !== undefined && page.limit !== 1) ||
+          (page.hasMore !== undefined && typeof page.hasMore !== 'boolean') ||
+          (count !== undefined && (!Number.isSafeInteger(count) || count < 0 || (page.rows.length && offset >= count))) ||
+          (page.total !== undefined && page.totalCount !== undefined && page.total !== page.totalCount) ||
+          (count !== undefined && page.rows.length === 1 && page.hasMore !== undefined && page.hasMore !== (offset + 1 < count)) ||
+          (page.rows.length && !isRowId(page.rows[0]?.id)))
+        throw new JuxtError('Таблица '+table.documentId+': некорректная страница offset='+offset+'.');
+      const row = page.rows[0];
+      if (row) record(row);
+      if (row?.id === uuid && page.documentId === table.documentId && page.offset === offset && page.limit === 1) return row;
+    }
+    const rows = await this.readTable(table);
+    if (input) this.positions.set(table,new Map(rows.map((row,index) => [row.id,index])));
+    const row = rows.find(r => r.id === uuid);
     if (!row) throw new CurrentRowDeferred('Строка отсутствует: '+uuid);
-    return row;
+    return input ? record(row) : row;
   }
   async patch(documentId: DocumentId, uuid: string, data: Row['data']) {
     const allowed = documentId === DOC.input ? inputWrites : [fields.git] as readonly string[];

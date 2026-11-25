@@ -17,9 +17,12 @@ test('RG-0057 Проверить реакцию при отключённых о
     await expect(local).toHaveCount(0);
     await expect(remote).toHaveCount(0);
     await test.step('1. Поставить реакцию на публикацию и на П1 посмотреть эту запись.', async () => {
-      await target.click({ button: 'right' });
+      await target.getByTestId('message-bubble').click({ button: 'right' });
       const menu = second.getByTestId('context-menu').filter({ visible: true });
-      await menu.getByRole('button').filter({ hasText: icon }).click();
+      await expect(menu).toBeVisible();
+      // The reactions list is beside the actions menu in MessageToolsPart.
+      const palette = second.getByRole('list').filter({has:second.getByRole('button',{name:icon,exact:true}),visible:true});
+      await palette.getByRole('button',{name:icon,exact:true}).click();
       await expect(local).toHaveClass(/mine__/);
       // Ожидание 1: После шага 1 реакция П2 видна на публикации у П1.
       await expect(remote).toBeVisible();

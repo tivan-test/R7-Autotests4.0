@@ -499,7 +499,7 @@
       "id": "SM-0074",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0074-subscriber-channel-preview.spec.ts",
-      "sourceSha256": "e7d97bf78c7f16fb87da32c6e1e08101c78a257ab7f65479eca24bf3ef27bc22",
+      "sourceSha256": "f300c89cacfdc8f77e89408b11d263bbc68cd61b3580761305717c92277052b4",
       "sourceUuid": "901dddaf-3a81-498d-8e27-08db36bbe256",
       "registryRowId": "7b00eff0-2088-4c88-a5b9-f9e6ad6bf6ef"
     },
@@ -515,7 +515,7 @@
       "id": "RG-0057",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0057-subscriber-reaction-on-owner-post.spec.ts",
-      "sourceSha256": "7ad43fa75f3cfd933559fa0e6bc5d1a373f9cdc845d7c102c65b943bcba12152",
+      "sourceSha256": "72e60293420cfcf76c5e70936ee0d7771f3d1a419656152862806633bb5ce556",
       "sourceUuid": "e7f2409b-a7d8-4932-b9a8-548934759929",
       "registryRowId": "72049493-dd4b-4e5f-9125-0d5d9b4519d3"
     },

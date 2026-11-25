@@ -2190,6 +2190,86 @@
       "sourceSha256": "1cebefd84a0777777c4851e80ea80d59f28925ce494bec9c5034aba8f58bc9fe",
       "sourceUuid": "146cd6f4-1a8f-43e6-88c2-8451afd86f7a",
       "registryRowId": "f2795bad-250c-4623-81db-33fc8b6e0a1f"
+    },
+    {
+      "id": "RG-0215",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0215-empty-favorite-videos.spec.ts",
+      "sourceSha256": "66b9f6cea942469176725306732dd376d385ccea3ab6452f4c144ec2737ab878",
+      "sourceUuid": "be7dd052-84ce-4b4c-bb10-823d88473ae7",
+      "registryRowId": "559f2631-b98d-4378-a610-8a8e353437b2"
+    },
+    {
+      "id": "RG-0216",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0216-empty-favorite-documents.spec.ts",
+      "sourceSha256": "a069cd1010bd9d56a6bed8a323d44596d80df70eb87977161db5af33c83c9fb0",
+      "sourceUuid": "aa78bfc6-5c55-4ea4-80bc-d688b3c7ba14",
+      "registryRowId": "6bc1a74b-b55d-4449-8443-84ce8391423a"
+    },
+    {
+      "id": "RG-0217",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0217-empty-favorite-links.spec.ts",
+      "sourceSha256": "4f1f6dff0c857e6696f9784a050cc1aab20839cbd24aa65035a6cc034ec95cd5",
+      "sourceUuid": "2f936044-90a7-44cb-91a2-e98a3fb92043",
+      "registryRowId": "5c59188d-a4c3-47c6-8958-72d313990c24"
+    },
+    {
+      "id": "RG-0218",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0218-empty-favorite-voice.spec.ts",
+      "sourceSha256": "6c4e89749d61c4961ee315b22b74dde9977edd5006137972f8001cee36750e88",
+      "sourceUuid": "cf8463d6-ad9b-406f-b3c0-92c41b1df45b",
+      "registryRowId": "18577be2-3fae-4647-a437-4595db8a5984"
+    },
+    {
+      "id": "RG-0219",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0219-zoom-in-street-crossings.spec.ts",
+      "sourceSha256": "01ae10abdae5b278c8e4059c222b8c0159406a0ad846e76aba33c51df448419f",
+      "sourceUuid": "5cd829d9-3d64-4521-ae7f-09225aa38bb9",
+      "registryRowId": "960f9048-f0b3-4de7-ab55-8e544dae958a"
+    },
+    {
+      "id": "RG-0220",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0220-zoom-out-street-crossings.spec.ts",
+      "sourceSha256": "de5c33d71db2020f263491f6058cea5d25a78ca415c1ff4ac1e38ebdf67fb9d6",
+      "sourceUuid": "1c8de571-f004-4e2e-a0e4-4734386b13eb",
+      "registryRowId": "cb163927-8593-47a8-89ad-5285894ec613"
+    },
+    {
+      "id": "RG-0221",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0221-pan-map-street-crossing.spec.ts",
+      "sourceSha256": "22d9c45657e48bbf88896bd1b9131e8c5e0c36e4eba185d0a36946deae93d5aa",
+      "sourceUuid": "70eeabe3-8f2a-4052-a588-d0294182d010",
+      "registryRowId": "581b2ebe-08fc-4508-a732-09185b806617"
+    },
+    {
+      "id": "RG-0222",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0222-drag-marker-to-neighbor-street.spec.ts",
+      "sourceSha256": "4be112c44d3607536ab8fe5833202b7bbd32bd94b38bfcf87cf6a2f593dd093b",
+      "sourceUuid": "76bd6057-dbf1-4638-a381-705fe376b0b2",
+      "registryRowId": "c8264916-3c8b-4c1e-96b7-e0395be2c5a8"
+    },
+    {
+      "id": "RG-0223",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0223-marker-stays-on-public-landmark.spec.ts",
+      "sourceSha256": "e249a3f7e87bd3e03c3fa4a8b4a47e9ada489388216c0a9337da5580d500b843",
+      "sourceUuid": "7415cf24-95f8-4c73-b2d0-4c858cdf7474",
+      "registryRowId": "8f7fdd3b-fe94-4f74-8011-488ecbbb4649"
+    },
+    {
+      "id": "RG-0224",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0224-cancel-moved-marker.spec.ts",
+      "sourceSha256": "02028127ad4d75f27561c9fff7d628a0c9702890297b4d8c636c9d3d58555d8e",
+      "sourceUuid": "86c6719a-36f1-4f88-ab9b-c567978fb6d0",
+      "registryRowId": "9060f681-63c4-4a90-a1da-03982a5d0faf"
     }
   ],
   "issuedIds": [

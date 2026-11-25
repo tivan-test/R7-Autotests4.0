@@ -1,7 +1,8 @@
 // Источник: Ввод ручных tests, строка ae99f6b5-b7aa-488a-9717-f13c1d42fbd8
 // Редакция: 730cb65b6ff61467abf296a082319006c9d24dec7c9745f59ebc33ac94f68dca
 import { expect, test } from '@playwright/test';
-import { withInvitedGroup, accessPanel, fullAddress, withLocalEditor } from '../fixtures/group-invitations/invited-group';
+import { withLocalEditor } from '../fixtures/group-invitations/native-clipboard-editor';
+import { withInvitedGroup, accessPanel, fullAddress } from '../fixtures/group-invitations/invited-group';
 import { linkSettings, afterLinkSave } from '../fixtures/group-links/revisions/5e2f0f3f2ad17695/link';
 
 test('RG-0183 Выдать новую ссылку на группу взамен отозванной', {

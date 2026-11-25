@@ -17,12 +17,14 @@ test('RG-0181 Увидеть выделенный номер после вклю
     const edit = editor(page);
     await edit.open(name);
     // Техдолг: .group-edit-list__link; проверен: уникален и работает; GroupRoomSettingsTabs, нужен testid строки номера.
-    const option = edit.form.locator('.group-edit-list__link').filter({ has: edit.tab('Добавочный номер') });
-    await expect(option.getByText('0', { exact: true })).toBeVisible();
+    const option = edit.form.locator('.group-edit-list__link').filter({ hasText: 'Добавочный номер' });
+    await expect(option).toBeVisible();
+    await expect(option).toHaveText(/^\s*Добавочный\s+номер\s*0\s*$/i);
     await option.click();
-    const toggle = edit.form.getByLabel('Добавочный номер', { exact: true });
+    const control=edit.form.getByTestId('extension-number-switch-wrapper');
+    const toggle = control.getByLabel('Добавочный номер', { exact: true });
     await expect(toggle).not.toBeChecked();
-    await test.step('1. Включить «Добавочный номер».', async () => { await edit.tab('Добавочный номер').click(); await expect(toggle).toBeChecked(); });
+    await test.step('1. Включить «Добавочный номер».', async () => { await control.getByText('Добавочный номер',{exact:true}).click(); await expect(toggle).toBeChecked(); });
     await test.step('2. Сохранить.', () => edit.save.click());
     await test.step('3. Если осталась открыта общая форма, сохранить и её.', () => afterLinkSave(page));
     const panel = await test.step('4. Вновь открыть панель информации.', async () => { await page.goto('/chats'); await edit.open(name); await edit.cancel.click(); return infoPanel(page, name); });

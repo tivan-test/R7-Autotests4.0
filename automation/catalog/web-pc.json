@@ -1811,7 +1811,7 @@
       "id": "RG-0181",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0181-enable-existing-group-extension.spec.ts",
-      "sourceSha256": "c91b290b15b00c37f5674dc8a0e6a0e028e3473937066acf848696b1fc26b50d",
+      "sourceSha256": "76d79da44aec550ad50bc9311286e3a6d323fa5886b8b11d4065cd04d5bbcc7c",
       "sourceUuid": "a7b846ce-c87a-4347-bfe4-e66cc5994086",
       "registryRowId": "e91873d6-c1d6-4517-989a-34d61c433afb"
     },
@@ -1819,7 +1819,7 @@
       "id": "RG-0182",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0182-persist-one-day-link.spec.ts",
-      "sourceSha256": "4d8fbffcd59e1406241a22811436b1b64add13873c60c89c60edd604bd809928",
+      "sourceSha256": "09016ff8c4607b9b0fb3787378ddaedbc2268fe573b720037d39d78295f181c0",
       "sourceUuid": "c3923a0e-e160-4842-8ae4-cd3ecd62dd7e",
       "registryRowId": "a69aeead-f5ef-4835-baaa-fcfc6b1badd4"
     },
@@ -1827,7 +1827,7 @@
       "id": "RG-0183",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0183-replace-revoked-group-url.spec.ts",
-      "sourceSha256": "736d8dde6c9ed685b551fc285577b9b216538bbf8711321d0690a43e2eeb47b4",
+      "sourceSha256": "f5ba8db77424ee822f71df2da80f7b0600355be9e86aec21dfce21411a4e84ae",
       "sourceUuid": "ae99f6b5-b7aa-488a-9717-f13c1d42fbd8",
       "registryRowId": "a899f5a4-96b8-47fb-a539-dad3ec7f8084"
     },

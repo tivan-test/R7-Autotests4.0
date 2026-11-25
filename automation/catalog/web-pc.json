@@ -1734,6 +1734,46 @@
       "sourceSha256": "eefc46cf078bf4074850bb32df92d3e53b40000bbeee8dd906b9a1709260e434",
       "sourceUuid": "87236f20-2b39-4a65-832c-8291f306a24a",
       "registryRowId": "40c11276-9294-4a9e-94f7-20f68c13bd8a"
+    },
+    {
+      "id": "SM-0113",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0113-copy-full-invitation.spec.ts",
+      "sourceSha256": "4a75fc4b93b4608c8d27ac44cd97938843dc915d52b7ef0d4da286b31e2b125d",
+      "sourceUuid": "9a9a127f-78fd-46d9-b63b-19d4c679cc50",
+      "registryRowId": "ad15ceab-7ce6-4c24-a6d7-e5dbb8bb3539"
+    },
+    {
+      "id": "SM-0114",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0114-copy-only-invite-url.spec.ts",
+      "sourceSha256": "04e4b60137e45f28302b7ff720d7f600f8b46cfe3086a1d41466a6c98b7c2e10",
+      "sourceUuid": "cae331de-185a-486f-a8fa-c347369ec454",
+      "registryRowId": "cb568f84-7c11-49a4-ae84-b81290cbd0e8"
+    },
+    {
+      "id": "RG-0163",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0163-membership-panel-copy-same-address.spec.ts",
+      "sourceSha256": "1e7bad006b1b90140a1b884cc462e5fdd9e7ef53edb0b295dea34648910a35bc",
+      "sourceUuid": "bbf3e1e3-2287-4480-bb56-86a99732d873",
+      "registryRowId": "ed5e35d8-defe-45af-b8cc-cd25d3f566a9"
+    },
+    {
+      "id": "RG-0164",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0164-copy-extension-digits.spec.ts",
+      "sourceSha256": "f01857dd80511c42104314c8d39b49b7a0bb78673578826147860c189a9dc938",
+      "sourceUuid": "a98fdf1c-b1bb-4da1-a36c-05f4b8737309",
+      "registryRowId": "ac846429-2735-46f7-b325-59b549e11e60"
+    },
+    {
+      "id": "RG-0165",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0165-copy-invitation-from-extension.spec.ts",
+      "sourceSha256": "281eb29e57e3b486dce0b5e338456a32518b93c1196910fff8acca27fe659f02",
+      "sourceUuid": "d58088cd-c044-4071-acee-159ed606b87e",
+      "registryRowId": "4914edcd-3466-4c3f-af75-c619b03730b3"
     }
   ],
   "issuedIds": [

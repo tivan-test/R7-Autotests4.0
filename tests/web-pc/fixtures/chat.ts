@@ -51,16 +51,26 @@ export async function assertSameChat(chat: PeerChat) {
 
 export async function dismissMenus(chat: PeerChat) {
   await expect(chat.history).toBeVisible();
-  const blank = await chat.history.evaluate(area => {
-    const { left, top, width, height } = area.getBoundingClientRect();
-    for (const x of [8, width - 8, width / 2]) {
-      for (const y of [8, height - 8, height / 2, height / 4, height * 0.75]) {
-        if (x > 0 && y > 0 && document.elementFromPoint(left + x, top + y) === area) return { x, y };
+  const blank = await chat.history.evaluate(list => {
+    const rect = list.getBoundingClientRect();
+    const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+    const interactive = 'button,a,input,textarea,select,label,[role="button"],[role="link"],[role="menuitem"],[onclick],[tabindex]:not([tabindex="-1"])';
+    for (let y = top + 4; y < bottom - 4; y += 12) {
+      for (let x = left + 4; x < right - 4; x += 12) {
+        const hit = document.elementFromPoint(x, y);
+        if (!(hit instanceof HTMLElement) || !list.contains(hit) || !['DIV', 'UL', 'LI'].includes(hit.tagName)) continue;
+        // MessageVirtualList renders layout elements between the viewport and its bubbles.
+        if (hit.closest('[data-testid="message-bubble-wrapper"]') || hit.isContentEditable || getComputedStyle(hit).cursor === 'pointer') continue;
+        const control = hit.closest(interactive);
+        if (control && list.contains(control) && control !== list) continue;
+        if ([...hit.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
+        return { x, y };
       }
     }
-    throw Error('В истории не найдено свободное место для закрытия меню.');
+    throw Error('В истории не найдено свободное место вне сообщений и элементов управления.');
   });
-  await chat.history.click({ position: blank });
+  await chat.page.mouse.click(blank.x, blank.y);
   for (const label of [...attachmentLabels, ...collaborativeLabels]) {
     await expect(menuOption(chat.page, label)).toBeHidden();
   }

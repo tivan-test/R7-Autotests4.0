@@ -326,6 +326,22 @@
       "sourceSha256": "6e6f04379486876e8344a523fffa78fe6f7694498d3619f8bdfee5ab3bb386f1",
       "sourceUuid": "9429dded-7a35-466f-96ac-f5d3f31ac640",
       "registryRowId": "649cbe39-11eb-4afb-adf4-1bd5b5a9b705"
+    },
+    {
+      "id": "SM-0060",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0060-cancel-collaborative-file-picker.spec.ts",
+      "sourceSha256": "f6ae85382ccdb4068ea2b5b39c38c545a1bc3a67f297c389daf131236e8dc707",
+      "sourceUuid": "dcc1f87e-e606-4659-adfa-f1dcfd306cdf",
+      "registryRowId": "2188026a-707d-4825-9512-7c724f8516c6"
+    },
+    {
+      "id": "SM-0061",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0061-cancel-photo-video-picker.spec.ts",
+      "sourceSha256": "b6cc55082c8cd51224869d39a1b775e444326973ba6ad821546f6a3aa45b97fd",
+      "sourceUuid": "fa754759-4d33-4ca3-8416-3d1bc4a7cf18",
+      "registryRowId": "49b0660a-82f5-4a39-aada-fd6504a3f5f9"
     }
   ],
   "issuedIds": [

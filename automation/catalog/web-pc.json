@@ -902,6 +902,22 @@
       "sourceSha256": "a1de4d95c6353257c3a093cd63ff039e5ae51aefd7886019bf76e4aacdcdaaa8",
       "sourceUuid": "1962b0d3-7fb3-41ba-96e3-a54d2cd0ee5f",
       "registryRowId": "f5cbd765-409e-4768-9de6-182865fca1fb"
+    },
+    {
+      "id": "RG-0088",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0088-alternate-background-preview.spec.ts",
+      "sourceSha256": "8be74a58f8807966868fa5fd38ab16337d57f8e233cedabdd788525974682153",
+      "sourceUuid": "131212d5-ea6c-4090-b00c-8729c2f6e7fc",
+      "registryRowId": "9e59db50-101f-4352-ab00-ef577ceb8dbb"
+    },
+    {
+      "id": "RG-0089",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0089-restore-initial-background.spec.ts",
+      "sourceSha256": "7d74c009c5c03279df8a29113cbde2483ce583073353351bcddc8042a6050cc5",
+      "sourceUuid": "5033eb80-7c9d-43b2-b16a-c50f70c966be",
+      "registryRowId": "a1f1bc4f-d9f2-4eaa-8e4f-cc41d0811ef5"
     }
   ],
   "issuedIds": [

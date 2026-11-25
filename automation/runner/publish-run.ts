@@ -5,7 +5,7 @@ import { redact, RUN_RUNS } from './env';
 import { redactor } from './export-redaction';
 import { isRowId, JuxtAccessDenied, juxtToken } from './juxt';
 import { type Browser, CurrentRowDeferred, journalUrl, type RunJuxt, type RunUpdate } from './juxt-run';
-import { journalDocument } from './journal-document';
+import { journalDocument, initialDiffReadback } from './journal-document';
 import { writeAtomic, type RunResult } from './run-result';
 import { browserNames } from './selection';
 
@@ -25,7 +25,7 @@ const nameOf = (date: string) => new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short',
 }).format(new Date(date)).replace(',', '');
 
-export function journalBody(result: RunResult, images?: Map<string, string>, legacy = false): string {
+export function journalBody(result: RunResult, images?: Map<string, string>, legacy = false, importedDiff = false): string {
   const entries = Object.entries(result.tests).flatMap(([id, projects]) =>
     Object.entries(projects).filter(([, test]) => !test.outsidePlan).map(([project, test]) => ({ id, project, test })));
   const passed = entries.filter(({ test }) => test.status === 'passed').length;
@@ -51,7 +51,12 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
       lines.push('', `**Попытка ${attempt.number}:** ${labels[attempt.status]}.`);
       if (attempt.step) lines.push('', `Шаг: ${clean(attempt.step)}`);
       if (attempt.expectation || test.expectation) lines.push('', `Ожидание: ${clean(attempt.expectation || test.expectation!)}`);
-      if (attempt.error) lines.push('', clean(attempt.error.split(/\n\s*(?:Call log:|at )/)[0]).slice(0, 1200));
+      if (attempt.error) {
+        let message=clean(attempt.error.split(/\n\s*(?:Call log:|at )/)[0]).slice(0,1200);
+        if (!importedDiff && /^- Expected {1,}- \d+\n\+ Received {1,}\+ \d+$/m.test(message))
+          message=message.replace(/^([+-])(?=\s|$)/gm,'\\$1');
+        lines.push('',message);
+      }
       for (const file of attempt.artifacts) {
         const image = images?.get(file);
         if (image) lines.push('', `![${clean(id)} · ${clean(project)} · попытка ${attempt.number}](${image})`);
@@ -150,7 +155,9 @@ export async function publishSaved(dir: string, client: Publisher, guard?: (id: 
   };
   const name = nameOf(result.startedAt);
   const bodies=guard ? expectedReportBodies(dir,result) : undefined;
-  let doc = await client.findReport(name, result.operationId,bodies);
+  const importedDiff=initialDiffReadback(journalBody(result,undefined,false,true));
+  const initialImported=importedDiff && (bodies ? bodies.length>1 : reportImages(dir,result).size>0) ? importedDiff : undefined;
+  let doc = await client.findReport(name, result.operationId,bodies,initialImported);
   if (publication.docId && doc !== publication.docId) throw Error('Сохранённый документ Juxt не подтверждён.');
   if (!doc) {
     // The create RPC has no idempotency key. After a lost response only a read can establish whether it committed.
@@ -164,7 +171,7 @@ export async function publishSaved(dir: string, client: Publisher, guard?: (id: 
       if (error instanceof JuxtAccessDenied) unlinkSync(claim);
       throw error;
     }
-    doc = await client.findReport(name, result.operationId,bodies);
+    doc = await client.findReport(name, result.operationId,bodies,initialImported);
     if (doc !== created) throw Error('Созданный документ не подтверждён повторным чтением.');
   }
   if (!publication.published) savePublication(doc,false);
@@ -187,7 +194,7 @@ export async function publishSaved(dir: string, client: Publisher, guard?: (id: 
   const images = reportImages(dir, result);
   if (images.size) {
     const illustrated = journalBody(result, images);
-    await client.completeReportImages(doc, result.operationId, journalBody(result), illustrated, journalDocument(illustrated), journalBody(result, undefined, true));
+    await client.completeReportImages(doc, result.operationId, journalBody(result), illustrated, journalDocument(illustrated), journalBody(result, undefined, true),initialImported);
   }
   if (guard) {
     if (await client.findReport(name,result.operationId,expectedReportBodies(dir,result,true))!==doc) throw Error('Журнал Runner не подтверждён при сверке.');

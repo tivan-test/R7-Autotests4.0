@@ -4,9 +4,9 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JuxtAccessDenied } from '../runner/juxt';
-import { journalDocument } from '../runner/journal-document';
+import { journalDocument, initialDiffReadback } from '../runner/journal-document';
 import { RunJuxt, sameReport } from '../runner/juxt-run';
-import { expectedReportBodies, publishSaved, readPublication } from '../runner/publish-run';
+import { expectedReportBodies, journalBody, publishSaved, readPublication } from '../runner/publish-run';
 import { saveRunResult, type RunResult } from '../runner/run-result';
 import manifest from '../catalog/web-pc.json';
 
@@ -419,4 +419,43 @@ test('native text-stage readback retains redactions, selectors and literal escap
         expect(sameReport(altered,source)).toBe(false);
     }
   } finally { f.cleanup(); }
+});
+
+test('old text-only Playwright diff can receive its PNG once while new journals preserve every literal sign', async()=>{
+  const f=fixture();
+  try {
+    addScreenshot(f.dir);
+    const file=join(f.dir,'result.json'),result=JSON.parse(readFileSync(file,'utf8')) as RunResult;
+    const error=Object.values(result.tests).flatMap(Object.values).flatMap(t=>t.attempts).find(a=>a.status==='failed')!;
+    error.error=['Received: hidden','- Expected  - 1','+ Received  + 3','','- TEST_A','+','+   ***','+   output + 7',
+      '',String.raw`\+ actual slash`,'https://fixed.test/x-y?q=a+b'].join('\n');
+    writeFileSync(file,JSON.stringify(result));
+    const [plain,ill]=expectedReportBodies(f.dir,result);
+    const old=initialDiffReadback(journalBody(result,undefined,false,true))!;
+    const newText=readNativeMarkdown(JSON.parse(journalDocument(plain)));
+    const illustrated=readNativeMarkdown(JSON.parse(journalDocument(ill)));
+    expect(old).toContain('- Received  + 3');
+    expect(old).not.toBe(newText);
+    for(const [body,expected] of [[newText,plain],[illustrated,ill]]) {
+      expect(sameReport(body,expected)).toBe(true);
+      for(const change of [['+ Received','- Received'],['- TEST_A','+ TEST_A'],['+ 7','- 7'],['output','other'],
+        ['\\+ actual slash','+ actual slash'],['x-y','x+y'],['q=a+b','q=a-b']]) {
+        expect(body).toContain(change[0]);
+        expect(sameReport(body.replace(...change as [string,string]),expected)).toBe(false);
+      }
+    }
+    const doc={id:11,name:'fixture',parentId:3300,type:'document',markdown:old};
+    f.client.docs.push(doc);
+    const text=journalBody(result);
+    const attach=()=>f.client.completeReportImages(11,operationId,text,ill,journalDocument(ill),undefined,old);
+    for(const [from,to] of [['- Received','+ Received'],['+ 7','- 7'],['***','**'],['q=a+b','q=a-b'],['output','other']]){
+      doc.markdown=old.replace(from,to);
+      expect(doc.markdown).not.toBe(old);
+      await expect(attach()).rejects.toThrow('Текст журнала');
+    }
+    doc.markdown=old;
+    await attach();await attach();
+    expect(f.client.imageWrites).toBe(1);
+    expect(doc.markdown).toBe(illustrated);
+  }finally{f.cleanup();}
 });

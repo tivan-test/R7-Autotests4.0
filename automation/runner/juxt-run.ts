@@ -6,9 +6,11 @@ export const runsFolder = 3300;
 export class CurrentRowDeferred extends Error {
   constructor(message: string, readonly superseded = false) { super(message); }
 }
+const reportSpacing=(value:string)=>value.replace(/\r\n?/g,'\n')
+  .replace(/(?<![!\\])\[(https?:\/\/[^\s[\]()<>\\]+)\]\(\1\)/g,'$1').replace(/\s+/g,' ').trim();
 export function sameReport(actual: string, expected: string) {
-  const normalize=(value: string)=>value.replace(/\r\n?/g,'\n').replace(/^[*+] /gm,'- ')
-    .replace(/(?<![!\\])\[(https?:\/\/[^\s[\]()<>\\]+)\]\(\1\)/g,'$1').replace(/\s+/g,' ').trim();
+  const literalDiff=/^\\- Expected {1,}- \d+\n\\\+ Received {1,}\+ \d+$/m.test(expected);
+  const normalize=(value:string)=>reportSpacing(literalDiff ? value : value.replace(/^[*+] /gm,'- '));
   const readback=normalize(actual);
   if (readback===normalize(expected)) return true;
   // Decode exactly one layer of the escaping used for literal Runner fields.
@@ -16,8 +18,9 @@ export function sameReport(actual: string, expected: string) {
   const rendered = expected.split('\n\n').map(block => {
     if (block.startsWith('![') && block.includes('](data:image/png;base64,') && block.endsWith(')')) return block;
     return block.replace(
-      /(`+)[\s\S]*?\1|\]\((?:\\.|[^()\\\s]|\([^()]*\))*\)|https?:\/\/[^\s<>]+|\\[\\`*_\[\]!]|&(?:amp|lt|gt);/g,
+      /(`+)[\s\S]*?\1|\]\((?:\\.|[^()\\\s]|\([^()]*\))*\)|https?:\/\/[^\s<>]+|\\[\\`*_\[\]!]|^\\[+-](?=\s|$)|&(?:amp|lt|gt);/gm,
       part => {
+        if ((part==='\\+' || part==='\\-') && !literalDiff) return part;
         if (part.startsWith('\\')) return part.slice(1);
         if (part === '&amp;') return '&';
         if (part === '&lt;') return '<';
@@ -54,7 +57,7 @@ export class RunJuxt extends Juxt {
     }
   }
 
-  async findReport(name: string, operationId: string, expectedBodies?: readonly string[]): Promise<number | undefined> {
+  async findReport(name: string, operationId: string, expectedBodies?: readonly string[], initialImported?:string): Promise<number | undefined> {
     const { nodes } = await this.requestTool<{ nodes: { parentId: number; type: string; id: number; name: string }[] }>(
       'doc_tree', { project: PROJECT, rootDocumentId: runsFolder, maxDepth: 1, types: ['document'] });
     const matches: number[] = [];
@@ -62,7 +65,7 @@ export class RunJuxt extends Juxt {
       if (node.parentId !== runsFolder || node.type !== 'document' || node.name !== name) continue;
       const { markdown } = await this.requestTool<{ markdown: string }>('doc_get_content', { documentId: node.id });
       if (!markdown.split(/\r?\n/).some(line => line.trim() === 'Operation ID: ' + operationId)) continue;
-      if (expectedBodies && !expectedBodies.some(body=>sameReport(markdown,body))) throw Error('Изменилось содержимое журнала Runner '+operationId);
+      if (expectedBodies && !expectedBodies.some(body=>sameReport(markdown,body)) && (initialImported===undefined || reportSpacing(markdown)!==reportSpacing(initialImported))) throw Error('Изменилось содержимое журнала Runner '+operationId);
       matches.push(node.id);
     }
     if (matches.length > 1) throw Error(`В папке прогонов найдено несколько отчётов операции ${operationId}.`);
@@ -77,7 +80,7 @@ export class RunJuxt extends Juxt {
     return documentId;
   }
 
-  async completeReportImages(documentId: number, operationId: string, text: string, illustrated: string, body: string, legacyText?: string) {
+  async completeReportImages(documentId: number, operationId: string, text: string, illustrated: string, body: string, legacyText?: string, initialImported?:string) {
     const meta = await this.requestTool<{ parentId: number; type: string; isPublished: boolean; portalExposed: boolean; publicUrl: string | null }>(
       'doc_get', { documentId });
     if (meta.parentId !== runsFolder || meta.type !== 'document' || meta.isPublished !== false ||
@@ -93,7 +96,8 @@ export class RunJuxt extends Juxt {
       return actual.length === expected.length && expected.every((url, index) => url === actual[index]) && sameReport(s, illustrated);
     };
     if (matches(current)) return;
-    if (!sameReport(current, text) && (legacyText === undefined || !sameReport(current, legacyText))) throw Error('Текст журнала изменился. Вложения сохранены локально.');
+    if (!sameReport(current, text) && (legacyText === undefined || !sameReport(current, legacyText)) &&
+        (initialImported===undefined || reportSpacing(current)!==reportSpacing(initialImported))) throw Error('Текст журнала изменился. Вложения сохранены локально.');
     await this.requestTool('doc_upsert', { project: PROJECT, documentId, body, format: 'pmjson' });
     if (!matches(await read())) throw Error('Juxt не подтвердил изображения в журнале. Исходные PNG сохранены локально.');
   }

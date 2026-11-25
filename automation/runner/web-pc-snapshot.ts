@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { PROJECT } from './juxt';
-import { referenceLinks, type Snapshot, type SnapshotPair } from './safe-export';
+import { optionalManualId, referenceLinks, type Snapshot, type SnapshotPair } from './safe-export';
 import manifest from '../catalog/web-pc.json';
 import { sourceUuidFromSpec, validateCatalog, webPcTests } from '../catalog/entries';
 
@@ -76,7 +76,7 @@ export async function verifyWebPcSnapshot({ input, webPc }: SnapshotPair, requir
     }
   }
 
-  const manualId = column(input, 'ID', 'text');
+  const manualId = optionalManualId(input.schema.columns);
   const pre = column(input, 'Предусловие', 'multilineText');
   const post = column(input, 'Постусловие', 'multilineText');
   column(webPc, 'Предусловие', 'multilineText');
@@ -122,7 +122,7 @@ export async function verifyWebPcSnapshot({ input, webPc }: SnapshotPair, requir
   const untouched = otherRows.filter(row => [autotest, coverage, feedback].every(id => empty(row.data[id])));
   const counts = {
     input: input.rows.length,
-    emptyManualIds: input.rows.filter(row => empty(row.data[manualId])).length,
+    emptyManualIds: manualId === undefined ? null : input.rows.filter(row => empty(row.data[manualId])).length,
     preText: input.rows.filter(row => !empty(row.data[pre]) && row.data[pre] !== 'нет').length,
     preNone: input.rows.filter(row => row.data[pre] === 'нет').length,
     post: input.rows.filter(row => !empty(row.data[post])).length,

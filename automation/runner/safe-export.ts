@@ -10,6 +10,15 @@ export type Snapshot = {
 
 export type SnapshotPair = { input: Snapshot; webPc: Snapshot };
 
+// В старых выгрузках Ввода это дополнительный текстовый столбец. Ключ строки — row.id.
+export function optionalManualId(columns: Column[]): string | undefined {
+  const matches = columns.filter(column => column.name === 'ID' || column.id === 't4c4ipe5tomwv03kcs');
+  if (matches.length > 1 || matches.some(column => column.name !== 'ID' || column.type !== 'text')) {
+    throw Error('Таблица 3288: ручной ID должен быть единственным текстовым столбцом с этим именем.');
+  }
+  return matches[0]?.id;
+}
+
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ChangingTable, DOC, type Juxt, type DocumentId } from './juxt';
-import { makeSnapshot, parseSnapshot, referenceLinks, schemaColumns, snapshotMarkdown, type SnapshotPair } from './safe-export';
+import { makeSnapshot, optionalManualId, parseSnapshot, referenceLinks, schemaColumns, snapshotMarkdown, type SnapshotPair } from './safe-export';
 import { verifyWebPcSnapshot } from './web-pc-snapshot';
 
 export const SNAPSHOT_ROOT = fileURLToPath(new URL('../snapshots/', import.meta.url));
@@ -30,9 +30,7 @@ function validatePair({ input, webPc }: SnapshotPair): void {
   }
   const registryId = webPc.schema.columns.find(column => column.id === links.referenceDisplayColumnId);
   if (registryId?.name !== 'ID' || registryId.type !== 'text') throw Error('Таблица 3282: связь должна отображать текстовый ID.');
-  if (!input.schema.columns.some(column => column.name === 'ID' && column.type === 'text')) {
-    throw Error('Таблица 3288: нужен текстовый ручной ID.');
-  }
+  optionalManualId(input.schema.columns);
   const byUuid = new Map(webPc.rows.map(row => [row.id, row.data[registryId.id]]));
   for (const row of input.rows) {
     for (const link of referenceLinks(row.data[links.id])) {

@@ -342,6 +342,62 @@
       "sourceSha256": "b6cc55082c8cd51224869d39a1b775e444326973ba6ad821546f6a3aa45b97fd",
       "sourceUuid": "fa754759-4d33-4ca3-8416-3d1bc4a7cf18",
       "registryRowId": "49b0660a-82f5-4a39-aada-fd6504a3f5f9"
+    },
+    {
+      "id": "SM-0062",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0062-collaborative-file-chooser.spec.ts",
+      "sourceSha256": "4434a09d0b47f6858f052601c4b6aa487ff11f4b55813824a9d690b692040385",
+      "sourceUuid": "998ae618-c1fb-4185-ab4b-cb599bcbef29",
+      "registryRowId": "45e07d22-6390-4282-a3f0-c362c96b6dc0"
+    },
+    {
+      "id": "SM-0063",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0063-photo-video-file-chooser.spec.ts",
+      "sourceSha256": "ad61a1599cf40a3a2b3ab6f058bd86a728ac24bc535f898e7c486375f2f62600",
+      "sourceUuid": "80606125-622f-46c4-9a4f-bff97b535495",
+      "registryRowId": "eec49520-18c5-4e9e-a793-f9121db1e075"
+    },
+    {
+      "id": "SM-0064",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0064-attachment-file-chooser.spec.ts",
+      "sourceSha256": "da9706fa6b915c15f40cec899215f28ad3a14701af598be3f00e1b1ee24b979e",
+      "sourceUuid": "179d3336-a814-4b43-b39c-6358ffbabf11",
+      "registryRowId": "44a68e02-f1d2-431e-8daf-afcba1179e19"
+    },
+    {
+      "id": "SM-0065",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0065-audio-file-chooser.spec.ts",
+      "sourceSha256": "960cbe08dfd6afba55e3bbf8d7f63ffdc1a644e3efba990b705903af0073900f",
+      "sourceUuid": "6f039912-4f72-40ca-966d-cb7ae8fd6f53",
+      "registryRowId": "e2feec76-d77c-4af8-8ceb-2c65704eeb49"
+    },
+    {
+      "id": "SM-0066",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0066-emoji-panel.spec.ts",
+      "sourceSha256": "5bdcefe16a5515559649d9b00c584eb496bfa074dfaae3a12ff074499a4ffd75",
+      "sourceUuid": "6c69959f-799c-474e-b46d-0f47913727a7",
+      "registryRowId": "d16724eb-1903-4f88-a787-5915c0c3ff72"
+    },
+    {
+      "id": "SM-0067",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0067-stickers-tab.spec.ts",
+      "sourceSha256": "a0a791b89a33b1e1464cf28ba4d00738a3deac9e54b4f13ec0c630556b201c00",
+      "sourceUuid": "2b383f21-36e1-4c6b-bde7-c956d4c7cee0",
+      "registryRowId": "37d33599-102b-49cb-9495-a3f112b60a51"
+    },
+    {
+      "id": "SM-0068",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0068-panda-sticker-set.spec.ts",
+      "sourceSha256": "db5af074a5984da73e1a1d0c64666c88babd308040bcde11661fc93ccc88695c",
+      "sourceUuid": "22616d28-0810-4343-803b-a149c6d4a997",
+      "registryRowId": "536e023e-e5ac-415c-89a9-a20168d6c81f"
     }
   ],
   "issuedIds": [

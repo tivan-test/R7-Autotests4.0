@@ -137,7 +137,7 @@ test('rereads both tables when stable pagination still observes a changed value'
       if (tool === 'datatable_get_schema') {
         if (args.documentId === 3288) inputSchemaReads++;
         else registrySchemaReads++;
-      } else if (args.documentId === 3288 && inputSchemaReads >= 2) {
+      } else if (args.documentId === 3288 && args.offset === 0 && inputSchemaReads >= 2) {
         const page = result as { rows: { data: typeof data }[] };
         page.rows[0].data = { ...data, new: 'обновлено' };
       }
@@ -238,7 +238,7 @@ test('diagnostic secrets are removed from JSON and Markdown without changing the
     const diagnostic = `Шаг завершился\nAuthorization: Bearer ${secret}\nсверка сохранена`;
     client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) => {
       const result = await call<T>(tool, args);
-      if (tool === 'datatable_get_rows' && args.documentId === 3288) {
+      if (tool === 'datatable_get_rows' && args.documentId === 3288 && args.offset === 0) {
         const page = result as { rows: { data: typeof data }[] };
         page.rows[0].data = { ...data, new: diagnostic };
       }

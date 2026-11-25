@@ -1,3 +1,4 @@
+import { readNativeMarkdown, type NativeNode } from './native-journal-fixture';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,24 +29,7 @@ const operationId = '11694211-87a2-4ecb-8709-75e55d51e303';
 const start = '2026-11-25T10:11:12.000Z';
 const status = 'qa94f4huiq8mw9toztj', at = 'bs7lyrjmz0mmw9tpbvj', chrome = 'h9fp9cgh4vemwic8ta0', idField = 'fy4l1j3kzmmw9tn5l8';
 type Args = Record<string, unknown>;
-type NativeNode = {
-  type: string; text?: string; content?: NativeNode[]; attrs?: { src?: string; alt?: string; level?: number };
-  marks?: { type: string; attrs?: { href: string } }[];
-};
-function readNativeMarkdown(node: NativeNode): string {
-  const children = (node.content ?? []).map(readNativeMarkdown);
-  switch (node.type) {
-    case 'doc': return children.join('\n\n');
-    case 'bulletList': return children.join('\n');
-    case 'listItem': return '- ' + children.join('\n');
-    case 'heading': return '#'.repeat(node.attrs!.level!) + ' ' + children.join('');
-    case 'paragraph': return children.join('');
-    case 'hardBreak': return '\n';
-    case 'componentResizableImage': return `![${node.attrs!.alt}](${node.attrs!.src})`;
-    case 'text': return (node.marks ?? []).reduce((s, mark) => mark.type === 'bold' ? `**${s}**` : `[${s}](${mark.attrs!.href})`, node.text!);
-    default: throw Error('Unexpected fixture node: ' + node.type);
-  }
-}
+
 class Fixture extends RunJuxt {
   docs: { id: number; name: string; type: string; parentId: number; markdown: string }[] = [];
   table = manifest.tests.map(t => ({ id: t.registryRowId, data: { [idField]: t.id } as Args }));
@@ -77,8 +61,9 @@ class Fixture extends RunJuxt {
     }
     if (tool === 'doc_upsert') {
       expect(args.parentId).toBe(3300);
+      expect(args.format).toBe('pmjson');
       if (this.denyCreation) throw new JuxtAccessDenied('no access');
-      this.docs.push({ id: 11, name: String(args.name), parentId: 3300, type: 'document', markdown: String(args.body) });
+      this.docs.push({ id: 11, name: String(args.name), parentId: 3300, type: 'document', markdown: readNativeMarkdown(JSON.parse(String(args.body))) });
       if (this.loseCreateReply) throw Error('lost response');
       return { documentId: 11 } as T;
     }
@@ -409,4 +394,29 @@ test('large inline PNG does not interrupt verification of text following the ima
   const actual = readNativeMarkdown(JSON.parse(journalDocument(report)));
   expect(sameReport(actual, report)).toBe(true);
   expect(sameReport(actual.replace('TEST_Итог', 'TEST_Другой'), report)).toBe(false);
+});
+
+test('native text-stage readback retains redactions, selectors and literal escapes before completing PNGs', () => {
+  const f = fixture();
+  try {
+    addScreenshot(f.dir);
+    const path = join(f.dir,'result.json');
+    const run = JSON.parse(readFileSync(path,'utf8'));
+    const literals = ['***', '<input> => [aria-readonly]', '.settings-list__edit-button', '&lt;literal&gt;', String.raw`C:\work\[x]` + '\\' + '*'];
+    run.diagnostics.push(...literals);
+    const [plain,illustrated] = expectedReportBodies(f.dir,run);
+    for (const source of [plain,illustrated]) {
+      const native = readNativeMarkdown(JSON.parse(journalDocument(source)));
+      expect(sameReport(native,source)).toBe(true);
+      for (const fact of literals) {
+        const mark = 'Диагностика: ' + fact;
+        expect(native).toContain(mark);
+        expect(sameReport(native.replace(mark, mark + '!'),source)).toBe(false);
+      }
+      for (const altered of [native.replace('***','**'), native.replace('=>','='),
+        native.replace('[aria-readonly]','aria-readonly'),native.replace('__edit','_edit'),
+        native.replace('&lt;literal&gt;','<literal>'),native.replace('C:\\work','C:work')])
+        expect(sameReport(altered,source)).toBe(false);
+    }
+  } finally { f.cleanup(); }
 });

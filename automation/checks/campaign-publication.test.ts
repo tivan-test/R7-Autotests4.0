@@ -1,3 +1,4 @@
+import { readNativeMarkdown } from './native-journal-fixture';
 import { afterAll, afterEach, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -65,7 +66,8 @@ class LocalJuxt extends CampaignJuxt {
     else if (tool === 'doc_get_content') return this.docs.find(d => d.id === doc) as T;
     else if (tool === 'doc_upsert') {
       const id = this.docs.length + 6000;
-      this.docs.push({ id, parentId: Number(args.parentId), name: String(args.name), type: 'document', markdown: String(args.body) });
+      this.docs.push({ id, parentId: Number(args.parentId), name: String(args.name), type: 'document',
+        markdown: args.format === 'pmjson' ? readNativeMarkdown(JSON.parse(String(args.body))) : String(args.body) });
       if (this.lose === String(args.parentId)) { this.lose = ''; throw Error('lost document reply'); }
       return { documentId: id } as T;
     } else throw Error(tool);

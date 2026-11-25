@@ -1,3 +1,4 @@
+import { journalDocument } from './journal-document';
 import { DOC, isRowId, Juxt, PROJECT } from './juxt';
 
 export const runsFolder = 3300;
@@ -10,15 +11,17 @@ export function sameReport(actual: string, expected: string) {
     .replace(/(?<![!\\])\[(https?:\/\/[^\s[\]()<>\\]+)\]\(\1\)/g,'$1').replace(/\s+/g,' ').trim();
   const readback=normalize(actual);
   if (readback===normalize(expected)) return true;
-  // Juxt may emit decoded inline text. Preserve code, link destinations, and real backslashes.
+  // Decode exactly one layer of the escaping used for literal Runner fields.
+  // Protected code, URL destinations and PNG bodies stay byte-for-byte intact.
   const rendered = expected.split('\n\n').map(block => {
-    // Image paragraphs contain the full base64 file; their bytes must match verbatim.
     if (block.startsWith('![') && block.includes('](data:image/png;base64,') && block.endsWith(')')) return block;
     return block.replace(
-      /(`+)[\s\S]*?\1|\]\((?:\\.|[^()\\\s]|\([^()]*\))*\)|https?:\/\/[^\s<>]+|(?<=[\p{L}\p{N}])\\+_(?=[\p{L}\p{N}])|\\\\/gu,
+      /(`+)[\s\S]*?\1|\]\((?:\\.|[^()\\\s]|\([^()]*\))*\)|https?:\/\/[^\s<>]+|\\[\\`*_\[\]!]|&(?:amp|lt|gt);/g,
       part => {
-        if (part === '\\\\') return '\\';
-        if (part.startsWith('\\')) return '\\'.repeat(Math.floor((part.length - 1) / 2)) + '_';
+        if (part.startsWith('\\')) return part.slice(1);
+        if (part === '&amp;') return '&';
+        if (part === '&lt;') return '<';
+        if (part === '&gt;') return '>';
         return part;
       },
     );
@@ -68,7 +71,7 @@ export class RunJuxt extends Juxt {
 
   async createReport(name: string, body: string) {
     const { documentId } = await this.requestTool<{ documentId: number }>('doc_upsert', {
-      project: PROJECT, type: 'document', parentId: runsFolder, name, body, format: 'markdown',
+      project: PROJECT, type: 'document', parentId: runsFolder, name, body: journalDocument(body), format: 'pmjson',
     });
     if (!Number.isSafeInteger(documentId) || documentId <= 0) throw Error('Juxt не подтвердил ID документа.');
     return documentId;

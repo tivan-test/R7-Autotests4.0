@@ -2350,6 +2350,22 @@
       "sourceSha256": "7acf7f29c31e5b3a18ec95eba89827b208c2a14ed87540e5ed6298b904b7a886",
       "sourceUuid": "9087d29e-5d54-4c6f-8ab8-b8b0c7e1a8b6",
       "registryRowId": "64d2ccd4-301e-46d6-916d-aefa86d2a3c9"
+    },
+    {
+      "id": "RG-0237",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0237-default-doc-name.spec.ts",
+      "sourceSha256": "9c5f038ff7f5c9ec5f1533882a6acc5097bcbe7ccd83b3b37e2aa8138d3bb00c",
+      "sourceUuid": "75bc788e-b161-442f-840b-0adf4d4bb895",
+      "registryRowId": "c3a66b5e-ee9b-4897-a495-50bdf5213eb6"
+    },
+    {
+      "id": "RG-0243",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0243-default-sheet-name.spec.ts",
+      "sourceSha256": "a5b2b97efd78e308169fdbba6d6773c53535df8310f8256e8f1b354763704493",
+      "sourceUuid": "9cba7ea8-7e03-41b3-82dc-3accd24a76c6",
+      "registryRowId": "6eebbcba-70f3-4fea-9aec-2aebd94bf081"
     }
   ],
   "issuedIds": [

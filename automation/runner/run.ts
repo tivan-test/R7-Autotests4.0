@@ -183,7 +183,7 @@ async function main(args: string[]): Promise<number> {
     stand = redact(baseUrl());
     const env = loadRunnerEnv(accounts);
     stand = redact(baseUrl());
-    if (plan.additionalAccounts.length) await prepareAccounts(plan.additionalAccounts);
+    if (plan.additionalAccounts.length) await prepareAccounts(plan.additionalAccounts, undefined, { freshLogin: true, signal: controller.signal });
     reply = await runSelectedPlaywright(plan, runDir, env, false, controller.signal);
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
     report = parsePlaywrightReport(reply.stdout);

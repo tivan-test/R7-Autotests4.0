@@ -1,6 +1,6 @@
 // Доверенная подготовка сессий. Модуль не читает env-файлы; participant не выполняет вход и не получает пароли.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sm0000 } from './sm0000';
@@ -76,38 +76,58 @@ export async function loginAccount(page: Page, account: AccountNumber, step?: St
     },
   }, account, process.env, step);
 }
-// Для prepareAccounts можно подставить только хранилище/браузер, не выполнять реальную сеть в unit-тестах.
-export async function prepareAccounts(accounts: readonly AccountNumber[], injected?: { valid(account: AccountNumber): Promise<boolean>; login(account: AccountNumber): Promise<void> }): Promise<void> {
+type SessionIO = { valid(account: AccountNumber): Promise<boolean>; login(account: AccountNumber): Promise<void> };
+type PreparationOptions = { freshLogin?: boolean; signal?: AbortSignal };
+
+export async function savePreparedState(context: Pick<BrowserContext,'storageState'>, path: string, signal?: AbortSignal) {
+  const state = await context.storageState();
+  const { writeAtomic } = await import('./run-result');
+  signal?.throwIfAborted();
+  writeAtomic(path,JSON.stringify(state));
+}
+
+export async function prepareAccounts(accounts: readonly AccountNumber[], injected?: SessionIO, options: PreparationOptions = {}): Promise<void> {
   const requested = [...new Set(accounts)];
   requested.forEach(accountStatePath);
-  if (injected) {
-    for (const n of requested) if (!(await injected.valid(n))) await injected.login(n);
-    return;
+  if (!requested.length) return;
+  async function prepare(io: SessionIO) {
+    for (const n of requested) {
+      options.signal?.throwIfAborted();
+      if (options.freshLogin || !(await io.valid(n))) await io.login(n);
+    }
   }
+  if (injected) return prepare(injected);
   if (process.env.R7_NO_DOTENV === '1') throw new Error('Сессия требует доверенной подготовки; агент не выполняет вход');
+  options.signal?.throwIfAborted();
   const { chromium } = await import('@playwright/test');
   const browser = await chromium.launch({ headless: true });
+  const interrupt = () => { void browser.close().catch(() => {}); };
+  options.signal?.addEventListener('abort',interrupt,{ once:true });
   try {
-    for (const n of requested) {
-      const state = accountStatePath(n);
-      let valid = false;
-      if (existsSync(state)) {
+    options.signal?.throwIfAborted();
+    await prepare({
+      async valid(n) {
+        const state = accountStatePath(n);
+        if (!existsSync(state)) return false;
         const c = await browser.newContext({ storageState: state, baseURL: stand(), locale: 'ru-RU' });
         try {
-          valid = await openPreparedSession(await c.newPage());
-          // Приложение могло обновить токены при проверке; передаём именно актуальное состояние.
-          if (valid) await c.storageState({ path: state });
+          const valid = await openPreparedSession(await c.newPage());
+          if (valid) await savePreparedState(c,state,options.signal);
+          return valid;
         } finally { await c.close(); }
-      }
-      if (valid) continue;
-      const c = await browser.newContext({ baseURL: stand(), locale: 'ru-RU' });
-      try {
-        await loginAccount(await c.newPage(), n);
-        mkdirSync(dirname(state), { recursive: true });
-        await c.storageState({ path: state });
-      } finally { await c.close(); }
-    }
-  } finally { await browser.close(); }
+      },
+      async login(n) {
+        const c = await browser.newContext({ baseURL: stand(), locale: 'ru-RU' });
+        try {
+          await loginAccount(await c.newPage(), n);
+          await savePreparedState(c,accountStatePath(n),options.signal);
+        } finally { await c.close(); }
+      },
+    });
+  } finally {
+    options.signal?.removeEventListener('abort',interrupt);
+    await browser.close();
+  }
 }
 export async function participant(browser: Browser, account: AccountNumber, options: { statePath?: string; baseURL?: string } = {}): Promise<BrowserContext> {
   const path = options.statePath ?? accountStatePath(account);

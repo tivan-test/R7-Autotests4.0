@@ -614,6 +614,142 @@
       "sourceSha256": "943bba4baa6171cf51c2601e75ad41b1a70ce49bf635be84a7a868faa771118b",
       "sourceUuid": "00aae0e6-ac92-42b2-98d6-f740ff9d0764",
       "registryRowId": "09256948-af35-42a2-92f3-7898df3fb1fa"
+    },
+    {
+      "id": "SM-0087",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0087-switch-to-smiles.spec.ts",
+      "sourceSha256": "1654a27418f4e458ee672e4b0c0f28bb896afd7afcf55221027e0f93a8489c49",
+      "sourceUuid": "e2a009d5-ff91-485e-9e97-7ab2fae63406",
+      "registryRowId": "f4139dd3-a7b8-430b-98a7-76fca7945b72"
+    },
+    {
+      "id": "SM-0088",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0088-close-smiles.spec.ts",
+      "sourceSha256": "219c3957d4fe77a0a9c185fe2c3cc03c826ea876d08e68bb868b87ded184ed71",
+      "sourceUuid": "17cd6d20-893d-46c0-aa06-aa072cbdb287",
+      "registryRowId": "607818e6-764c-42f0-8c85-4685ec33406f"
+    },
+    {
+      "id": "SM-0089",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0089-close-stickers.spec.ts",
+      "sourceSha256": "c218d26444b7981272d62dcb6831b434624bd03ae320692e5e55b3fa86341476",
+      "sourceUuid": "c6848f06-77ec-4aab-9530-92699780149a",
+      "registryRowId": "1c7ff194-4fe1-4c96-ace8-82755e031157"
+    },
+    {
+      "id": "SM-0090",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0090-return-to-monster.spec.ts",
+      "sourceSha256": "029aa14be844668004c7c5bb2b9bd2bbe12296afc390cb6ed5b40c42e895200c",
+      "sourceUuid": "d91fff09-ddcc-44ed-9f7d-03b25ea7ccf7",
+      "registryRowId": "73dd7f72-ccfa-4210-916b-0437741247b9"
+    },
+    {
+      "id": "SM-0091",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0091-scroll-to-test-contact.spec.ts",
+      "sourceSha256": "931502bc32f1150e6ba12dfc9692a7f96c52c9bd55934b82973dcaaf3c239811",
+      "sourceUuid": "9d3b1c02-73c3-4540-8760-c178e0f3dfe0",
+      "registryRowId": "4a9d0154-77b0-43f2-b8bb-b91e34905c64"
+    },
+    {
+      "id": "RG-0059",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0059-available-interface-themes.spec.ts",
+      "sourceSha256": "19fdd388466bb971b8c919c58117da00f27d73433ee3c3f8102c3864b486a853",
+      "sourceUuid": "d42ad0f5-b37c-4449-ae03-3ef8ae184a96",
+      "registryRowId": "280af6e4-93fe-4d53-b1c7-a38b0b970616"
+    },
+    {
+      "id": "RG-0060",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0060-light-theme-preview.spec.ts",
+      "sourceSha256": "7c1e5e552a79024f4378845ac4105aed4ec95cba2d50e003959a5f6279809b1d",
+      "sourceUuid": "22a56491-6e2d-4f4b-865e-40cb65ea33e4",
+      "registryRowId": "c7060dae-f8e1-4cf5-b74a-c818e95ed6d2"
+    },
+    {
+      "id": "RG-0061",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0061-dark-theme-preview.spec.ts",
+      "sourceSha256": "0e55d93e47ea21127a5b99ae877896ec329f679afe886f4c9fac60d320682c82",
+      "sourceUuid": "630141c1-89d6-47ad-bbb5-4f37793b8393",
+      "registryRowId": "6e2c1a62-bb2d-4d0c-b7e5-0b74a771d7e6"
+    },
+    {
+      "id": "RG-0062",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0062-privacy-security-tab.spec.ts",
+      "sourceSha256": "7791624faf1a01c63ee8a897bc55c50f9c99d0fe7d18f1936bdac60b58e60d05",
+      "sourceUuid": "a421ca3b-d7fb-4ff4-a2b8-2697b969312e",
+      "registryRowId": "156f08b7-56fa-4e5f-a7bd-6d3d5191baff"
+    },
+    {
+      "id": "RG-0063",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0063-cancel-settings-to-contacts.spec.ts",
+      "sourceSha256": "493927717972bbcdaab2560dd22ac99fe67360b10616c12e917be8849de59c46",
+      "sourceUuid": "0788a8be-fa3d-4c81-aad6-9352f29aaf5f",
+      "registryRowId": "8eaad608-2c61-47b5-8c69-77a1337a5273"
+    },
+    {
+      "id": "RG-0064",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0064-open-localization-tab.spec.ts",
+      "sourceSha256": "b71d48a16a35bd474dcc513fdcbe436c1ebfc2c201ddc87d2803603f7d706bfa",
+      "sourceUuid": "ce687ff1-d494-4665-a9a1-d0086375dc20",
+      "registryRowId": "3e296f79-c6c3-4562-b290-c319c23c41d4"
+    },
+    {
+      "id": "RG-0065",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0065-persist-profile-about-name.spec.ts",
+      "sourceSha256": "36ae57cdb9dc074590c6b753cc07237e992a0e9ac58aff80d45d2449ffcd5c9a",
+      "sourceUuid": "535fd8d0-58a5-4596-9f30-4413e6869ec6",
+      "registryRowId": "d855fb74-d973-4d1b-9c37-bfcc4df0ff9f"
+    },
+    {
+      "id": "RG-0066",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0066-hand-visible-to-attendee.spec.ts",
+      "sourceSha256": "dda1196e84060e8ea27729677b4381606ed8149c83e0a7461bfb5a54f2e37ee1",
+      "sourceUuid": "57822aa4-6b29-4bb1-add1-6c23045879b1",
+      "registryRowId": "44caac87-2943-43cb-b8cf-3116c020198a"
+    },
+    {
+      "id": "RG-0067",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0067-compare-hand-across-roles.spec.ts",
+      "sourceSha256": "2e13a9382e885161316717e1f26181e0ad841a63c56d6c55e68c12846263a76e",
+      "sourceUuid": "9a89ea0f-31ec-4f2f-92d1-119df83f1c61",
+      "registryRowId": "30cda174-2881-4742-a62f-0dba3175b392"
+    },
+    {
+      "id": "RG-0068",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0068-lower-hand-for-attendee.spec.ts",
+      "sourceSha256": "dcd7c0472bb51f3745372b3b0d29bebf67626b9677288c799be4a26f1b14ee74",
+      "sourceUuid": "f6adf439-80ca-442f-ac71-6ef2053fd579",
+      "registryRowId": "46bba1f7-d940-4295-a16d-ea7b300b6d83"
+    },
+    {
+      "id": "RG-0069",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0069-select-peer-history.spec.ts",
+      "sourceSha256": "1bdb85a0df0b9964588d3932f97227bae39cf04abda6e836638cead386953fb8",
+      "sourceUuid": "8b29875d-ca61-4f13-b1ce-97931a13ce9b",
+      "registryRowId": "bda22113-7636-4929-8b93-3ed131b135d2"
+    },
+    {
+      "id": "RG-0070",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0070-cancel-peer-history-removal.spec.ts",
+      "sourceSha256": "a65d50e3fd40af6f6fa015ad4d181b68d6ab620fc96e072407a3a55efbf9ec91",
+      "sourceUuid": "40c4120b-bfe9-4b81-bb96-8c827d8275b4",
+      "registryRowId": "c9debe40-b099-4586-93e0-0b883130e515"
     }
   ],
   "issuedIds": [

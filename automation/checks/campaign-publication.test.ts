@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { readCurrentSnapshot } from '../runner/backup';
 import { ROOT } from '../runner/env';
 import { type DocumentId, type Row } from '../runner/juxt';
-import { captureBaseline, initializeCampaign } from '../campaign/state';
+import { captureBaseline, compareCampaignInput, initializeCampaign } from '../campaign/state';
 import { CampaignJuxt, fields } from '../campaign/juxt';
 import type { Request } from '../campaign/coordinator';
 import manifest from '../catalog/web-pc.json';
@@ -929,3 +929,81 @@ test('каждый SHA волны сохраняет собственное до
   expect((await execute({ action: 'sync-pending' })).code).toBe(2);
   expect(f.state().waves[0].runs[0].gitPending[second]).toContain('Страница GitHub не подтверждена');
 });
+
+for (const alteration of ['native','label','target','host','op','rev','uuid','prose','duplicate','foreign','image','cas-format','cas-external'] as const) {
+  test('владелец редакции и ссылки Juxt: '+alteration,async()=>{
+    const f=await fixture(); await f.open(); await f.claim();
+    const ledger=f.state(), item=ledger.waves[0].rows[0];
+    const link=(id:number)=>'https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId='+id;
+    const wrap=(url:string)=>'['+url.replace('&','&amp;')+']('+url+')';
+    const message='Результат Прогон '+link(3425)+' Автоматизация '+link(3426);
+    item.block='[Кампания '+f.uuid+']\n'+message+'\nop='+item.claim.id+'; rev='+item.sourceRevision.slice(0,16)+'\n[/Кампания]';
+    writeFileSync(join(f.directory,'waves.json'),JSON.stringify(ledger));
+    let projected=item.block.replace(link(3425),wrap(link(3425))).replace(link(3426),wrap(link(3426)));
+    if(alteration==='label') projected=projected.replace('docId=3425]','docId=3426]');
+    if(alteration==='target') projected=projected.replace('docId=3425)','docId=3426)');
+    if(alteration==='host') projected=projected.replace('(https://juxtaboard.com','(https://another.invalid');
+    if(alteration==='op') projected=projected.replace('op='+item.claim.id,'op='+randomUUID());
+    if(alteration==='rev') projected=projected.replace(/rev=[a-f0-9]+/,'rev=0000000000000000');
+    if(alteration==='uuid') projected=projected.replace(f.uuid,randomUUID());
+    if(alteration==='prose') projected=projected.replace('Результат','Иной результат');
+    if(alteration==='duplicate') projected+='\n'+projected;
+    if(alteration==='foreign') projected+='\n[Кампания '+randomUUID()+']';
+    if(alteration==='image') projected=projected.replace('[https:','![https:');
+    const before='Пользователь  '+wrap(link(3425))+'  $&\n', after='\n  Заметка  ';
+    f.input().data[fields.feedback]=before+projected+after;
+    f.input().data.qbe5rf0z1gmw9u2ms4+='\n\n';
+    const revision=compareCampaignInput(f.baseline,f.client.tables.input).changedRevisions.find(row=>row.sourceUuid===f.uuid)!.after;
+    const prior=structuredClone(f.input().data), writes=f.client.writes.length;
+    let externalChange=false;
+    if (alteration.startsWith('cas-')) {
+      const read=f.client.readRow.bind(f.client);
+      let reads=0;
+      f.client.readRow=async(table,uuid)=>{
+        if (uuid===f.uuid && ++reads===2) {
+          if (alteration==='cas-format') f.input().data[fields.feedback]=before+item.block+after;
+          else { f.input().data[fields.feedback]+='изменено'; externalChange=true; }
+        }
+        return read(table,uuid);
+      };
+    }
+    const accepted=alteration==='native' || alteration==='cas-format';
+    const result=await f.execute({action:'claim',source:f.uuid,kind:'smoke',revision});
+    expect(result.code).toBe(accepted?0:2);
+    if(accepted) {
+      expect(f.input().data[fields.feedback]).toBe(before+f.state().waves[0].rows[0].block+after);
+      expect(f.state().waves[0].rows[0].sourceRevision).toBe(revision);
+    } else {
+      if (alteration==='cas-external') {
+        expect(externalChange).toBe(true);
+        prior[fields.feedback]+='изменено';
+      }
+      expect(f.input().data).toEqual(prior);
+      expect(f.client.writes).toHaveLength(writes);
+    }
+  });
+}
+
+for (const lost of [false,true]) {
+  test('штатная разметка ссылки после записи результата, потеря ответа '+lost,async()=>{
+    const f=await ready();
+    expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
+    const apply=f.client.patch.bind(f.client);
+    f.client.patch=async(doc,uuid,data)=>{
+      await apply(doc,uuid,data);
+      if (uuid===f.uuid && data[fields.status]==='Готово') {
+        const raw=String(f.input().data[fields.feedback]);
+        const rendered=raw.replace(/https:\/\/juxtaboard\.com\/projects\/oVQ5He\/navigator\?explorerMode=docs&docId=\d+/g,
+          url=>'['+url.replace('&','&amp;')+']('+url+')');
+        expect(rendered).not.toBe(raw);
+        f.input().data[fields.feedback]=rendered;
+        if (lost) throw Error('Потерян ответ уже выполненной записи.');
+      }
+    };
+    expect((await f.close()).code).toBe(lost?2:0);
+    const count=f.client.writes.length;
+    if (lost) expect((await f.execute({action:'sync-pending'})).code).toBe(0);
+    expect((await f.execute({action:'verify'})).code).toBe(0);
+    expect(f.client.writes).toHaveLength(count);
+  });
+}

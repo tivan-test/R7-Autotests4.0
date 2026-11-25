@@ -44,23 +44,70 @@ function marker(item: Item, op: Op, message: string) {
   return '[Кампания ' + item.sourceUuid + ']\n' + message.replace(/[\r\n]+/g, ' ') +
     '\nop=' + op.id + '; rev=' + item.sourceRevision.slice(0,16) + '\n[/Кампания]';
 }
+const feedbackMarker = /(^|\n)op=[\da-f-]+; rev=|\[Кампания /;
+
+// Juxt expands the coordinator's journal URLs when reading back a rich-text cell.
+function sameOwnedBlock(actual: string, expected: string) {
+  if (actual === expected) return true;
+  const operation = expected.indexOf('\nop=');
+  const agent = expected.lastIndexOf(' Автоматизация ', operation);
+  if (agent === -1 || operation === -1) return false;
+  const agentUrl = expected.slice(agent + ' Автоматизация '.length, operation);
+  const run = expected.lastIndexOf(' Прогон ', agent);
+  const urls = run === -1 ? [agentUrl] : [...expected.slice(run + ' Прогон '.length, agent).split(' · '), agentUrl];
+  if (!urls.every(url => {
+    const id = Number(/&docId=([1-9]\d*)$/.exec(url)?.[1]);
+    return Number.isSafeInteger(id) && url === journalUrl(id);
+  })) return false;
+  const start = run === -1 ? agent : run;
+  const footer = expected.slice(operation);
+  if (!actual.startsWith(expected.slice(0,start)) || !actual.endsWith(footer)) return false;
+  let links = actual.slice(start,actual.length - footer.length);
+  for (const url of urls) {
+    const markdown = '[' + url.replace('&','&amp;') + '](' + url + ')';
+    links = links.split(markdown).join(url);
+  }
+  return links === expected.slice(start,operation);
+}
+
+function feedbackBlock(text: string, item: Item, expected?: string) {
+  const header = '[Кампания ' + item.sourceUuid + ']\n';
+  if (!expected?.startsWith(header)) return;
+  const start = text.indexOf(header);
+  if (start === -1) return;
+  const closing = '\n[/Кампания]';
+  const close = text.indexOf(closing,start+header.length);
+  if (close === -1) return;
+  const end = close + closing.length;
+  if (feedbackMarker.test(text.slice(0,start)) || feedbackMarker.test(text.slice(end))) return;
+  if (sameOwnedBlock(text.slice(start,end),expected)) return { start, end };
+}
+
+function sameFeedback(actual: unknown, expected: unknown, item: Item, block?: string) {
+  if (actual === expected) return true;
+  if (typeof actual !== 'string' || typeof expected !== 'string') return false;
+  for (const candidate of [block,item.block,item.previousBlock]) {
+    const a = feedbackBlock(actual,item,candidate), b = feedbackBlock(expected,item,candidate);
+    if (a && b && actual.slice(0,a.start) === expected.slice(0,b.start) &&
+        actual.slice(a.end) === expected.slice(b.end)) return true;
+  }
+  return false;
+}
+
 function mergeFeedback(original: unknown, item: Item, block: string) {
   if (original != null && typeof original !== 'string') throw Error('Неверное поле обратной связи.');
   const text = String(original ?? '');
-  const owned = [item.block, item.previousBlock, block].filter((b): b is string => Boolean(b) && text.includes(b!));
-  if (owned.length) {
-    const current = owned[0];
-    if (text.indexOf(current) !== text.lastIndexOf(current)) throw Error('Повтор служебного блока.');
-    const rest = text.replace(current, '');
-    if (/(^|\n)op=[\da-f-]+; rev=|\[Кампания /.test(rest)) throw Error('Чужой маркер в обратной связи.');
-    return text.replace(current, block);
+  for (const candidate of [item.block,item.previousBlock,block]) {
+    const found = feedbackBlock(text,item,candidate);
+    if (found) return candidate === block ? text : text.slice(0,found.start) + block + text.slice(found.end);
   }
-  if (/(^|\n)op=[\da-f-]+; rev=|\[Кампания /.test(text) || item.block)
-    throw Error('Чужой или изменённый маркер в обратной связи.');
+  if (feedbackMarker.test(text) || item.block) throw Error('Чужой или изменённый маркер в обратной связи.');
   return text ? text + '\n\n' + block : block;
 }
-function sameFields(data: Row['data'], expected: Row['data']) {
-  return Object.entries(expected).every(([id, value]) => value === '' ? (data[id] ?? '') === '' : isDeepStrictEqual(data[id],value));
+
+function sameFields(data: Row['data'], expected: Row['data'], item: Item, block: string) {
+  return Object.entries(expected).every(([id,value]) => id === fields.feedback ?
+    sameFeedback(data[id],value,item,block) : value === '' ? (data[id] ?? '') === '' : isDeepStrictEqual(data[id],value));
 }
 const registryProse=new Set(['Предусловие','Шаги воспроизведения','Ожидание','Постусловие']);
 function registryFieldMatches(table:Baseline['tables']['webPc'],id:string,actual:unknown,expected:unknown) {
@@ -304,12 +351,12 @@ function requireOwner(r:Item,live:Awaited<ReturnType<typeof manual>>,allowPendin
   validateRevision(r,live.revision);
   const status=live.row.data[fields.status] ?? '', feedback=String(live.row.data[fields.feedback] ?? '');
   const terminal=allowPendingTerminal && r.terminal?.sent && status===r.terminal.targetStatus && r.terminal.targetBlock &&
-    feedback.includes(r.terminal.targetBlock) ? r.terminal : undefined;
+    feedbackBlock(feedback,r,r.terminal.targetBlock) ? r.terminal : undefined;
   const block=terminal?.targetBlock ?? r.block;
   const expected=terminal?.targetStatus ?? r.status;
   if (status!==expected)
     throw new SourceConflict('Сменился статус: ожидался «'+expected+'», прочитан «'+status+'». Требуется сверка владельца.');
-  if (!block || !feedback.includes(block)) throw new SourceConflict('Сменился маркер владельца строки. Требуется сверка.');
+  if (!block || !feedbackBlock(feedback,r,block)) throw new SourceConflict('Сменился маркер владельца строки. Требуется сверка.');
   try { mergeFeedback(feedback,{...r,block},block); }
   catch(error) { throw new SourceConflict(scrub(error)); }
 }
@@ -319,11 +366,11 @@ async function adoptRevision(c: Work,w: Wave,r: Item,revision: string) {
   const status=String(observed.row.data[fields.status] ?? '');
   const feedback=String(observed.row.data[fields.feedback] ?? '');
   const matching=[r.compensation,r.claim,r.open].filter((op):op is Op=>!!op && !!op.sent && !op.confirmed &&
-    op.targetStatus===status && !!op.targetBlock && feedback.includes(op.targetBlock));
+    op.targetStatus===status && !!op.targetBlock && !!feedbackBlock(feedback,r,op.targetBlock));
   if (matching.length>1) throw Error('Несколько операций претендуют на одну строку.');
   const original=matching[0]?.targetBlock ?? r.block;
   if (original) {
-    if (!feedback.includes(original) || !matching.length && status!==r.status) throw Error('Чужой статус или маркер новой редакции.');
+    if (!feedbackBlock(feedback,r,original) || !matching.length && status!==r.status) throw Error('Чужой статус или маркер новой редакции.');
     mergeFeedback(feedback,{...r,block:original},original);
   } else if (status!=='' || /\[Кампания |(^|\n)op=[\da-f-]+; rev=/.test(feedback)) {
     throw Error('Чужой статус или маркер новой редакции.');
@@ -337,7 +384,7 @@ async function adoptRevision(c: Work,w: Wave,r: Item,revision: string) {
   if (w.agent?.sent && !w.agentDocId) throw Error('Сначала сверить неизвестный исход создания журнала.');
   const last=await manual(c,r);
   if (last.revision!==revision || last.row.data[fields.status]!==observed.row.data[fields.status] ||
-      last.row.data[fields.feedback]!==observed.row.data[fields.feedback]) throw Error('Строка изменилась во время сверки владельца.');
+      !sameFeedback(last.row.data[fields.feedback],observed.row.data[fields.feedback],r,original)) throw Error('Строка изменилась во время сверки владельца.');
   if (matching.length) {
     const op=matching[0]; r.status=status; r.previousBlock=r.block; r.block=op.targetBlock; op.confirmed=true;
   }
@@ -356,7 +403,7 @@ async function adoptRevision(c: Work,w: Wave,r: Item,revision: string) {
 async function advanceSource(c: Work, w: Wave, r: Item, action: Request['action']) {
   if (r.compensation?.sent && !r.compensation.confirmed && ['attach-run','close','sync-pending'].includes(action)) {
     const {row}=await manual(c,r), op=r.compensation;
-    if (op.targetBlock && row.data[fields.status]===op.targetStatus && String(row.data[fields.feedback]).includes(op.targetBlock)) {
+    if (op.targetBlock && row.data[fields.status]===op.targetStatus && feedbackBlock(String(row.data[fields.feedback]),r,op.targetBlock)) {
       mergeFeedback(row.data[fields.feedback],{...r,block:op.targetBlock},op.targetBlock);
       r.previousBlock=r.block; r.block=op.targetBlock; r.status=op.targetStatus; op.confirmed=true; c.save();
     }
@@ -458,13 +505,16 @@ async function transition(c: Work, r: Item, op: Op, before: string, after: strin
       if (!registry.some(x=>x.id===l.id && x.data[fields.id]===l.label)) throw Error('Связь не подтверждается по UUID и ID.');
     data[fields.links] = links.some(l=>l.id===r.registryUuid) ? links : [...links,{id:r.registryUuid,label:r.testId}];
   }
-  if (!(op.sent && status===after && sameFields(current,data))) {
-    if (status!==before || r.block && !String(current[fields.feedback]).includes(r.block)) throw Error('Сменился статус или владелец строки.');
+  if (!(op.sent && status===after && sameFields(current,data,r,block))) {
+    if (status!==before || r.block && !feedbackBlock(String(current[fields.feedback]),r,r.block)) throw Error('Сменился статус или владелец строки.');
     // Recheck after reading any references, immediately before the single partial status/feedback patch.
     await verifyDependencies?.();
     const last = await manual(c,r);
     validateRevision(r,last.revision);
-    if (!isDeepStrictEqual(last.row.data,current)) throw Error('Строка изменилась перед записью. Сверить повторно.');
+    if (!(isDeepStrictEqual(last.row.data,current) ||
+      last.row.data[fields.feedback] !== current[fields.feedback] &&
+      sameFeedback(last.row.data[fields.feedback],current[fields.feedback],r,block) &&
+      isDeepStrictEqual({...last.row.data,[fields.feedback]:current[fields.feedback]},current))) throw Error('Строка изменилась перед записью. Сверить повторно.');
     op.sent=true; op.targetStatus=after; op.targetBlock=block; c.save();
     await client.patch(DOC.input,r.sourceUuid,data);
   }
@@ -473,7 +523,7 @@ async function transition(c: Work, r: Item, op: Op, before: string, after: strin
     if (op===r.terminal) await reconcileConflict(c,r,observed.row,observed.revision,after,block);
     validateRevision(r,observed.revision);
   }
-  if (!sameFields(observed.row.data,data)) throw Error('Juxt не подтвердил записанные поля.');
+  if (!sameFields(observed.row.data,data,r,block)) throw Error('Juxt не подтвердил записанные поля.');
   if (verifyDependencies) {
     try { await verifyDependencies(); }
     catch (error) {
@@ -491,14 +541,14 @@ async function reconcileConflict(c: Work,r: Item,row: Row,revision: string,statu
 async function reopenTerminal(c:Work,r:Item,row:Row,status:string,block:string,reason:string) {
   const latest = await manual(c,r);
   if (row.data[fields.status]!==status || latest.row.data[fields.status]!==status ||
-    !String(latest.row.data[fields.feedback]).includes(block)) return;
+    !feedbackBlock(String(latest.row.data[fields.feedback]),r,block)) return;
   if (!r.compensation || r.compensation.confirmed) r.compensation=operation();
   const replacement = marker(r,r.compensation,reason);
   const feedback = mergeFeedback(latest.row.data[fields.feedback],{...r,block},replacement);
   r.compensation.targetStatus='В работе'; r.compensation.targetBlock=replacement; r.compensation.sent=true; c.save();
   await c.getClient().patch(DOC.input,r.sourceUuid,{[fields.status]:'В работе',[fields.feedback]:feedback});
   const checked = await manual(c,r);
-  if (checked.row.data[fields.status]!=='В работе' || !String(checked.row.data[fields.feedback]).includes(replacement))
+  if (checked.row.data[fields.status]!=='В работе' || !feedbackBlock(String(checked.row.data[fields.feedback]),r,replacement))
     throw Error('Исход восстановления после авторской правки неизвестен.');
   r.status='В работе'; r.previousBlock=block; r.block=replacement; r.compensation.confirmed=true; c.save();
 }
@@ -830,7 +880,7 @@ async function auditWave(c: Work,w: Wave) {
   for (const r of w.rows) {
     const {row,revision}=await manual(c,r);
     validateRevision(r,revision);
-    if ((row.data[fields.status] ?? '')!==(r.status ?? '') || r.block && !String(row.data[fields.feedback]).includes(r.block))
+    if ((row.data[fields.status] ?? '')!==(r.status ?? '') || r.block && !feedbackBlock(String(row.data[fields.feedback]),r,r.block))
       throw Error('Расходятся статус или обратная связь '+r.sourceUuid);
     if (r.registryUuid) {
       const found=await client.readRow(c.baseline.tables.webPc,r.registryUuid);

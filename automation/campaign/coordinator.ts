@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { Database } from 'bun:sqlite';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readCurrentSnapshot } from '../runner/backup';
 import { redact } from '../runner/env';
@@ -33,7 +33,7 @@ type ReviewRow = {sourceUuid: string; sourceRevision: string; fileSha256?: strin
 type Review = { campaignId: string; waveId: number; model: string; testedSha: string | null; specification: string; quality: string; rows: ReviewRow[] };
 type Push = Op & {sha:string; ref:typeof remoteRef; remoteTip?:string; reason?:string};
 type Wave = { waveId: number; pushes?:Push[]; rows: Item[]; runs: RunEvidence[]; closeRequested?: boolean; review?: string; reviewDigest?: string;
-  solVerdict?: Review; remoteRef: string; testedSha?: string; proof?: string; agent?: Op; agentBody?: string; agentDocId?: number; reason?: string };
+  solVerdict?: Review; remoteRef: string; testedSha?: string; proof?: string; proofs?: Record<string,string>; agent?: Op; agentBody?: string; agentDocId?: number; reason?: string };
 type Ledger = { version: 1; campaignId: string; baselineSha256: string; waves: Wave[];
   gitAccess?: {at:string; cause:string; denied:boolean}; access?: { service: 'Juxt'; at: string; cause: string; denied: boolean } };
 const operation = (): Op => ({ id: randomUUID() });
@@ -131,9 +131,11 @@ export async function coordinate(ctx: Context, req: Request) {
       if (item.file && item.file !== req.file) throw Error('Запрос содержит другой путь ранее назначенного файла.');
       item.file = req.file; item.registration ??= operation(); save();
     }
+    let attachedSha: string | undefined;
     if (req.action === 'attach-run' && wave) {
       if (!req.result) throw Error('Требуется точный путь result.json.');
       const { record } = readEvidence(ctx.root,req.result,wave.rows);
+      attachedSha = record.sha;
       const found = wave.runs.find(r=>r.operationId===record.operationId);
       if (found && (found.digest !== record.digest || found.result !== record.result || found.resultSha256 && found.resultSha256!==record.resultSha256 || found.reportSha256 && found.reportSha256!==record.reportSha256)) throw Error('Идентичность сохранённого результата изменилась.');
       if (!found) wave.runs.push(record);
@@ -148,7 +150,11 @@ export async function coordinate(ctx: Context, req: Request) {
       save();
     }
     if ((req.action === 'close' || req.action === 'attach-run') && wave && req.proof) {
-      wave.proof = resolve(ctx.root,req.proof); save();
+      const path = resolve(ctx.root,req.proof);
+      const sha = attachedSha ?? req.pushSha ?? receiptSha(path);
+      if (!fullSha(sha) || !wave.runs.some(run => run.sha === sha)) throw Error('Пакет доказательств требует испытанный SHA этой волны.');
+      (wave.proofs ??= {})[sha] = path;
+      save();
     }
     if (req.action === 'close' && wave) {
       wave.closeRequested = true;
@@ -515,7 +521,8 @@ async function gitLink(c: Work,w: Wave,r: Item,run: RunEvidence,result: RunResul
   if (!r.testId || !r.registryUuid || !r.file || !r.fileSha256 || !r.kind) throw Error('Нет привязки для Git code.');
   bindCatalog(c.ctx.root,{id:r.testId,role:r.kind,file:r.file,sourceSha256:r.fileSha256,registryRowId:r.registryUuid,sourceUuid:r.sourceUuid},true);
   const check = c.ctx.gitFile ?? ((sha,file,digest,proof)=>publishedFile(c.ctx.root,sha,file,digest,proof));
-  const url = await check(run.sha,r.file,r.fileSha256,w.proof ? proofFor(w.proof,r.testId) : undefined);
+  const manifest = w.proofs?.[run.sha] ?? legacyProof(c.ctx.directory,w.proof,run.sha);
+  const url = await check(run.sha,r.file,r.fileSha256,manifest ? proofFor(manifest,r.testId) : undefined);
   const read = async () => {
     const row=await c.getClient().readRow(c.baseline.tables.webPc,r.registryUuid!);
     if (row.data[fields.id]!==r.testId) throw Error('UUID указывает на другой ID.');
@@ -538,6 +545,23 @@ async function gitLink(c: Work,w: Wave,r: Item,run: RunEvidence,result: RunResul
   await ownedRow(c,r,verify);
   if (!verify) { r.gitUrl=url; r.testedSha=run.sha; c.save(); }
 }
+function receiptSha(path: string) {
+  const manifest = json(path);
+  const first = manifest.files ? Object.keys(manifest.files)[0] : undefined;
+  const url = first ? json(proofFor(path,first)).url : manifest.url;
+  return typeof url === 'string' ? /^https:\/\/github\.com\/tivan-test\/R7-Autotests4\.0\/blob\/([0-9a-f]{40})\//.exec(url)?.[1] : undefined;
+}
+
+function legacyProof(directory: string,path: string | undefined,sha: string) {
+  if (!path) return undefined;
+  const original = basename(dirname(path));
+  if (fullSha(original) && path === join(directory,'github-proofs',original,'manifest.json')) {
+    const candidate = join(directory,'github-proofs',sha,'manifest.json');
+    return existsSync(candidate) ? candidate : undefined;
+  }
+  return receiptSha(path) === sha ? path : undefined;
+}
+
 function proofFor(path: string,id: string) {
   const doc = json(path);
   return doc.files ? resolve(dirname(path), doc.files[id] ?? wait('В пакете доказательств отсутствует ' + id)) : path;

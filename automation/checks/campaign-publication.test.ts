@@ -886,3 +886,46 @@ test('independent review: terminal response lost while a neighboring publication
   expect(f.client.writes).toHaveLength(writes);
   expect(f.client.docs).toHaveLength(2);
 });
+
+test('каждый SHA волны сохраняет собственное доказательство GitHub, в том числе для старой ведомости', async () => {
+  const { f, second, run, path } = await twoRegisteredRows();
+  const sha1 = run.sha, sha2 = 'b'.repeat(40);
+  const receipt = (sha: string, id: string, file: string) => {
+    const folder = join(f.directory, 'github-proofs', sha);
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, 'manifest.json');
+    const doc = { url: 'https://github.com/tivan-test/R7-Autotests4.0/blob/' + sha + '/' + file,
+      httpStatus: 200, contentBase64: readFileSync(join(f.root, file)).toString('base64') };
+    writeFileSync(join(folder, id + '.json'), JSON.stringify(doc));
+    return { path, id, doc };
+  };
+  const a = receipt(sha1, f.id, f.file), b = receipt(sha1, second, path), c = receipt(sha2, f.id, f.file);
+  writeFileSync(a.path, JSON.stringify({ files: { [a.id]: a.id + '.json', [b.id]: b.id + '.json' } }));
+  writeFileSync(c.path, JSON.stringify({ files: { [c.id]: c.id + '.json' } }));
+  const execute = (req: Request) => coordinate({ root: f.root, directory: f.directory, campaignId: 'fixture', client: f.client,
+    gitFile: async (sha, file, digest, proof) => {
+      const url = 'https://github.com/tivan-test/R7-Autotests4.0/blob/' + sha + '/' + file;
+      if (proof) {
+        const doc = JSON.parse(readFileSync(proof, 'utf8'));
+        if (doc.url !== url || doc.httpStatus !== 200 || new Bun.CryptoHasher('sha256').update(Buffer.from(doc.contentBase64, 'base64')).digest('hex') !== digest)
+          throw Error('Страница GitHub не подтверждена.');
+      }
+      return url;
+    } }, req);
+  expect((await execute({ action: 'attach-run', wave: 1, result: run.path, proof: a.path })).code).toBe(0);
+  const later = localRun(f);
+  later.result.codeRevision = sha2;
+  later.result.finishedAt = '2026-11-25T04:00:01.000Z';
+  later.result.tests[f.id].chromium.attempts[0].startTime = '2026-11-25T04:00:00.000Z';
+  saveRunResult(dirname(later.path), later.result);
+  expect((await execute({ action: 'attach-run', wave: 1, result: later.path, proof: c.path })).code).toBe(0);
+  expect(f.state().waves[0].proofs).toEqual({ [sha1]: a.path, [sha2]: c.path });
+  const legacy = f.state();
+  delete legacy.waves[0].proofs;
+  legacy.waves[0].proof = c.path;
+  writeFileSync(join(f.directory, 'waves.json'), JSON.stringify(legacy));
+  expect((await execute({ action: 'sync-pending' })).code).toBe(0);
+  writeFileSync(join(dirname(a.path), b.id + '.json'), JSON.stringify({ ...b.doc, url: b.doc.url.replace(sha1, sha2) }));
+  expect((await execute({ action: 'sync-pending' })).code).toBe(2);
+  expect(f.state().waves[0].runs[0].gitPending[second]).toContain('Страница GitHub не подтверждена');
+});

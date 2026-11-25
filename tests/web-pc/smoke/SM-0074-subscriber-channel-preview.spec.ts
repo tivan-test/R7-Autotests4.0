@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 901dddaf-3a81-498d-8e27-08db36bbe256
 // Редакция: e8303c88d83f842039d78ceb05ef5e9085c78a5f0716d23f2cd1c214026948df
 import { expect, test } from '@playwright/test';
-import { channelTile, withPublishedChannel } from '../fixtures/channels/owned-channel';
+import { channelTile, withPublishedChannel } from '../fixtures/channels/published-channel';
 
 test('SM-0074 Текст публикации на строке канала у подписчика', {
   tag: ['@smoke', '@accounts-2'],

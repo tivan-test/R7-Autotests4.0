@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 5d235d07-1b1b-4cef-bc4b-cd34006518c8
 // Редакция: 82da19a340429e7172137e89556db25c540d990c5a6c2e368278440352a48691
 import { expect, test } from '@playwright/test';
-import { openChannel, postBubble, withPublishedChannel } from '../fixtures/channels/owned-channel';
+import { openChannel, postBubble, withPublishedChannel } from '../fixtures/channels/published-channel';
 
 test('RG-0056 Проверить право подписчика на публикацию', {
   tag: ['@regress', '@accounts-2'],

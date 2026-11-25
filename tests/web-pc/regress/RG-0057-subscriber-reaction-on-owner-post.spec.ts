@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка e7f2409b-a7d8-4932-b9a8-548934759929
 // Редакция: 2be672b34970fb033a120bd4dfd86eee93e88a5f15c938a711560a787b81adcc
 import { expect, test } from '@playwright/test';
-import { openChannel, postBubble, withPublishedChannel } from '../fixtures/channels/owned-channel';
+import { openChannel, postBubble, withPublishedChannel } from '../fixtures/channels/published-channel';
 
 test('RG-0057 Проверить реакцию при отключённых обсуждениях', {
   tag: ['@regress', '@accounts-2'],

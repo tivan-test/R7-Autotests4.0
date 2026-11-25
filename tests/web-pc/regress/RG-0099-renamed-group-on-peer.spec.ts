@@ -2,7 +2,7 @@
 // Редакция: e41f7c47f5e83a47559cfe486032f70cfd54be202dc9dc86ef75549f337151fc
 import { expect, test } from '@playwright/test';
 import { groupTile, openGroup } from '../fixtures/conferences/group';
-import { chatHeader } from '../fixtures/contact-cards/contact';
+import { chatHeader } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
 import { withTestCleanup } from '../fixtures/chat';
 import { withTestGroup, groupSettings } from '../fixtures/group-notifications/group-management';
 
@@ -18,6 +18,8 @@ test('RG-0099 Новое название группы появляется у �
     await withTestCleanup({ page, testInfo, cleanup: async () => {
       await page.goto('/chats');
       const renamed = groupTile(page, fresh);
+      const original = groupTile(page, name);
+      await expect(renamed.or(original)).toBeVisible();
       if (await renamed.isVisible()) {
         const restore = await groupSettings(page, fresh);
         await restore.field.fill(name);

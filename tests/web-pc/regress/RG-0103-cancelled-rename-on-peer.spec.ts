@@ -2,7 +2,7 @@
 // Редакция: 74c901a5f8fe85d4b8565b183835e443a1e235715c780034d84833ee4a3e827f
 import { expect, test } from '@playwright/test';
 import { groupTile, openGroup } from '../fixtures/conferences/group';
-import { chatHeader } from '../fixtures/contact-cards/contact';
+import { chatHeader } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
 import { withTestGroup, groupSettings } from '../fixtures/group-notifications/group-management';
 
 test('RG-0103 Увидеть у П2 прежнее название группы после отмены правки владельцем', {

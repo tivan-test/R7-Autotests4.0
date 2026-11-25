@@ -1,7 +1,8 @@
 // Источник: Ввод ручных tests, строка 94efaea6-67da-48e0-aea4-1b3df5d009a5
 // Редакция: 76a5fe768a2ea9dc7b5c28ff4de4ab037e0d1a06c76123f9f75dd26cc4317134
 import { expect, test } from '@playwright/test';
-import { withTestGroup, sendGroupText, messageSearch } from '../fixtures/group-notifications/group-management';
+import { withTestGroup, messageSearch } from '../fixtures/group-notifications/group-management';
+import { sendGroupText, chatMessage } from '../fixtures/group-notifications/revisions/8f876a6d38188441/rendered-group-search';
 
 test('RG-0104 Поиск сообщения группы по полному тексту', {
   tag: ['@regress', '@accounts-2'],
@@ -9,7 +10,7 @@ test('RG-0104 Поиск сообщения группы по полному т�
   await withTestGroup(browser, page, testInfo, async (peer, name) => {
     await sendGroupText(page, 'TEST_Поиск_один');
     await sendGroupText(peer, 'TEST_Поиск_два');
-    await expect(page.getByTestId('message-text').getByText('TEST_Поиск_два', { exact: true })).toBeVisible();
+    await expect(chatMessage(page,'TEST_Поиск_два')).toBeVisible();
     const search = messageSearch(page);
     await test.step('1. Нажать лупу в заголовке группы.', async () => {
       await search.open.click();

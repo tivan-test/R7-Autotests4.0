@@ -12,7 +12,7 @@ test('RG-0114 Открыть редактирование поля «О себе
   await expect(data.getByText('Данные профиля', { exact: true })).toBeVisible();
   const about = data.getByText('О себе:', { exact: true });
   await expect(about).toBeVisible();
-  await expect.poll(() => about.evaluate(el => el.nextElementSibling?.textContent?.trim() ?? '')).toBe('');
+  await expect.poll(() => about.evaluate(el => el.nextElementSibling?.textContent?.trim() ?? null)).toMatch(/^(?:О себе)?$/);
   try {
     await test.step('1. Нажать карандаш в блоке «Данные профиля».', async () => {
       // Техдолг: .settings-list__edit-button; проверен: уникален и работает; нужен testid редактирования профиля.

@@ -2,7 +2,8 @@
 // Редакция: 59565ee90eb8a52b08bfc4eae9cf1c7da4e20c8bec52e5e24be8c50ced063ad6
 import { expect, test } from '@playwright/test';
 import { participantName } from '../fixtures/calls-and-stickers/call';
-import { withTestGroup, sendGroupText, messageSearch } from '../fixtures/group-notifications/group-management';
+import { withTestGroup, messageSearch } from '../fixtures/group-notifications/group-management';
+import { sendGroupText, chatMessage } from '../fixtures/group-notifications/revisions/8f876a6d38188441/rendered-group-search';
 
 test('RG-0105 Поиск двух сообщений группы по общей части текста', {
   tag: ['@regress', '@accounts-2'],
@@ -10,7 +11,7 @@ test('RG-0105 Поиск двух сообщений группы по обще�
   await withTestGroup(browser, page, testInfo, async (peer, name) => {
     await sendGroupText(page, 'TEST_Поиск_один');
     await sendGroupText(peer, 'TEST_Поиск_два');
-    await expect(page.getByTestId('message-text').getByText('TEST_Поиск_два', { exact: true })).toBeVisible();
+    await expect(chatMessage(page,'TEST_Поиск_два')).toBeVisible();
     const search = messageSearch(page);
     await test.step('1. Нажать лупу в заголовке группы.', async () => {
       await search.open.click();

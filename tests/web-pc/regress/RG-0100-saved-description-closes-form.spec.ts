@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 9a83cd9d-52cb-4e01-8b0c-abf7e4fbeada
 // Редакция: 501d48e8c727df5b20190c9b41f7e5d26d961c4bfac6797a714ebcdf778c4b4e
 import { expect, test } from '@playwright/test';
-import { chatHeader } from '../fixtures/contact-cards/contact';
+import { chatHeader } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
 import { withTestGroup, groupSettings } from '../fixtures/group-notifications/group-management';
 
 test('RG-0100 Вернуться в чат группы после сохранения описания', {

@@ -19,7 +19,9 @@ test('SM-0121 Отправить ответ и проверить цитату �
     const msg = groupMessage(peer, question);
     await msg.openMenu();
     await msg.option('Ответить').click();
-    await expect(peer.getByTestId('chat-main').getByTestId('message-reply')).toContainText(question);
+    const previews = peer.getByTestId('chat-main').getByText(question,{exact:true}).filter({visible:true});
+    await expect.poll(() => previews.evaluateAll(nodes => nodes.some(node =>
+      node.closest('[class^="replyAttachment__"]') !== null))).toBe(true);
     await test.step('1. Отправить от П2 ответ TEST_Ответ.', () => sendGroupText(peer, answer));
     await test.step('2. На П1 открыть эту группу.', async () => {
       await page.goto('/chats');

@@ -1955,7 +1955,7 @@
       "id": "SM-0121",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0121-quote-peer-question.spec.ts",
-      "sourceSha256": "5a05c4478131f374f7a9be457c590514d0539cbc801ec669b6c0db4011b06b27",
+      "sourceSha256": "8389037177a5c72e1a5879e85fdbe74ff7fe5c0fc75a98d504c24d2426b65fc6",
       "sourceUuid": "0f8241b4-d11c-48dc-b599-885fc2d385ce",
       "registryRowId": "c3767f4b-97c4-41f3-b590-02afe38c98f2"
     },
@@ -1963,7 +1963,7 @@
       "id": "RG-0193",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0193-paste-copied-group-message.spec.ts",
-      "sourceSha256": "9ac6313acc698866502b9786f1fdbdd6f8dbbdc920796c31a9b78d5637766e88",
+      "sourceSha256": "6ebba1b78beddab2b0184a2f98d8c5171793ace1a30e676c7727035ebc35d6a9",
       "sourceUuid": "049cea73-8a68-4005-9102-c348da9bffc0",
       "registryRowId": "790de327-13b2-48e8-b0d6-4c5b93f14916"
     },
@@ -1971,7 +1971,7 @@
       "id": "RG-0194",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0194-cancel-own-message-deletion.spec.ts",
-      "sourceSha256": "f5b9fa87266d5c5f1fde174078f184f49387f9591f5975fa6722569b6a03e94a",
+      "sourceSha256": "84d9f95dce72a941aa49eb31f1dc2dc9564f811fd44b0fa54c4d65bdd63c7760",
       "sourceUuid": "be90687c-e331-4e4e-89de-a42d6758f2c8",
       "registryRowId": "e979e4bd-7994-4ec8-bd28-5be0e9744de5"
     },
@@ -1987,7 +1987,7 @@
       "id": "RG-0195",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0195-cancel-group-message-pin.spec.ts",
-      "sourceSha256": "9068e1ad6902a60f545dadea34c340ff1fee888b10f5dc2c0e6271d4f774d096",
+      "sourceSha256": "64fbdfea60b59566997414ba062413d4cfe414b104af02063a3a7fcea93e6eb0",
       "sourceUuid": "308304f6-7dd5-4528-84c7-1e7f044b9f7c",
       "registryRowId": "beb4792f-7ea2-478b-b5eb-e144b1edb171"
     },
@@ -1995,7 +1995,7 @@
       "id": "SM-0123",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0123-open-contacts-from-group-message.spec.ts",
-      "sourceSha256": "5f08d99d3a73d645209770294c75bc928065d92ceeb4c8d444b5b60d583375c3",
+      "sourceSha256": "010031a5a7c03bb373e8420b26292c745456dc360352a57c2576c1a94d640bea",
       "sourceUuid": "82ff2775-dd22-4a34-ac1e-d370eb70a16d",
       "registryRowId": "0a6af349-86a3-4b02-982f-00995597ba96"
     },
@@ -2019,7 +2019,7 @@
       "id": "RG-0197",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0197-last-sent-text-in-inactive-group-row.spec.ts",
-      "sourceSha256": "e815df575a4da041079060b399ee5b9d4b1d924d9c79ca7e63e7761244235c9c",
+      "sourceSha256": "ecf90002825c33d81078681d61be6b533cbb623f40bfd1775a8914311a5ac177",
       "sourceUuid": "e934bef4-8430-4988-9b04-fb55b357cdad",
       "registryRowId": "66ffaca2-4052-47b9-97ad-03562815af5b"
     },
@@ -2518,6 +2518,54 @@
       "sourceSha256": "9acaf05044c12e8594e08514082fa2ec5246a05d41e2c0082c32c5ce3ced2a98",
       "sourceUuid": "e43ee846-5c1e-4c75-89bc-73cad2d40f34",
       "registryRowId": "58866558-90c0-4de6-adbf-01cf2147dcec"
+    },
+    {
+      "id": "RG-0266",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0266-unmoderated-group-hide-silent-participants-default.spec.ts",
+      "sourceSha256": "20fb171b554065bbf1336a14de6df498c4258715da0ab7378500eb13bc78fbd8",
+      "sourceUuid": "6dbf7665-9a76-4037-80d1-53544c497467",
+      "registryRowId": "1a2ab1e8-5cfd-4a0a-ba67-f39a868b2020"
+    },
+    {
+      "id": "RG-0260",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0260-restore-unmoderated-group-hide-setting.spec.ts",
+      "sourceSha256": "bfacfd035dec1fc2539e134723b6026bbca4fe10de2e9a3b05295037d9510493",
+      "sourceUuid": "a0d1513f-e858-4adb-8518-8b4df7d52991",
+      "registryRowId": "f6c0be0a-4a57-4cf6-af0a-c8ab1dffbfe6"
+    },
+    {
+      "id": "RG-0261",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0261-enable-raised-hands-for-everyone.spec.ts",
+      "sourceSha256": "b3dbaf6062e688ee8913a11754fe2dbe600066316c789629bee9316bd319c5ee",
+      "sourceUuid": "9b9e72a8-9076-4571-b2ad-c4468d82d5a7",
+      "registryRowId": "fdaa18a2-7995-4e1e-920b-a90cc70bb80e"
+    },
+    {
+      "id": "RG-0262",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0262-unmoderated-group-hides-raised-hands-setting.spec.ts",
+      "sourceSha256": "7ca0c9dfc1f2355b4c0fa39d45833b9cfb46963d763f6576baba744490942c7a",
+      "sourceUuid": "79106439-7a71-464d-97fa-f1df9fa7dec6",
+      "registryRowId": "c6487e30-c184-4552-87c4-9ce8495fdef9"
+    },
+    {
+      "id": "RG-0267",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0267-cancel-new-group-avatar-chooser.spec.ts",
+      "sourceSha256": "31ac94835e759eb1bdaa9fb9addc7449f5c86cf7a313b02d3c18dc4a9ec83bae",
+      "sourceUuid": "285983e5-cf61-4780-b463-d319ec4cb1f5",
+      "registryRowId": "5ebf816c-49bb-4f7e-9277-dcba53755162"
+    },
+    {
+      "id": "RG-0263",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0263-peer-sees-group-avatar-from-creation.spec.ts",
+      "sourceSha256": "f899bd23a5de64049e84efe4221964e972ad25102513b0f45bdc5054711ca18d",
+      "sourceUuid": "68b8f706-9e14-4ba4-9f72-f2c9e163b34c",
+      "registryRowId": "2197f782-60ca-4fef-ad5b-d9e537af121c"
     }
   ],
   "issuedIds": [

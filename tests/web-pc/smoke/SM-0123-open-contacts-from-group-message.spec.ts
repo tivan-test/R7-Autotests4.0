@@ -10,9 +10,10 @@ test('SM-0123 Открыть раздел по ссылке из сообщен�
 }, async ({ page, browser }, testInfo) => {
   await withTestGroup(browser, page, testInfo, async (peer) => {
     const address = new URL('/contacts', page.url()).href;
-    const text = 'TEST_Ссылка_' + crypto.randomUUID() + ' ' + address;
+    const marker = 'TEST_Ссылка_' + crypto.randomUUID();
+    const text = marker + ' ' + address;
     await sendGroupText(page, text);
-    const link = groupMessage(peer, text).row.getByRole('link', { name: address, exact: true });
+    const link = groupMessage(peer, marker).row.getByRole('link');
     await expect(link).toHaveAttribute('href', address);
     await test.step('1. П2 нажать ссылку в сообщении.', async () => {
       const separate = await link.getAttribute('target') === '_blank';

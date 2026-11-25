@@ -8,12 +8,13 @@ import { groupMessage } from '../fixtures/group-messages/rendered-group-message'
 test('RG-0194 Отменить удаление и увидеть своё сообщение в истории П1', {
   tag: ['@regress', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
-  await withTestGroup(browser, page, testInfo, async () => {
+  await withTestGroup(browser, page, testInfo, async peer => {
     const text = 'TEST_Сохранить_' + crypto.randomUUID();
     await sendGroupText(page, text);
+    await expect(groupMessage(peer, text).row).toBeVisible();
     const msg = groupMessage(page, text);
-    await msg.openMenu();
-    await msg.option('Удалить').click();
+    await msg.row.getByTestId('message-bubble').click({button:'right'});
+    await msg.menu.getByTestId('context-menu-item').and(page.locator('[data-option="delete"]')).click();
     const modal = page.getByTestId('modal').filter({ has: page.getByTestId('modal-header').filter({ hasText: /удален|удалить/i }) });
     await expect(modal).toBeVisible();
     await test.step('1. Нажать «Отменить».', async () => {

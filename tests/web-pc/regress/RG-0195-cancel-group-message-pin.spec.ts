@@ -8,12 +8,13 @@ import { groupMessage } from '../fixtures/group-messages/rendered-group-message'
 test('RG-0195 Отменить закрепление выбранного сообщения', {
   tag: ['@regress', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
-  await withTestGroup(browser, page, testInfo, async () => {
+  await withTestGroup(browser, page, testInfo, async peer => {
     const text = 'TEST_Закрепить_' + crypto.randomUUID();
     await sendGroupText(page, text);
+    await expect(groupMessage(peer, text).row).toBeVisible();
     const msg = groupMessage(page, text);
-    await msg.openMenu();
-    await msg.option('Закрепить').click();
+    await msg.row.getByTestId('message-bubble').click({button:'right'});
+    await msg.menu.getByTestId('context-menu-item').and(page.locator('[data-option="pin"]')).click();
     const modal = page.getByTestId('modal').filter({ hasText: 'Закрепить это сообщение для всех в группе?' });
     await expect(modal).toBeVisible();
     await test.step('1. Нажать «Отменить».', () => modal.getByRole('button', { name: /^отменить$/i }).click());

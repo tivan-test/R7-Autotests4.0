@@ -8,13 +8,17 @@ import { groupMessage } from '../fixtures/group-messages/rendered-group-message'
 test('RG-0193 Скопировать текст сообщения группы в редактор', {
   tag: ['@regress', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
-  await withTestGroup(browser, page, testInfo, async () => {
+  await withTestGroup(browser, page, testInfo, async peer => {
     const text = 'TEST_Копия_' + crypto.randomUUID();
     await sendGroupText(page, text);
+    await expect(groupMessage(peer, text).row).toBeVisible();
     const msg = groupMessage(page, text);
     await expect(msg.editor).toHaveText('');
-    await msg.openMenu();
-    await test.step('1. Выбрать «Копировать» в контекстном меню этого сообщения.', () => msg.option('Копировать').click());
+    await page.bringToFront();
+    if (browser.browserType().name() === 'chromium')
+      await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:new URL(page.url()).origin});
+    await msg.row.getByTestId('message-bubble').click({button:'right'});
+    await test.step('1. Выбрать «Копировать» в контекстном меню этого сообщения.', () => msg.menu.getByTestId('context-menu-item').and(page.locator('[data-option="copy"]')).click());
     await test.step('2. Вставить содержимое буфера в пустой редактор той же группы.', async () => {
       await msg.editor.press('ControlOrMeta+v');
       // Ожидание 1: После шага 2 в редакторе появился текст выбранного сообщения.

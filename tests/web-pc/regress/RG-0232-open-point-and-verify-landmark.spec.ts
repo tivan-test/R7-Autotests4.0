@@ -1,5 +1,6 @@
 // Источник: Ввод ручных tests, строка ce0dadf7-49d0-493b-959a-cf0c69d90906
 // Редакция: 67d229449efa191a0c7c8aba5e7236382ca5a0ba8e70b6231aa804a55080ec06
+import { messageClock } from '../fixtures/chat-map/message-clock';
 import { visiblePayload } from '../fixtures/channels/visible-message-payload';
 import { expect, test } from '@playwright/test';
 import { withPublicPoint, sameLandmark } from '../fixtures/chat-map/public-map-point';
@@ -14,12 +15,12 @@ test('RG-0232 Открытие присланной точки у П2', {
     await withPublicPoint(page, testInfo, async f => {
       await f.send();
       const own = await f.identify();
-      const clock = (await own.getByTestId('message-status-send-time').innerText()).trim();
+      const clock = await messageClock(own);
       expect(clock).toMatch(/\d{1,2}:\d{2}/);
       const row = f.incoming(history);
       await test.step('1. Найти карточку П1 по записанному адресу и времени.', async () => {
         await expect(row).toHaveClass(/\bincoming__/);
-        await expect(row.getByTestId('message-status-send-time')).toHaveText(clock);
+        expect(await messageClock(row)).toBe(clock);
         await expect.poll(() => visiblePayload(row.getByTestId('message-text'), f.address)).toBe(true);
       });
       const card = row.getByTestId('location-message-map');
@@ -36,6 +37,13 @@ test('RG-0232 Открытие присланной точки у П2', {
       try {
         await test.step('3. В открытом просмотре сверить положение метки с ориентиром П1.', async () => {
           // Сервер карты может нормализовать ссылку loc: в путь /maps/place с десятичными координатами.
+          await popup.waitForLoadState('domcontentloaded');
+          const reject=popup.getByRole('button',{name:/^(?:Отклонить все|Reject all|Alle ablehnen|Tout refuser)$/i});
+          const consent=popup.waitForURL(current=>current.origin==='https://consent.google.com',{timeout:5000}).then(()=>true,()=>false);
+          if(await consent) {
+            await expect(reject).toBeVisible();
+            await reject.click();
+          }
           const q = new URL(url).searchParams.get('q')!.replace('loc:', '');
           const [lat, lon] = q.split(',').map(Number);
           // Ожидание 1: После шага 3 у П2 открылась карта отправленного места. Метка стоит у того же ориентира, который выбрал П1.
@@ -48,11 +56,25 @@ test('RG-0232 Открытие присланной точки у П2', {
           });
           const map = popup.getByRole('main').or(popup.getByRole('region', { name: /карта|map/i })).filter({ visible: true });
           await expect(map).not.toHaveCount(0);
-          const marker = popup.getByRole('button', { name: /собор Василия Блаженного|Saint Basil|Dropped pin|Установленная метка/i })
-            .or(popup.getByRole('img', { name: /собор Василия Блаженного|Saint Basil|Dropped pin|Установленная метка/i })).filter({ visible: true });
-          await expect(marker).not.toHaveCount(0);
+          // В карточке выбранной метки Google Maps показывает её координаты, округлённые до 0,1 угловой секунды.
+          const place = popup.getByRole('heading', { level: 1, name: /[°º]/ }).filter({visible:true});
+          await expect(place).toBeVisible();
+          const coordinates = (await place.innerText()).match(
+            /(\d+)\s*[°º]\s*(\d+)\s*['′’]\s*(\d+(?:[.,]\d+)?)\s*["″”]\s*([NS])\s*[, ]*\s*(\d+)\s*[°º]\s*(\d+)\s*['′’]\s*(\d+(?:[.,]\d+)?)\s*["″”]\s*([EW])/i
+          );
+          if (!coordinates) throw Error('Карточка выбранного места не содержит широту и долготу метки.');
+          const decimal = (degree:string,minute:string,second:string,direction:string) =>
+            (Number(degree) + Number(minute)/60 + Number(second.replace(',','.'))/3600) * (/[SW]/i.test(direction) ? -1 : 1);
+          expect(Math.abs(decimal(coordinates[1],coordinates[2],coordinates[3],coordinates[4])-lat)).toBeLessThan(.00003);
+          expect(Math.abs(decimal(coordinates[5],coordinates[6],coordinates[7],coordinates[8])-lon)).toBeLessThan(.00003);
+          await expect.poll(() => popup.evaluate(() => [...document.querySelectorAll('canvas')].some(layer => {
+            const bounds = layer.getBoundingClientRect();
+            return layer.checkVisibility({visibilityProperty:true,opacityProperty:true}) && bounds.width > 100 && bounds.height > 100;
+          }))).toBe(true);
         });
-      } finally { await popup.close(); }
+      } finally {
+        await popup.close();
+      }
     });
   });
 });

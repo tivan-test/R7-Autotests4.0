@@ -398,6 +398,46 @@
       "sourceSha256": "db5af074a5984da73e1a1d0c64666c88babd308040bcde11661fc93ccc88695c",
       "sourceUuid": "22616d28-0810-4343-803b-a149c6d4a997",
       "registryRowId": "536e023e-e5ac-415c-89a9-a20168d6c81f"
+    },
+    {
+      "id": "SM-0069",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0069-cancel-file-picker.spec.ts",
+      "sourceSha256": "66b82a92ee43e81ddfc16a39f37dee08126df626c89c73c3c22ece5cd78e3083",
+      "sourceUuid": "0c06d5e6-45dc-4e4f-bcff-43365d1f0206",
+      "registryRowId": "da695984-0164-40dd-a48e-861cbb00d963"
+    },
+    {
+      "id": "SM-0070",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0070-cancel-audio-picker.spec.ts",
+      "sourceSha256": "067d820bf8e118ccddcfb5621597c9e0fbd8dd129be1ed8d5c329e9edc80968d",
+      "sourceUuid": "15cd3060-7169-4b12-a534-a44e1386b095",
+      "registryRowId": "43f057ab-d146-43df-9823-4cb52609b517"
+    },
+    {
+      "id": "SM-0071",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0071-cancel-map.spec.ts",
+      "sourceSha256": "4d0b46d65c496f14a14709cded7e3f65c807b337ee9edf1727a4cfa7453195a8",
+      "sourceUuid": "5ea33566-e7d8-4166-bb32-011c250d0e7c",
+      "registryRowId": "43a324c1-c7b8-4a9e-b144-88318495dfbc"
+    },
+    {
+      "id": "SM-0072",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0072-start-outgoing-call.spec.ts",
+      "sourceSha256": "aa39d7b5b5320fb9b1ffe84a4b23af4c8412a0a2eb362395b9586a01f0b52eec",
+      "sourceUuid": "742eef6a-ab3e-4da1-8e55-217d29860133",
+      "registryRowId": "30819163-fc6a-44f3-ad3d-7604943a9d79"
+    },
+    {
+      "id": "SM-0073",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0073-cancel-ringing-call.spec.ts",
+      "sourceSha256": "a02ae77511e2e6c9502b64451654031bdcfad75207f5bfba4f2f9d5b87dabc53",
+      "sourceUuid": "5d8e8479-fd58-42e3-a917-2dc2564b6350",
+      "registryRowId": "6fb339bf-f40e-4d24-99ec-8656e19eb856"
     }
   ],
   "issuedIds": [

@@ -1,7 +1,8 @@
 // Источник: Ввод ручных tests, строка 08122ea1-32b0-4118-8ee5-b0439e04f985
 // Редакция: 27957d1b87ce2d708708eef1025be5f089cc81ddebb5e05e64b5a42069bc1de6
 import { expect, test } from '@playwright/test';
-import { withInvitedGroup, accessPanel, fullAddress, withLocalEditor } from '../fixtures/group-invitations/invited-group';
+import { withInvitedGroup, accessPanel, fullAddress } from '../fixtures/group-invitations/invited-group';
+import { withLocalEditor } from '../fixtures/group-invitations/native-clipboard-editor';
 import { removeGroupExtension } from '../fixtures/group-numbers/access-lifecycle';
 
 test('RG-0184 Сохранить прежний адрес ссылки после удаления добавочного номера', {

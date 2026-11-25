@@ -1867,7 +1867,7 @@
       "id": "RG-0184",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0184-group-link-preserved-after-removing-extension.spec.ts",
-      "sourceSha256": "832d175e88c5cd36f0642a7a7294fc38867f04a2f534bd7790a13af4a6bccde5",
+      "sourceSha256": "7a11415632fe82d45f8aac0f36a79dac67caa78dd43636e26236d1ddca4fb8f7",
       "sourceUuid": "08122ea1-32b0-4118-8ee5-b0439e04f985",
       "registryRowId": "cdd9b94e-d796-45c8-80b8-70157d236485"
     },

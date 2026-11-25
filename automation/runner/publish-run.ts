@@ -1,11 +1,12 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { redact, RUN_RUNS } from './env';
 import { redactor } from './export-redaction';
 import { isRowId, JuxtAccessDenied, juxtToken } from './juxt';
-import { type Browser, journalUrl, type RunJuxt, type RunUpdate } from './juxt-run';
+import { type Browser, CurrentRowDeferred, journalUrl, type RunJuxt, type RunUpdate } from './juxt-run';
 import { journalDocument } from './journal-document';
-import { saveRunResult, type RunResult } from './run-result';
+import { writeAtomic, type RunResult } from './run-result';
 import { browserNames } from './selection';
 
 export function savedRunDirectory(operationId: string): string {
@@ -24,16 +25,25 @@ const nameOf = (date: string) => new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short',
 }).format(new Date(date)).replace(',', '');
 
-export function journalBody(result: RunResult, images?: Map<string, string>): string {
+export function journalBody(result: RunResult, images?: Map<string, string>, legacy = false): string {
   const entries = Object.entries(result.tests).flatMap(([id, projects]) =>
     Object.entries(projects).filter(([, test]) => !test.outsidePlan).map(([project, test]) => ({ id, project, test })));
   const passed = entries.filter(({ test }) => test.status === 'passed').length;
   const failed = entries.filter(({ test }) => ['failed', 'timedOut'].includes(test.status)).length;
   const lines = [`**Всего проверок с подготовкой:** ${entries.length} · **Прошли:** ${passed} · **Упали:** ${failed} · **Остальные:** ${entries.length - passed - failed}`,
     '', `Дата: ${nameOf(result.startedAt)} МСК · Браузеры: ${result.browsers.join(', ')} · Итог: ${{ passed: 'пройден', failed: 'с ошибками', incomplete: 'неполный' }[result.outcome]}.`];
+  if (!legacy) {
+    lines.push('', 'Запрошенные ID: ' + (result.expectedProductIds.join(', ') || 'нет') + '.',
+      'Исполненные ID: ' + (result.executedProductIds.join(', ') || 'нет') + '.',
+      'Подготовка: ' + clean(result.setupId) + ' учитывается отдельно.',
+      'Начало: ' + clean(result.startedAt) + '. Окончание: ' + clean(result.finishedAt) + '.',
+      'Контур: ' + clean(result.stand ?? 'не определён') + '.');
+    for (const browser of browserNames.filter(browser => !result.browsers.includes(browser)))
+      lines.push(browser + ' — не запускался.');
+  }
   if (result.codeRevision) lines.push('', `Версия: [${result.codeRevision.slice(0, 7)}](https://github.com/tivan-test/R7-Autotests4.0/commit/${result.codeRevision}).`);
   lines.push('', '## Результаты', '');
-  for (const { project, test } of entries) lines.push(`- ${clean(test.title)} · ${project} — ${labels[test.status]}${test.flaky ? ' после повтора' : ''}.`);
+  for (const { id, project, test } of entries) lines.push(`- ${clean(test.title)} · ${project} — ${labels[test.status]}${!legacy && test.role === 'product' && !result.executedProductIds.includes(id) ? ', не запускался' : ''}${test.flaky ? ' после повтора' : ''}.`);
   for (const { id, project, test } of entries.filter(({ test }) => !test.passed || test.flaky)) {
     lines.push('', `### ${clean(test.title)} · ${project}`);
     if (test.reason) lines.push('', clean(test.reason));
@@ -55,7 +65,7 @@ export function journalBody(result: RunResult, images?: Map<string, string>): st
   return lines.join('\n');
 }
 
-function completedRows(result: RunResult): RunUpdate[] {
+export function completedRows(result: RunResult): RunUpdate[] {
   const updates: RunUpdate[] = [];
   for (const [id, projects] of Object.entries(result.tests)) {
     const browsers: RunUpdate['browsers'] = {};
@@ -100,14 +110,48 @@ function reportImages(dir: string, result: RunResult): Map<string, string> {
   return images;
 }
 
+export function expectedReportBodies(dir: string, result: RunResult, complete = false) {
+  const images=reportImages(dir,result);
+  if (!images.size) return [journalBody(result)];
+  const illustrated=journalBody(result,images);
+  return complete ? [illustrated] : [journalBody(result),illustrated];
+}
 type Publisher = Pick<RunJuxt, 'checkRegistry' | 'findReport' | 'createReport' | 'completeReportImages' | 'record'>;
 
-export async function publishSaved(dir: string, client: Publisher): Promise<{ url: string; confirmed: number; newer: string[] }> {
+export function artifactHashes(dir: string) {
+  const digest=(name: string)=>createHash('sha256').update(readFileSync(join(dir,name))).digest('hex');
+  return { resultSha256:digest('result.json'), reportSha256:digest('report.md') };
+}
+type Publication = Pick<RunResult,'operationId'|'docId'|'journal'|'published'> & ReturnType<typeof artifactHashes> & {
+  confirmedIds?: string[]; newer?: string[]; superseded?: string[]; deferred?: Record<string,string>;
+};
+export function readPublication(dir: string, result: RunResult): Publication {
+  const path=join(dir,'publication.json');
+  const hashes=artifactHashes(dir);
+  if (!existsSync(path)) return {operationId:result.operationId,docId:result.docId,journal:result.journal,published:result.published,...hashes};
+  const state: Publication=JSON.parse(readFileSync(path,'utf8'));
+  if (state.operationId!==result.operationId || state.resultSha256!==hashes.resultSha256 || state.reportSha256!==hashes.reportSha256 ||
+      !Number.isSafeInteger(state.docId) || state.docId<=0 || state.journal!==journalUrl(state.docId) || typeof state.published!=='boolean')
+    throw Error('Нарушена привязка publication.json к исходным файлам Runner.');
+  return state;
+}
+
+export async function publishSaved(dir: string, client: Publisher, guard?: (id: string) => Promise<void>) {
   const result: RunResult = JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'));
   if (!isRowId(result.operationId) || !basename(dir).endsWith('_' + result.operationId)) throw Error('UUID прогона не совпадает с каталогом.');
+  const publication=readPublication(dir,result);
+  const savePublication=(docId: number, published: boolean)=>{
+
+    const hashes=artifactHashes(dir);
+    if (hashes.resultSha256!==publication.resultSha256 || hashes.reportSha256!==publication.reportSha256)
+      throw Error('Исходные файлы Runner изменились во время публикации.');
+    Object.assign(publication,{docId,journal:journalUrl(docId),published});
+    writeAtomic(join(dir,'publication.json'),JSON.stringify(publication,null,2)+'\n');
+  };
   const name = nameOf(result.startedAt);
-  let doc = await client.findReport(name, result.operationId);
-  if (result.docId && doc !== result.docId) throw Error('Сохранённый документ Juxt не подтверждён.');
+  const bodies=guard ? expectedReportBodies(dir,result) : undefined;
+  let doc = await client.findReport(name, result.operationId,bodies);
+  if (publication.docId && doc !== publication.docId) throw Error('Сохранённый документ Juxt не подтверждён.');
   if (!doc) {
     // The create RPC has no idempotency key. After a lost response only a read can establish whether it committed.
     const claim = join(dir, 'juxt-create.pending');
@@ -120,25 +164,35 @@ export async function publishSaved(dir: string, client: Publisher): Promise<{ ur
       if (error instanceof JuxtAccessDenied) unlinkSync(claim);
       throw error;
     }
-    doc = await client.findReport(name, result.operationId);
+    doc = await client.findReport(name, result.operationId,bodies);
     if (doc !== created) throw Error('Созданный документ не подтверждён повторным чтением.');
   }
-  result.docId = doc;
-  result.journal = journalUrl(doc);
-  result.published = false;
-  saveRunResult(dir, result);
+  if (!publication.published) savePublication(doc,false);
   const updates = completedRows(result);
   if (updates.length) await client.checkRegistry();
   const newer: string[] = [];
+  const confirmedIds:string[]=[], superseded:string[]=[];
+  const deferred:Record<string,string>={};
   for (const update of updates) {
-    if (await client.record(update) === 'newer') newer.push(update.id);
+    try {
+      await guard?.(update.id);
+      const outcome=await client.record(update,guard ? ()=>guard(update.id) : undefined);
+      (outcome==='newer' ? newer : confirmedIds).push(update.id);
+    } catch(error) {
+      if (!guard || !(error instanceof CurrentRowDeferred)) throw error;
+      if (error.superseded) superseded.push(update.id);
+      else deferred[update.id]=error.message;
+    }
   }
   const images = reportImages(dir, result);
   if (images.size) {
     const illustrated = journalBody(result, images);
-    await client.completeReportImages(doc, result.operationId, journalBody(result), illustrated, journalDocument(illustrated));
+    await client.completeReportImages(doc, result.operationId, journalBody(result), illustrated, journalDocument(illustrated), journalBody(result, undefined, true));
   }
-  result.published = true;
-  saveRunResult(dir, result);
-  return { url: result.journal, confirmed: updates.length - newer.length, newer };
+  if (guard) {
+    if (await client.findReport(name,result.operationId,expectedReportBodies(dir,result,true))!==doc) throw Error('Журнал Runner не подтверждён при сверке.');
+  }
+  Object.assign(publication,{confirmedIds,newer,superseded,deferred});
+  savePublication(doc,Object.keys(deferred).length===0);
+  return {url:publication.journal,confirmed:confirmedIds.length,confirmedIds,newer,superseded,deferred};
 }

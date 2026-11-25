@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JuxtAccessDenied } from '../runner/juxt';
 import { RunJuxt } from '../runner/juxt-run';
-import { publishSaved } from '../runner/publish-run';
-import { type RunResult } from '../runner/run-result';
+import { publishSaved, readPublication } from '../runner/publish-run';
+import { saveRunResult, type RunResult } from '../runner/run-result';
 import manifest from '../catalog/web-pc.json';
 
 const operationId = '11694211-87a2-4ecb-8709-75e55d51e303';
@@ -92,8 +92,11 @@ function fixture() {
       attempts: state === 'blocked' ? [] : [{ number: 1, startTime: start, ms: 125, status: state, step: '1. Проверить кнопку',
         error: state === 'failed' ? 'Expected: visible\nReceived: hidden' : '', cleanupErrors: [], artifacts: [] }] } };
   }
-  writeFileSync(join(dir, 'result.json'), JSON.stringify(result));
-  const read = () => JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'));
+  saveRunResult(dir,result);
+  const read = () => {
+    const saved=JSON.parse(readFileSync(join(dir,'result.json'),'utf8'));
+    return {...saved,...readPublication(dir,saved)};
+  };
   return { dir, client: new Fixture(), read, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
@@ -223,5 +226,22 @@ test('a refused creation can be retried after permissions are restored', async (
     await publishSaved(f.dir, f.client);
     expect(f.client.docs).toHaveLength(1);
     expect(f.read().published).toBe(true);
+  } finally { f.cleanup(); }
+});
+
+test('resume attaches screenshots to an existing report created by the previous Runner template', async () => {
+  const f=fixture();
+  try {
+    addScreenshot(f.dir);
+    f.client.dropImages=true;
+    await expect(publishSaved(f.dir,f.client)).rejects.toThrow('не подтвердил изображения');
+    const doc=f.client.docs[0];
+    doc.markdown=doc.markdown.replace(/\nЗапрошенные ID:[\s\S]*?webkit — не запускался\.\n?/,'\n');
+    doc.markdown=doc.markdown.replace(/^.* — не запускался\.$\n?/gm,'').replaceAll(', не запускался','');
+    doc.markdown=doc.markdown.replace(/\n{3,}/g,'\n\n');
+    f.client.dropImages=false;
+    await publishSaved(f.dir,f.client);
+    expect(f.client.docs).toHaveLength(1);
+    expect(doc.markdown).toContain('data:image/png;base64,');
   } finally { f.cleanup(); }
 });

@@ -21,7 +21,7 @@ export class Juxt {
   private connection?: Promise<string | undefined>;
   private nextId = 1;
 
-  constructor(private readonly token = juxtToken()) {
+  constructor(private readonly token = juxtToken(), private readonly timeoutMs = 60_000) {
     if (!token) throw new JuxtError('JUXT_TOKEN_CODEX не задан (также поддерживается JUXT_TOKEN).');
   }
 
@@ -44,7 +44,7 @@ export class Juxt {
       Authorization: `Bearer ${this.token}`,
     };
     if (sessionId) headers['Mcp-Session-Id'] = sessionId;
-    const res = await fetch(URL_MCP, { method: 'POST', headers, body, signal: AbortSignal.timeout(60_000) });
+    const res = await fetch(URL_MCP, { method: 'POST', headers, body, signal: AbortSignal.timeout(this.timeoutMs) });
     const text = await res.text();
     if (sessionId && res.status === 404 && text.trim() === '{"error":"Session not found or expired"}')
       throw new ExpiredJuxtSession(`${method}: HTTP 404, сессия MCP истекла`);

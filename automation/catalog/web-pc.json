@@ -2566,6 +2566,22 @@
       "sourceSha256": "f899bd23a5de64049e84efe4221964e972ad25102513b0f45bdc5054711ca18d",
       "sourceUuid": "68b8f706-9e14-4ba4-9f72-f2c9e163b34c",
       "registryRowId": "2197f782-60ca-4fef-ad5b-d9e537af121c"
+    },
+    {
+      "id": "RG-0264",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0264-paste-220-letters-into-group-description.spec.ts",
+      "sourceSha256": "b7b6e8605ba08fa18ce89dc656d8a44289aed3fad8ce4343e5a6ab007d2cd691",
+      "sourceUuid": "c90eadab-43b8-4b31-bcda-3bf9618ec1a6",
+      "registryRowId": "9a042276-10c8-4cbb-9309-6f453aaafd19"
+    },
+    {
+      "id": "RG-0265",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0265-retain-group-name-and-description-on-back.spec.ts",
+      "sourceSha256": "174a339454498534014437156500217d5529caca2f7d451df91196654f905043",
+      "sourceUuid": "ab795f16-5797-4819-bba6-18e096e766f2",
+      "registryRowId": "df2ec04a-740f-4bb3-8a9b-65e926171928"
     }
   ],
   "issuedIds": [

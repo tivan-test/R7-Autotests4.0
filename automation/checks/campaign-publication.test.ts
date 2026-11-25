@@ -852,3 +852,37 @@ for (const change of ['нет','статус','операция','редакци
     expect(f.client.docs).toHaveLength(2);
   });
 }
+
+test('independent review: terminal response lost while a neighboring publication is deferred', async()=>{
+  const {f,source,second,run}=await twoRegisteredRows();
+  const desc=f.client.tables.input.schema.columns.find(c=>c.name==='Описание')!.id;
+  f.input().data[desc]='author updated first case';
+  expect((await f.execute({action:'attach-run',wave:1,result:run.path})).code).toBe(2);
+  const originalRun=f.state().waves[0].runs[0];
+  expect(originalRun.published).toBe(false);
+  expect(originalRun.confirmedIds).toContain(second);
+  const review=join(f.root,'review.json');
+  writeFileSync(review,JSON.stringify({campaignId:'fixture',waveId:1,model:'gpt-6.2-sol',testedSha:run.sha,
+    specification:'accepted',quality:'accepted',rows:f.state().waves[0].rows.map((r:{sourceUuid:string;sourceRevision:string;fileSha256:string})=>({
+      sourceUuid:r.sourceUuid,sourceRevision:r.sourceRevision,fileSha256:r.fileSha256,disposition:'automated'}))}));
+  const apply=f.client.patch.bind(f.client);
+  f.client.patch=async(doc,uuid,data)=>{
+    await apply(doc,uuid,data);
+    if (uuid===source && data[fields.status]==='Готово') throw Error('lost terminal PATCH reply');
+  };
+  expect((await f.execute({action:'close',wave:1,review})).code).toBe(2);
+  const next=f.client.tables.input.rows.find(r=>r.id===source)!;
+  expect(next.data[fields.status]).toBe('Готово');
+  expect(f.state().waves[0].rows[1].terminal.confirmed).toBe(false);
+  f.client.patch=apply;
+  const writes=f.client.writes.length;
+  const synced=await f.execute({action:'sync-pending'});
+  expect(synced.code).toBe(2);
+  const syncRun=f.state().waves[0].runs[0];
+  expect(syncRun.deferred[second]).toBeUndefined();
+  expect(syncRun.confirmedIds).toContain(second);
+  expect(synced.waves[0].finalized).toBe(1);
+  expect(synced.waves[0].pending.map(r=>r.sourceUuid)).toEqual([f.uuid]);
+  expect(f.client.writes).toHaveLength(writes);
+  expect(f.client.docs).toHaveLength(2);
+});

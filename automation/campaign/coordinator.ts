@@ -545,7 +545,11 @@ function proofFor(path: string,id: string) {
 async function advanceRun(c: Work,w: Wave,run: RunEvidence) {
   const { result,dir } = execution(c,w,run);
   const client = c.getClient();
-  const guard=async (id: string,confirmTerminal=false) => {
+  // Match the saved receipt and execution before accepting our own pending terminal status.
+  // This check also applies while another row keeps the publication partially deferred.
+  const pendingTerminal=(r: Item,id: string) => !!r.terminal?.sent && !r.terminal.confirmed &&
+    publishedFor(run,id) && r.operationId===run.operationId && r.testedSha===run.sha && !!r.gitUrl;
+  const guard=async (id: string) => {
     if (id===result.setupId) return;
     const r=w.rows.find(row=>row.testId===id);
     if (r?.priorRuns?.includes(run.operationId))
@@ -560,7 +564,7 @@ async function advanceRun(c: Work,w: Wave,run: RunEvidence) {
     } catch(error) { throw new CurrentRowDeferred(scrub(error)); }
     const registry=await client.readRow(c.baseline.tables.webPc,r.registryUuid);
     if (!registryMatches(c.baseline.tables.webPc,registry.data,r.registeredFields)) throw new CurrentRowDeferred('Изменились авторские поля web-pc '+id);
-    await ownedRow(c,r,confirmTerminal);
+    await ownedRow(c,r,pendingTerminal(r,id));
   };
   if (!run.published) {
     const published=await publishSaved(dir,client,guard);
@@ -581,11 +585,8 @@ async function advanceRun(c: Work,w: Wave,run: RunEvidence) {
       lastAttempt(execution(c,w,x).result,id)>lastAttempt(result,id));
     if (later || run.newer?.includes(id)) continue;
     try {
-      // A lost terminal PATCH response can leave this row displaying our target block.
-      // Recognize it only when rereading the facts and link already bound to this execution.
-      const confirmTerminal=!!r.terminal?.sent && !r.terminal.confirmed && publishedFor(run,id) &&
-        r.operationId===run.operationId && r.testedSha===run.sha && !!r.gitUrl;
-      await guard(id,confirmTerminal);
+      const confirmTerminal=pendingTerminal(r,id);
+      await guard(id);
       r.operationId=run.operationId; r.runDocId=run.docId; c.save();
       await gitLink(c,w,r,run,result,confirmTerminal);
     } catch(error) {

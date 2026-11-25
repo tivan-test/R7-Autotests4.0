@@ -52,7 +52,7 @@ test('Runner rejects an author case that disappeared from real Playwright discov
   const fixture = mkdtempSync(join(tmpdir(), 'r7-catalog-'));
   try {
     for (const folder of ['automation', 'tests']) cpSync(join(root, folder), join(fixture, folder), { recursive: true });
-    copyFileSync(join(root, 'playwright.config.ts'), join(fixture, 'playwright.config.ts'));
+    for (const file of ['playwright.config.ts', 'package.json']) copyFileSync(join(root, file), join(fixture, file));
     symlinkSync(join(root, 'node_modules'), join(fixture, 'node_modules'), 'dir');
     const file = join(fixture, 'tests/web-pc/smoke/SM-0006-search-input.spec.ts');
     writeFileSync(file, readFileSync(file, 'utf8').replace("'@smoke', ", ''));

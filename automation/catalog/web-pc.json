@@ -2582,6 +2582,86 @@
       "sourceSha256": "174a339454498534014437156500217d5529caca2f7d451df91196654f905043",
       "sourceUuid": "ab795f16-5797-4819-bba6-18e096e766f2",
       "registryRowId": "df2ec04a-740f-4bb3-8a9b-65e926171928"
+    },
+    {
+      "id": "RG-0268",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0268-return-to-add-participants-from-confirmation.spec.ts",
+      "sourceSha256": "fdff8da26bf7c1a36da4a7c52e458f63373f651bcef51fc43fe31297e46fb8ea",
+      "sourceUuid": "cb3f4942-57b9-4e74-983e-1daf1f37def7",
+      "registryRowId": "ba85a34c-6a89-46f4-8e2b-1c0010b4117f"
+    },
+    {
+      "id": "RG-0269",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0269-open-empty-add-phone-form.spec.ts",
+      "sourceSha256": "e5db8ab1e976feff3d793ff0cf82cf29da858bba9dabe436a7c3a668ef920fb6",
+      "sourceUuid": "c32d152e-c520-449e-ba08-b0880fb75dcf",
+      "registryRowId": "03406c5e-28af-4fbc-8133-167895d08063"
+    },
+    {
+      "id": "RG-0270",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0270-find-second-participant-by-first-and-last-name.spec.ts",
+      "sourceSha256": "f0a39c2bd9456c9421ddd3f0c2bebdb365eb15425cf571944f2985c4e81ca1d1",
+      "sourceUuid": "a0b627da-2777-4051-b64e-6e2a0a7ac583",
+      "registryRowId": "006b510c-f6ba-412e-956e-4c14bede4547"
+    },
+    {
+      "id": "RG-0274",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0274-add-third-participant-with-new-search.spec.ts",
+      "sourceSha256": "096663ba384d4f87194081c4eebaa70f188814f7b5d2c3ccbb0336535396cc87",
+      "sourceUuid": "a89b47ac-d1f7-446a-9f52-76b7bd80b531",
+      "registryRowId": "2bee6d4c-fb5e-4add-9e9e-daf26d1105da"
+    },
+    {
+      "id": "RG-0275",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0275-remove-second-from-two-selected-participants.spec.ts",
+      "sourceSha256": "62e4e5a51037c09139365d542198d945fc6c0b01b4d618e237976b515df7a372",
+      "sourceUuid": "d3980b77-ca5c-4f96-ae93-658daf3be833",
+      "registryRowId": "95150f50-ff0b-48fd-bcd0-10b6f64080d3"
+    },
+    {
+      "id": "RG-0276",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0276-group-wizard-preserves-selected-person-on-back.spec.ts",
+      "sourceSha256": "28c475e591045a5d0145a6eafd53bdf991c17bff81405219cb1e70f51542273e",
+      "sourceUuid": "9d969593-224c-4e43-aedb-83ce86c02cd6",
+      "registryRowId": "33cbb68a-1598-4900-8a9b-9d4a1c9b1379"
+    },
+    {
+      "id": "RG-0271",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0271-create-group-for-owner-only.spec.ts",
+      "sourceSha256": "0091e5a49feb80c5440467a9c44dbf4558393e41d18a2c2c216bb620f96ef363",
+      "sourceUuid": "8d226b01-689f-4ad4-a606-1ea5e46cea1c",
+      "registryRowId": "71ea5aec-a6f9-4c8a-a6ea-a967f87c83bf"
+    },
+    {
+      "id": "RG-0272",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0272-deselected-third-participant-group-visible-to-second.spec.ts",
+      "sourceSha256": "54618292e40c71061789412e631b567b40d57d15ecf15c22e6377b55ee5be4cf",
+      "sourceUuid": "c8c9848c-f6df-4a0a-838f-b051c51877a0",
+      "registryRowId": "79aa21fa-d17e-455b-8108-97d321c0dc1e"
+    },
+    {
+      "id": "RG-0277",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0277-assign-crown-to-only-second-participant.spec.ts",
+      "sourceSha256": "5c69b624598d9bb72481c2062af3103a5f6e7b383b60995eea65cfe32070758c",
+      "sourceUuid": "b97b0cd6-8a1a-47c8-ba46-20421eaea6ae",
+      "registryRowId": "04b76971-6dc0-438e-bc94-42a970c10262"
+    },
+    {
+      "id": "RG-0273",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0273-phone-required-to-add-named-participant.spec.ts",
+      "sourceSha256": "7c5fcf1a6f0087697ae37c2122a62607945008cb2c13886dcf11da99f9125719",
+      "sourceUuid": "352b42e7-36a0-4c22-8298-fd062a21d827",
+      "registryRowId": "c4f87fd0-cdac-40c5-b9d9-f38bca6acdcb"
     }
   ],
   "issuedIds": [

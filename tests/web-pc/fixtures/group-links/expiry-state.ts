@@ -1,0 +1,192 @@
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { expect, type Page, type Browser, type TestInfo } from '@playwright/test';
+import { withTestCleanup } from '../chat';
+import { participantName, withPair } from '../calls-and-stickers/call';
+import { groupTile, infoPanel, openGroup } from '../conferences/group';
+import { members } from '../group-search/members';
+import { withThree } from '../group-permissions/group-access';
+import { accessPanel, fullAddress, invitationDetails } from '../group-invitations/invited-group';
+import { linkSettings, minuteFormats, prepareTimedGroup } from './link';
+
+const sourceUuid = '64612c63-6e2f-4b10-8223-67c952e117df';
+const ttl = 120 * 60_000;
+type Phase = 'reserved' | 'creating' | 'ready' | 'cleaning' | 'cleaned';
+interface Receipt { sourceUuid: string; operationId: string; phase: Phase; stand: string; name: string;
+  submitted?: number; url?: string; deadline?: number; label?: string }
+
+const mountedReceipt = '/run/r7-expiry/w19.json';
+export function hasPreparedExpiration() {
+  return Boolean(process.env.R7_W19_EXPIRY_STATE || existsSync(mountedReceipt));
+}
+export function receiptPath() {
+  const path = process.env.R7_W19_EXPIRY_STATE ?? mountedReceipt;
+  if (!path || !isAbsolute(path) || resolve(path) !== path || !existsSync(dirname(path))) throw Error('Нужен абсолютный путь квитанции в смонтированном приватном каталоге.');
+  const parent = realpathSync(dirname(path));
+  let repo = realpathSync(import.meta.dirname);
+  while (!existsSync(join(repo, 'automation/runner/accounts.ts'))) {
+    const up = dirname(repo);
+    if (up === repo) throw Error('Невозможно установить корень проекта.');
+    repo = up;
+  }
+  const outside = relative(repo, parent);
+  if (!outside.startsWith('../') || parent !== dirname(path) || (lstatSync(parent).mode & 0o077) !== 0) throw Error('Квитанции нужен отдельный каталог 0700 вне репозитория.');
+  if (existsSync(path) && (!lstatSync(path).isFile() || (lstatSync(path).mode & 0o077) !== 0)) throw Error('Квитанция должна быть обычным приватным файлом 0600.');
+  return path;
+}
+// Linux flock releases the per-receipt lease when stdin closes, including when a
+// worker exits. Independent containers coordinate through the same mounted volume.
+export async function withReceiptLock<T>(body: () => Promise<T>): Promise<T> {
+  const lock = spawn('flock', ['-n', receiptPath()+'.lock', 'sh', '-c', 'printf L && cat >/dev/null'], { stdio: ['pipe','pipe','ignore'] });
+  const finished = new Promise<void>((resolve, reject) => { lock.once('error', reject); lock.once('close', () => resolve()); });
+  const acquired = await Promise.race([new Promise<boolean>(resolve => lock.stdout.once('data', () => resolve(true))), finished.then(() => false)]);
+  if (!acquired) throw Error('Квитанция уже используется или системная блокировка недоступна.');
+  try { return await body(); }
+  finally { lock.stdin.end(); await finished; }
+}
+function save(s: Receipt) {
+  const path = receiptPath();
+  const temp = join(dirname(path), randomUUID()+'.tmp');
+  writeFileSync(temp, JSON.stringify(s), { flag: 'wx', mode: 0o600 });
+  renameSync(temp, path);
+}
+function read(): Receipt {
+  const s: Receipt = JSON.parse(readFileSync(receiptPath(), 'utf8'));
+  if (s.sourceUuid !== sourceUuid || !/^[0-9a-f-]{36}$/.test(s.operationId) || s.name !== 'TEST_W19_'+s.operationId || s.stand !== new URL(process.env.BASE_URL!).origin || !['reserved','creating','ready','cleaning','cleaned'].includes(s.phase)) throw Error('Приватная квитанция не соответствует UUID, группе или стенду.');
+  if (s.url) {
+    const url = new URL(s.url);
+    if (!['http:', 'https:'].includes(url.protocol) || url.hostname !== new URL(s.stand).hostname || url.username || url.password) throw Error('Адрес квитанции находится вне штатного хоста.');
+  }
+  return s;
+}
+async function ownerPanel(page: Page, s: Receipt) {
+  await page.goto('/chats');
+  await openGroup(page, s.name);
+  const panel = await infoPanel(page, s.name);
+  await expect(panel.getByText('Вы создатель этой группы', { exact: true })).toBeVisible();
+  return panel;
+}
+async function verifyPair(peer: Page, s: Receipt) {
+  await peer.goto('/chats');
+  const list = members(peer);
+  await list.open(s.name);
+  await list.exact([participantName(1), participantName(2)]);
+}
+
+export type DeadlineProjection = { shownNumeric: number[]; timeZone: 'Europe/Moscow'; expectedEpoch: number; expectedMoscow: string };
+export async function stageExpiration(browser: Browser, first: Page, mark: (step: string, projection?: DeadlineProjection) => void = () => {}) {
+  mark('reserve');
+  const path = receiptPath();
+  if (!existsSync(path)) {
+    const operationId = randomUUID();
+    const s: Receipt = { sourceUuid, operationId, phase: 'reserved', stand: new URL(process.env.BASE_URL!).origin, name: 'TEST_W19_'+operationId };
+    writeFileSync(path, JSON.stringify(s), { flag: 'wx', mode: 0o600 });
+  }
+  const s = read();
+  if (s.phase === 'cleaned' || s.phase === 'cleaning') throw Error('Операция уже использована.');
+  mark('verify-roles');
+  await withPair(browser, first, async peer => {
+    if (s.phase === 'reserved') {
+      const wizard = await prepareTimedGroup(first, s.name, mark);
+      s.phase = 'creating'; s.submitted = Date.now(); save(s);
+      mark('create-group');
+      await wizard.form.getByRole('button', { name: /^создать$/i }).click();
+      mark('read-invitation');
+      const invite = invitationDetails(first);
+      await expect(invite.modal).toBeVisible();
+      s.url = await fullAddress(invite.link); save(s);
+      await invite.close();
+    }
+    // A previous process may have lost its create reply. Only reread that exact name.
+    mark('confirm-owner');
+    const info = await ownerPanel(first, s);
+    mark('confirm-members');
+    await verifyPair(peer, s);
+    if (s.phase === 'ready') return;
+    mark('confirm-link-and-deadline');
+    const ui = accessPanel(info);
+    const address = await fullAddress(ui.url);
+    if (s.url && s.url !== address) throw Error('Адрес своей группы изменился во время подготовки.');
+    const label = (await ui.expiry.innerText()).trim().toLowerCase();
+    if (!s.submitted) throw Error('Не подтверждено время команды создания.');
+    const candidates = [s.submitted + ttl, s.submitted + ttl + 60_000];
+    async function identifyDeadline(shown: string) {
+      for (const candidate of candidates) {
+        const match = (await minuteFormats(first, candidate)).find(value => shown.includes(value));
+        if (match) { s.deadline = Math.floor(candidate/60_000)*60_000; s.label = match; return true; }
+      }
+      return false;
+    }
+    if (!await identifyDeadline(label)) {
+      const projection: DeadlineProjection = {
+        shownNumeric: (label.match(/\d{1,4}/gu) ?? []).slice(0, 7).map(Number),
+        timeZone: 'Europe/Moscow', expectedEpoch: candidates[0],
+        expectedMoscow: new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short' }).format(candidates[0]),
+      };
+      mark('confirm-deadline-in-settings', projection);
+      // RoomLink currently formats the hour with milliseconds instead of minutes.
+      // The owner settings display the server link's own createdAt + duration minutes.
+      const settings = await linkSettings(first, s.name);
+      await expect(settings.current).toHaveText('2 часа');
+      await expect(settings.until).toBeVisible();
+      const stored = (await settings.until.innerText()).trim().toLowerCase();
+      if (!await identifyDeadline(stored)) throw Error('Время из настроек не соответствует времени команды создания ссылки.');
+    }
+    s.url = address; s.phase = 'ready'; save(s);
+  });
+  return { sourceUuid, operationId: s.operationId, phase: s.phase, readyAfter: new Date(s.deadline!+60_000).toISOString() };
+}
+
+async function removeOwnerGroup(page: Page, peer: Page, s: Receipt, third?: Page) {
+  const recovery = await page.context().newPage();
+  try {
+    await recovery.goto('/chats');
+    await expect(recovery.getByTestId('chats-list')).toBeVisible();
+    if (s.phase !== 'cleaning' || await groupTile(recovery, s.name).count()) {
+      const info = await ownerPanel(recovery, s);
+      await info.getByTestId('action-button-delete-room').click();
+      const confirm = recovery.getByTestId('modal').filter({ hasText: 'Вы действительно хотите удалить группу?' });
+      s.phase = 'cleaning'; save(s);
+      await confirm.getByRole('button', { name: /^да$/i }).click();
+    }
+    for (const actor of [recovery, peer, ...(third ? [third] : [])]) {
+      await actor.goto('/chats');
+      await expect(actor.getByTestId('chats-list')).toBeVisible();
+      await expect(groupTile(actor, s.name)).toHaveCount(0);
+    }
+    s.phase = 'cleaned'; delete s.url; save(s);
+  } finally { await recovery.close(); }
+}
+
+export async function cleanupExpiration(browser: Browser, owner: Page) {
+  const state = read();
+  if (state.phase === 'cleaned') return;
+  if (state.phase === 'reserved') { state.phase = 'cleaned'; save(state); return; }
+  await withPair(browser, owner, peer => removeOwnerGroup(owner, peer, state));
+}
+
+export async function withPreparedExpiration(browser: Browser, first: Page, testInfo: TestInfo,
+  body: (f: { name: string; third: Page; deadline: number; url: string }) => Promise<void>) {
+  return withReceiptLock(async () => {
+  const s = read();
+  if (s.phase !== 'ready' || !s.deadline || !s.url) throw Error('Для этого UUID отсутствует подтверждённая подготовленная ссылка.');
+  if (Date.now() < s.deadline+60_000) throw Error('Окно истечения ещё не наступило. Группа сохранена для назначенного прогона.');
+  const ready = { name: s.name, deadline: s.deadline, url: s.url };
+  await withThree(browser, first, async (peer, third) => {
+    let failed = false;
+    await withTestCleanup({ page: first, testInfo, cleanup: async () => {
+      if (!failed || testInfo.retry >= testInfo.project.retries) await removeOwnerGroup(first, peer, s, third);
+    } }, async () => {
+      try {
+        await ownerPanel(first, s);
+        await verifyPair(peer, s);
+        await expect(groupTile(third, s.name)).toHaveCount(0);
+        await body({ ...ready, third });
+      }
+      catch (err) { failed = true; throw err; }
+    });
+  });
+  });
+}

@@ -2438,6 +2438,86 @@
       "sourceSha256": "986905fd8f281652b8e3f9c13962802594e7667c5c7641fc54353fc4c3b0bfb6",
       "sourceUuid": "2b3de19e-bf9b-456e-8a73-e1a3f35a6c1f",
       "registryRowId": "d41776c8-3d3a-4017-b250-b46b63ac66c2"
+    },
+    {
+      "id": "RG-0258",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0258-secure-chat-requires-mobile.spec.ts",
+      "sourceSha256": "f87065c711f6c972bd416ac1d6d318451ccfb9eddd50247a829fe154a9cfc275",
+      "sourceUuid": "d25ce749-8db9-4659-a231-5e96cc088397",
+      "registryRowId": "19ca83cd-2565-477f-b580-fce28b1ab4f2"
+    },
+    {
+      "id": "RG-0250",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0250-moderated-mail-and-requests.spec.ts",
+      "sourceSha256": "2ddb7469adaab07129b28e82f4bd94397994df0844fdb20d30000d55514d3d69",
+      "sourceUuid": "5edc5072-06a3-45ff-b01b-3c597945b33f",
+      "registryRowId": "8a3b6198-103f-48cf-b341-589fe3b1d479"
+    },
+    {
+      "id": "RG-0251",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0251-moderation-hides-silent-setting.spec.ts",
+      "sourceSha256": "600d6dba59b4d0837b6b6eb487bea604544507b5af6a56700c601d38418686fa",
+      "sourceUuid": "5ec4bc21-ff0d-494c-bd40-7b2f181c27bb",
+      "registryRowId": "3c470eff-f674-404c-b465-c799e8fee8af"
+    },
+    {
+      "id": "RG-0252",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0252-disable-link-hides-duration.spec.ts",
+      "sourceSha256": "752a73001e7883bec37359447c6f06daafb64056541d4e5f80e1911b72c927b8",
+      "sourceUuid": "69c51e1c-7b4a-4ef2-96d7-8decd3d1085c",
+      "registryRowId": "d14bbc13-2c99-45f5-b0ab-9ea1a1582890"
+    },
+    {
+      "id": "RG-0259",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0259-link-duration-survives-back.spec.ts",
+      "sourceSha256": "d6c7a36ceb44f0ae86cb3e02b7d4840edbcc71e4b1304733823dd43be1468c72",
+      "sourceUuid": "b655da62-4e0b-4c17-a90f-759ad10742ed",
+      "registryRowId": "7f044fd2-b5c3-4eea-adc5-75f22444babb"
+    },
+    {
+      "id": "RG-0253",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0253-disable-secure-chat-clears-mobile.spec.ts",
+      "sourceSha256": "fe1fd92976d26b167328337c018f3b1bee9f592cfb54d7230da428c7a87ac6cb",
+      "sourceUuid": "cf0a36e2-30e8-481f-a7f6-10b171acb684",
+      "registryRowId": "47acbef3-b5b4-46d7-acc0-ca19608ef8de"
+    },
+    {
+      "id": "RG-0254",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0254-moderated-hand-permission.spec.ts",
+      "sourceSha256": "ac573f7ece67989ad97c2bdba822cedabc4496caa97052670c1452a2b549902d",
+      "sourceUuid": "1da8bc1b-d267-493e-9961-34f3490e37c2",
+      "registryRowId": "765fa716-d632-4087-adf8-1faea8b0fe9c"
+    },
+    {
+      "id": "RG-0255",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0255-independent-reaction-switches.spec.ts",
+      "sourceSha256": "aa956041bcb3643312833f0d653e975cc2d929915dbcbda7acf6816f15bb58ce",
+      "sourceUuid": "e2f51c3c-6e47-44cf-8234-6104ff17563f",
+      "registryRowId": "f8b0454f-11c9-4574-a5aa-9d0d16ba175d"
+    },
+    {
+      "id": "RG-0256",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0256-persist-guest-and-email.spec.ts",
+      "sourceSha256": "1976d1648366a7bf9714b79cd6ad5d6e0f0e370e35c0c865a1587adeafcc27d1",
+      "sourceUuid": "e313ed94-af4e-48e1-9ee0-a5f7046442ad",
+      "registryRowId": "2293170e-04d1-4912-bac0-3b67f7dd665b"
+    },
+    {
+      "id": "RG-0257",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0257-mobile-restricted-without-secure-chat.spec.ts",
+      "sourceSha256": "9acaf05044c12e8594e08514082fa2ec5246a05d41e2c0082c32c5ce3ced2a98",
+      "sourceUuid": "e43ee846-5c1e-4c75-89bc-73cad2d40f34",
+      "registryRowId": "58866558-90c0-4de6-adbf-01cf2147dcec"
     }
   ],
   "issuedIds": [

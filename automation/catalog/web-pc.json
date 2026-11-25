@@ -2270,6 +2270,86 @@
       "sourceSha256": "02028127ad4d75f27561c9fff7d628a0c9702890297b4d8c636c9d3d58555d8e",
       "sourceUuid": "86c6719a-36f1-4f88-ab9b-c567978fb6d0",
       "registryRowId": "9060f681-63c4-4a90-a1da-03982a5d0faf"
+    },
+    {
+      "id": "RG-0230",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0230-send-public-landmark-card.spec.ts",
+      "sourceSha256": "e6add8c151491734bcfc14893c83612d4055d12242130ef45b1cec61ba1f0420",
+      "sourceUuid": "21c0cdff-926c-4b37-b050-143ab5b6a7b3",
+      "registryRowId": "35d9ae2a-0a5d-4509-b8f6-c30961120aa3"
+    },
+    {
+      "id": "RG-0231",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0231-receive-public-map-point-at-sent-time.spec.ts",
+      "sourceSha256": "99225ad649aa4b23da69612549b5fbb9b8b2009c0f9368b4953ce8cfe3925ba1",
+      "sourceUuid": "57b82eee-318a-48b4-a91d-315a532d0b2a",
+      "registryRowId": "065beb95-e4e0-4cba-9702-aa0bff54b643"
+    },
+    {
+      "id": "RG-0232",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0232-open-point-and-verify-landmark.spec.ts",
+      "sourceSha256": "71fc7bdda2e7832645a9c2ee49f8eda8d40156326719a0929a838180a9ac93ea",
+      "sourceUuid": "ce0dadf7-49d0-493b-959a-cf0c69d90906",
+      "registryRowId": "40b0e109-9d18-4804-b3f0-d940a5abd0ea"
+    },
+    {
+      "id": "RG-0225",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0225-scroll-emoji-grid-by-row.spec.ts",
+      "sourceSha256": "e6397f0c842309426137b88c255abb7458c69d9fc578d929bc24e7702ae74054",
+      "sourceUuid": "0c101550-53e3-4d6a-b363-1a8e7873f2a5",
+      "registryRowId": "29f118e6-7c15-44e2-a89e-2797a95af0ee"
+    },
+    {
+      "id": "RG-0226",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0226-open-animals-emoji-category.spec.ts",
+      "sourceSha256": "6e4ecfef09b3d8c4e80e847f45296fb865427fdc5d57a2640896db9814b99fa2",
+      "sourceUuid": "c788b04d-9410-4ad6-8b35-578132b9be66",
+      "registryRowId": "08e41eee-3c70-4823-850b-1b71e067605f"
+    },
+    {
+      "id": "RG-0227",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0227-single-emoji-not-yet-sent.spec.ts",
+      "sourceSha256": "e9343254cc7c273237e434e6eac34bb634897d1d69f53799faefce1bb5d570e3",
+      "sourceUuid": "5656679f-3a05-414b-9e4e-cd7545ae7fe4",
+      "registryRowId": "58fb3927-03ae-447e-b3dd-b0c69661599d"
+    },
+    {
+      "id": "RG-0228",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0228-append-two-emoji-in-order.spec.ts",
+      "sourceSha256": "a7f2496a45a77bb0a760ea9fcfb684e41a38cbc8621877756966e0bb92b0a64f",
+      "sourceUuid": "2b1bdcc6-435a-4a21-98f4-74db548bf602",
+      "registryRowId": "ecf7023b-ef14-4b73-9bf9-9504ebf2fb8d"
+    },
+    {
+      "id": "RG-0229",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0229-backspace-after-emoji.spec.ts",
+      "sourceSha256": "8280dc100f037c8da40e2d8c6e075886a58fed79c202fe9b167a1ecb94287f24",
+      "sourceUuid": "1e35dceb-f4b7-42e0-9626-c3c57c24a739",
+      "registryRowId": "d40c447c-adf7-4113-af81-301f77b2df22"
+    },
+    {
+      "id": "RG-0233",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0233-send-single-emoji-and-clear-draft.spec.ts",
+      "sourceSha256": "03ab6dc5c6635d5ad1189262138ce36acd2f0c62a5ec219c5b44c41dff4f9b1b",
+      "sourceUuid": "835abcdf-ab2d-4c95-a3d9-635db0753a5d",
+      "registryRowId": "13dbe94f-55f2-4d2c-9af4-6648e6497296"
+    },
+    {
+      "id": "RG-0234",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0234-receive-winking-emoji-from-sender.spec.ts",
+      "sourceSha256": "7acf7f29c31e5b3a18ec95eba89827b208c2a14ed87540e5ed6298b904b7a886",
+      "sourceUuid": "9087d29e-5d54-4c6f-8ab8-b8b0c7e1a8b6",
+      "registryRowId": "64d2ccd4-301e-46d6-916d-aefa86d2a3c9"
     }
   ],
   "issuedIds": [

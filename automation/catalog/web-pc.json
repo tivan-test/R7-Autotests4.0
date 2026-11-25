@@ -470,6 +470,70 @@
       "sourceSha256": "942ba64fa92fa77eaeae8d8b119271528c58f7a6b87e8d729eae4fc46e3eab82",
       "sourceUuid": "9e4c5b93-5250-423c-acac-0fc8aee314b9",
       "registryRowId": "1d9b0e6c-5f31-4429-9de4-15c6bd56289c"
+    },
+    {
+      "id": "RG-0054",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0054-initial-channel-link-duration.spec.ts",
+      "sourceSha256": "cb10bc41e1d6c3d2bbd4e6e3eb756a3bbed6840fa6a4fedff4fea06f075f5e95",
+      "sourceUuid": "b52394bb-ef3c-4c72-96eb-7391bd1b47ad",
+      "registryRowId": "8ddafed7-c584-4ac7-aee1-aefd21e24959"
+    },
+    {
+      "id": "RG-0055",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0055-channel-permissions.spec.ts",
+      "sourceSha256": "a57ee223e7ac2836f643b04da146e3b83c9be591bfcf440dc91a88477f2a5016",
+      "sourceUuid": "3ff4fde0-c44e-4510-a7a0-2d75747ebf26",
+      "registryRowId": "30a2693b-32eb-4294-a805-e1d0620fdff3"
+    },
+    {
+      "id": "RG-0056",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0056-subscriber-cannot-create-feed-post.spec.ts",
+      "sourceSha256": "5a07f23004950335fd138c38a97725eed98043e6a65da424ec1d1c4bf2fe2d3f",
+      "sourceUuid": "5d235d07-1b1b-4cef-bc4b-cd34006518c8",
+      "registryRowId": "2751c22e-7177-4c4e-bf6b-efe746a066d8"
+    },
+    {
+      "id": "SM-0074",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0074-subscriber-channel-preview.spec.ts",
+      "sourceSha256": "e17a803d64c65aedd10125a7aacacb568529a3433f422b09ec7113793e97eff7",
+      "sourceUuid": "901dddaf-3a81-498d-8e27-08db36bbe256",
+      "registryRowId": "7b00eff0-2088-4c88-a5b9-f9e6ad6bf6ef"
+    },
+    {
+      "id": "SM-0075",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0075-subscriber-sees-owner-post.spec.ts",
+      "sourceSha256": "8cfe66be5471ce730c457a64cea4e8b2d1714e0b829fd8c6e1c9dff69c7471e7",
+      "sourceUuid": "524bd3cc-f2b7-4195-a0bc-8676e7dddea2",
+      "registryRowId": "1495ccc8-5f70-48e6-b3ef-f4cf163b19b7"
+    },
+    {
+      "id": "RG-0057",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0057-subscriber-reaction-on-owner-post.spec.ts",
+      "sourceSha256": "503f918a446e7932df1cf36271901ddd5fa7048c2604d58b38b4a222fa72ce0d",
+      "sourceUuid": "e7f2409b-a7d8-4932-b9a8-548934759929",
+      "registryRowId": "72049493-dd4b-4e5f-9125-0d5d9b4519d3"
+    },
+    {
+      "id": "RG-0058",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0058-subscriber-can-comment.spec.ts",
+      "sourceSha256": "34865a87e885cff10e776eec38419c742da27e14325cc8a2dacf7f4e00270eea",
+      "sourceUuid": "8edab0e7-56c1-46d4-80a1-2f348df3588b",
+      "registryRowId": "3b7903d8-675f-4d2a-b267-6af3c85bb52b"
+    },
+    {
+      "id": "SM-0076",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0076-channel-creation-service-message.spec.ts",
+      "sourceSha256": "ae7cbd953154af885e5d9aec7d9b6ce26598a5dbea7d3052803b1120e686af88",
+      "sourceUuid": "566fe9f0-180a-462f-80b7-309004ed2cb5",
+      "registryRowId": "ebe4fcf7-d340-489d-a858-f62179b9e438"
     }
   ],
   "issuedIds": [

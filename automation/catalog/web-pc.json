@@ -86,6 +86,78 @@
       "sourceSha256": "7464314ba6a70d43461f2cbb2eefa61b8ebf5044bf3dd79ce4423a9ef5b758c3",
       "sourceUuid": "30630cad-f224-430c-8853-8eb414ae1955",
       "registryRowId": "5c070276-bddc-49d5-9cf0-a8482652ea50"
+    },
+    {
+      "id": "SM-0030",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0030-favorites-note.spec.ts",
+      "sourceSha256": "598dbfb306d560c2743b8660537a19aeaf220bcb1ac68c3596f0891450b78431",
+      "sourceUuid": "ef884441-2528-4284-a995-ff26ea8934b8",
+      "registryRowId": "9326f90e-2299-4455-8904-9e37916464e0"
+    },
+    {
+      "id": "SM-0031",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0031-channel-participant-selection.spec.ts",
+      "sourceSha256": "7cda929d3862410b0957f3af6bbc7fcbf95c7ceb8eaf9916e7c7cbbb6c06aba2",
+      "sourceUuid": "bab999c5-d5c0-46e4-b17d-295028128db2",
+      "registryRowId": "0324375c-ee01-4829-897d-298846675e8c"
+    },
+    {
+      "id": "SM-0032",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0032-do-not-disturb.spec.ts",
+      "sourceSha256": "a0a0232ac548649150f18398335a33aba1bbd2ac211e344507652d5f90120811",
+      "sourceUuid": "80d09c7b-0851-49b5-878f-39d241f4fd52",
+      "registryRowId": "3939562b-7777-4e15-9a5a-53621acc2cd9"
+    },
+    {
+      "id": "SM-0033",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0033-favorites-information.spec.ts",
+      "sourceSha256": "db83f74b717761091a9b4aff8869027741da127b7bddefd5477d8ae35673ed98",
+      "sourceUuid": "cb51e840-6e53-4058-9639-aed79be53f11",
+      "registryRowId": "eace8b13-e651-41d4-9473-f89b0290329b"
+    },
+    {
+      "id": "SM-0034",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0034-favorites-global-search.spec.ts",
+      "sourceSha256": "32cac16d95e69b5553763c1ce129c5ebcfff418c090fccf8e7f5be28e84c1617",
+      "sourceUuid": "98f1a697-97a8-4992-bd5f-b78620a6ecf9",
+      "registryRowId": "bed9369d-9291-4359-9d58-9536ddf144e2"
+    },
+    {
+      "id": "SM-0035",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0035-favorites-search.spec.ts",
+      "sourceSha256": "5e4f800d6dd43fdae035fbea68fce3d7c82a96d156ccecabfa1b4223066dafe7",
+      "sourceUuid": "c30b7e8d-358b-47ec-843f-e77a3a7eee3c",
+      "registryRowId": "39137695-ce3d-4245-b06b-fb89e3b565d5"
+    },
+    {
+      "id": "SM-0036",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0036-applications-disk.spec.ts",
+      "sourceSha256": "256cc4cf864dd806e99fc01fc2f3fbf1d01df0c472cd8b054e281fce0d918aa9",
+      "sourceUuid": "1b63abe5-f5f5-4c98-9ad5-beb8a73eae91",
+      "registryRowId": "977f051f-0528-4473-bfe8-7dd692a00633"
+    },
+    {
+      "id": "SM-0037",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0037-applications-calendar.spec.ts",
+      "sourceSha256": "ea77dbb288e3952d300bfa87174fa51bf8bf9d1a57239232739f5b5e139a7bdc",
+      "sourceUuid": "dcf17e8c-59f4-4d97-8d3f-a63b3a237170",
+      "registryRowId": "d7a19748-e3a8-4252-8a92-19ed34fb0dbe"
+    },
+    {
+      "id": "SM-0038",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0038-applications-mail.spec.ts",
+      "sourceSha256": "a658973db19a1de1b366c8c97dc62fc2df8bd541ced5c5e9271a8bb278c4930d",
+      "sourceUuid": "f3013228-1e0a-4782-8c78-0bd0d1b22f54",
+      "registryRowId": "380147d6-bdc8-46ad-bc02-2a66e9830837"
     }
   ],
   "issuedIds": [

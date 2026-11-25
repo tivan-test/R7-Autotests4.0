@@ -9,7 +9,7 @@ if (import.meta.main) {
     console.log(`Предусловия с текстом: ${counts.preText}, «нет»: ${counts.preNone}. Постусловия: ${counts.post}.`);
     console.log(`«Готово»: ${counts.ready}. Связи исходных сценариев: ${counts.originalSources}. Пустые выбор, связь и обратная связь: ${counts.untouched}.`);
     console.log(`web-pc 3282 · ${snapshot.webPc.exportedAt} · ${counts.registry} записей · ${Object.entries(statuses)
-      .filter(([, status]) => status === 'Упал').map(([id]) => id + ' — Упал').join(', ') || 'все работают'}.`);
+      .filter(([, status]) => status !== 'Работает').map(([id, status]) => id + ' — ' + (status ?? 'нет попыток')).join(', ') || 'все работают'}.`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Ошибка проверки среза.');
     process.exitCode = 1;

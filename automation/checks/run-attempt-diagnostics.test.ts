@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -16,12 +17,14 @@ test('selected Runner operations retain setup, every attempt and their private d
     for (const part of ['runner', 'catalog', 'settings.env']) {
       cpSync(join(project, 'automation', part), join(root, 'automation', part), { recursive: true });
     }
+    // This fixture creates synthetic implementations for the historical IDs below.
+    const catalog = { ...structuredClone(manifest), campaignTests: [] };
     symlinkSync(join(project, 'node_modules'), join(root, 'node_modules'), 'dir');
     symlinkSync(join(project, 'automation/snapshots'), join(root, 'automation/snapshots'), 'dir');
     writeFileSync(join(root, 'playwright.config.ts'), `
       export default { testDir: './tests/web-pc', globalSetup: './global-setup.ts', projects: [
         { name: 'setup', testMatch: /\\.setup\\.ts/ },
-        { name: 'chromium', testMatch: /\\.spec\\.ts/, dependencies: ['setup'] },
+        ...['chromium', 'firefox', 'webkit', 'msedge'].map(name => ({ name, testMatch: /\\.spec\\.ts$/, dependencies: ['setup'] })),
       ] };
     `);
     writeFileSync(join(root, 'global-setup.ts'), `
@@ -52,7 +55,8 @@ test('selected Runner operations retain setup, every attempt and their private d
         process.exit(0);
       };
     `);
-    for (const { id, role, file } of manifest.tests) {
+    for (const entry of catalog.tests) {
+      const { id, role, file } = entry;
       const target = join(root, file);
       mkdirSync(dirname(target), { recursive: true });
       const body = role === 'setup' ? `
@@ -77,14 +81,17 @@ test('selected Runner operations retain setup, every attempt and their private d
           }, () => test.step('2. Авторский шаг', () => { throw Error('echo SM'); }));
         }
       ` : '';
-      writeFileSync(target, `
+      const header = role === 'setup' ? '' : readFileSync(join(project, file), 'utf8').split('\n')[0];
+      writeFileSync(target, `${header}
         import { test } from '@playwright/test';
         import { mkdirSync, writeFileSync } from 'node:fs';
         import { dirname } from 'node:path';
         import { withTestCleanup } from '../../../automation/runner/test-cleanup';
         test('${id} Fixture', { tag: ['@${role === 'setup' ? 'smoke' : role}', '@accounts-1'] }, async ({}, info) => { ${body} });
       `);
+      entry.sourceSha256 = createHash('sha256').update(readFileSync(target)).digest('hex');
     }
+    writeFileSync(join(root, 'automation/catalog/web-pc.json'), JSON.stringify(catalog));
 
     const runs = join(root, 'private/runs/run');
     const operations = new Set<string>();

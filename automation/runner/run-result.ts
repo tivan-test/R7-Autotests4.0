@@ -1,3 +1,4 @@
+import { webPcTests } from '../catalog/entries';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
@@ -98,12 +99,13 @@ async function registryLinks(ids: string[]): Promise<{ registry: RunResult['regi
     const uncheckedIds = [];
     for (const id of ids) {
       const matches = webPc.rows.filter(row => row.data[idsColumn[0].id] === id);
-      if (matches.length !== 1) { uncheckedIds.push(id); continue; }
+      const registered = webPcTests.find(test => test.id === id);
+      if (matches.length !== 1 || matches[0].id !== registered?.registryRowId) { uncheckedIds.push(id); continue; }
       const expected = matches[0].data[expectations[0].id];
       links.set(id, { registryRowId: matches[0].id, ...(typeof expected === 'string' && { expectation: redact(expected) }) });
     }
     return { registry: { snapshot: redact(basename(directory)), exportedAt: webPc.exportedAt, uncheckedIds,
-      ...(uncheckedIds.length && { reason: 'В снимке web-pc отсутствует однозначная строка для части выбранных ID.' }) }, links };
+      ...(uncheckedIds.length && { reason: 'Для части выбранных ID не подтверждён UUID каталога в снимке web-pc.' }) }, links };
   } catch (error) {
     const reason = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'Локальный снимок недоступен.'
       : error instanceof Error ? redact(error.message) : 'Не удалось проверить локальный снимок.';

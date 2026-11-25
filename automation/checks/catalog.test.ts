@@ -1,40 +1,15 @@
 import { expect, test } from 'bun:test';
-import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import manifest from '../catalog/web-pc.json';
+import { verifyProductFiles } from '../catalog/entries';
 
 const root = resolve(import.meta.dir, '../..');
 const productDir = 'tests/web-pc';
 
 function testId(prefix: 'SM' | 'RG', number: number): string {
   return `${prefix}-${String(number).padStart(4, '0')}`;
-}
-
-function verifyProductFiles(directory: string): void {
-  const productPath = join(directory, productDir);
-  const localFiles = new Set(
-    existsSync(productPath)
-      ? readdirSync(productPath, { recursive: true, withFileTypes: true })
-          .filter(entry => /\.(spec|setup)\.ts$/.test(entry.name) && !entry.isDirectory())
-          .map(entry => relative(directory, join(entry.parentPath, entry.name)).split(sep).join('/'))
-      : [],
-  );
-  const manifestFiles = new Set(manifest.tests.map(({ file }) => file));
-  const errors = [];
-  for (const file of manifestFiles) {
-    if (!localFiles.has(file)) errors.push(`Отсутствует: ${file}`);
-  }
-  for (const file of localFiles) {
-    if (!manifestFiles.has(file)) errors.push(`Лишний файл: ${file}`);
-  }
-  for (const { file, sourceSha256 } of manifest.tests) {
-    if (!localFiles.has(file)) continue;
-    const actual = createHash('sha256').update(readFileSync(join(directory, file))).digest('hex');
-    if (actual !== sourceSha256) errors.push(`Не совпадает SHA-256: ${file}`);
-  }
-  if (errors.length) throw new Error(errors.sort().join('\n'));
 }
 
 function withProductCopy(check: (directory: string) => void): void {
@@ -47,7 +22,7 @@ function withProductCopy(check: (directory: string) => void): void {
   }
 }
 
-test('манифест содержит ровно один setup и десять уникальных Smoke ID', () => {
+test('историческое ядро содержит ровно один setup и десять уникальных Smoke ID', () => {
   const ids = Array.from({ length: 11 }, (_, number) => testId('SM', number));
   expect(manifest.tests.map(({ id }) => id).sort()).toEqual(ids);
   expect(new Set(manifest.tests.map(({ file }) => file)).size).toBe(ids.length);

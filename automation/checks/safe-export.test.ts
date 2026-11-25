@@ -10,6 +10,7 @@ import { Juxt, type ReadTool } from '../runner/juxt';
 import type { Snapshot } from '../runner/safe-export';
 import { verifyWebPcSnapshot } from '../runner/web-pc-snapshot';
 import manifest from '../catalog/web-pc.json';
+import { campaignTests } from '../catalog/entries';
 
 const inputColumns: Snapshot['schema']['columns'] = [
   { id: 'id', name: 'ID', type: 'text' },
@@ -20,6 +21,7 @@ const inputColumns: Snapshot['schema']['columns'] = [
   { id: 'journal', name: 'Журнал', type: 'url' },
   { id: 'new', name: 'Новая колонка', type: 'text' },
   { id: 'feedback', name: 'Обратная связь от агента', type: 'multilineText' },
+  { id: 'manualKind', name: 'Вид', type: 'select' },
   { id: 'r7_coverage_smoke', name: 'Связанные автотесты · web-pc', type: 'reference', referenceMultiple: true, referenceDocumentId: 3282, referenceDisplayColumnId: 'id' },
 ];
 const registryColumns: Snapshot['schema']['columns'] = [
@@ -31,9 +33,10 @@ const registryColumns: Snapshot['schema']['columns'] = [
 const uuid = (n: number) => '11111111-1111-1111-1111-' + String(n).padStart(12, '0');
 const journal = 'https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3300';
 const time = '2026-11-24T12:00:00Z';
-const registry = manifest.tests.map(test => ({
+const registry = [...manifest.tests, ...campaignTests].map(test => ({
   id: test.registryRowId,
-  data: { id: test.id, kind: 'smoke', result: 'Работает', checked: time },
+  data: { id: test.id, kind: test.role === 'regress' ? 'regress' : 'smoke',
+    ...(manifest.tests.some(item => item.id === test.id) && { result: 'Работает', checked: time }) },
 }));
 const requiredInputRows = manifest.tests.filter(test => test.role === 'smoke').map(test => {
   const source = readFileSync(new URL('../../' + test.file, import.meta.url), 'utf8');
@@ -60,7 +63,8 @@ function fixture(problem?: 'page' | 'duplicate') {
     const rows = input && problem
       ? offset === 0 ? Array.from({ length: 100 }, (_, i) => ({ id: uuid(i), data }))
         : problem === 'duplicate' ? [{ id: uuid(0), data }] : (() => { throw Error('page failed'); })()
-      : input ? [{ id: uuid(0), data }, ...requiredInputRows] : registry;
+      : (input ? [{ id: uuid(0), data }, ...requiredInputRows, ...campaignTests.map(test => ({ id: test.sourceUuid, data: { select: 'В работе', manualKind: test.role } }))]
+          : registry).slice(Number(offset), Number(offset) + Number(limit));
     return { documentId, offset, limit, rows } as T;
   };
   return { client, offsets };

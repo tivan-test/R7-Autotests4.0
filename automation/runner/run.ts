@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { JSONReport } from '@playwright/test/reporter';
-import manifest from '../catalog/web-pc.json';
+import { verifyProductFiles, webPcTests } from '../catalog/entries';
 import { prepareAccounts, type AccountNumber } from './accounts';
 import { baseUrl, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
 import { RunJuxt } from './juxt-run';
@@ -18,7 +18,7 @@ type ProductTest = CatalogItem & { projects: readonly string[]; file: string };
 type RunOptions = SelectionOptions & { browsers: BrowserProject[] };
 const setupId = 'SM-0000';
 const testDirectory = 'tests/web-pc/';
-const requiredSetup = manifest.tests.find(test => test.id === setupId && test.role === 'setup');
+const requiredSetup = webPcTests.find(test => test.id === setupId && test.role === 'setup');
 
 async function playwright(args: string[], env: Record<string, string>, signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -46,24 +46,21 @@ async function playwright(args: string[], env: Record<string, string>, signal?: 
 }
 
 export async function loadProductCatalog(): Promise<ProductTest[]> {
+  verifyProductFiles(ROOT);
   const listed = await playwright(['--list', '--reporter=json'], testEnv([]));
   if (listed.code !== 0) throw new Error(listed.stderr.trim() || 'Playwright не смог получить каталог.');
   const report: JSONReport = JSON.parse(listed.stdout);
   const specs = allSpecs(report.suites);
   const setups = specs.filter(spec => spec.tests.some(test => test.projectName === 'setup'));
   if (setups.length !== 1 || !setups[0].title.startsWith(setupId + ' ') ||
-      requiredSetup?.file !== testDirectory + setups[0].file) throw new Error('Ожидался один setup SM-0000 из манифеста.');
+      requiredSetup?.file !== testDirectory + setups[0].file || setups[0].tests.length !== 1 ||
+      !setups[0].tags.includes('smoke') || setups[0].tags.includes('regress')) throw new Error('Ожидался один setup SM-0000 из манифеста.');
   requiredAccountCount({ id: setupId, title: setups[0].title, tags: setups[0].tags.map(tag => '@' + tag) });
   const byLocation = new Map<string, ProductTest>();
   for (const spec of specs.filter(spec => spec !== setups[0])) {
     const id = /^(SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0];
-    const kind = spec.file.startsWith('smoke/') ? 'smoke' : 'regress';
     const tags = spec.tags.map(tag => '@' + tag);
-    const kindTags = tags.filter(tag => tag === '@smoke' || tag === '@regress');
-    if (!id || id === setupId || id.slice(0, 2) !== (kind === 'smoke' ? 'SM' : 'RG') ||
-        kindTags.length !== 1 || kindTags[0] !== `@${kind}` || !spec.file.startsWith(`${kind}/${id}-`)) {
-      throw new Error(`Некорректный продуктовый ID или тег: ${spec.file}.`);
-    }
+    if (!id || id === setupId) throw new Error(`Некорректный продуктовый ID в «${spec.title}»: ${spec.file}.`);
     const key = JSON.stringify([spec.file, spec.line, spec.column, spec.title]);
     const previous = byLocation.get(key);
     const projects = [...(previous?.projects ?? []), ...spec.tests.map(test => test.projectName)];
@@ -76,9 +73,20 @@ export async function loadProductCatalog(): Promise<ProductTest[]> {
 }
 
 function verifyRequiredDiscovery(catalog: readonly ProductTest[]): void {
-  const missing = manifest.tests.filter(({ id, role, file }) => role !== 'setup' &&
-    !catalog.some(test => test.id === id && testDirectory + test.file === file && test.tags.includes(`@${role}`)));
-  if (missing.length) throw new Error(`В каталоге Playwright отсутствуют обязательные тесты: ${missing.map(test => test.id).join(', ')}.`);
+  const remaining = new Map(webPcTests.filter(spec => spec.role !== 'setup').map(spec => [spec.id, spec]));
+  for (const test of catalog) {
+    const spec = remaining.get(test.id);
+    const kindTags = test.tags.filter(tag => tag === '@smoke' || tag === '@regress');
+    if (!spec || spec.file !== testDirectory + test.file || kindTags.length !== 1 || kindTags[0] !== `@${spec.role}`) {
+      throw new Error(`Каталог Playwright: незарегистрированная, повторная или несовпадающая проверка ${test.id} в ${test.file}.`);
+    }
+    const projects: readonly string[] = spec.role === 'regress' ? ['chromium'] : browserNames;
+    const missing = projects.filter(project => !test.projects.includes(project));
+    const extra = test.projects.filter(project => !projects.includes(project));
+    if (missing.length || extra.length) throw new Error(`Каталог Playwright: ${test.id}, ${test.file}: отсутствуют проекты [${missing}], лишние [${extra}].`);
+    remaining.delete(test.id);
+  }
+  if (remaining.size) throw new Error(`В каталоге Playwright отсутствуют обязательные тесты: ${[...remaining.keys()].join(', ')}.`);
 }
 
 export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions) {

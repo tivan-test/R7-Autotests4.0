@@ -77,7 +77,7 @@ async function readLiveTable(juxt: Pick<Juxt, 'call' | 'rows'>, documentId: Docu
   return { columns, rows: await juxt.rows(documentId, columns.map(column => column.id)) };
 }
 
-export async function writeSnapshotPair(root: string, pair: SnapshotPair): Promise<string> {
+export async function writeSnapshotPair(root: string, pair: SnapshotPair, requireRegistered = false): Promise<string> {
   validatePair(pair);
   await mkdir(root, { recursive: true });
   const staging = await mkdtemp(join(root, '.snapshot-'));
@@ -95,7 +95,7 @@ export async function writeSnapshotPair(root: string, pair: SnapshotPair): Promi
     const persisted = await readVerifiedPair(stagedPair);
     try { deepStrictEqual(persisted, pair); }
     catch { throw Error('Значения сохранённого среза отличаются от проверенного источника.'); }
-    await verifyWebPcSnapshot(persisted);
+    await verifyWebPcSnapshot(persisted, requireRegistered);
     await writeFile(pointer, JSON.stringify({ directory: name }, null, 2) + '\n', { flag: 'wx' });
     // Резервируем имя эксклюзивно, чтобы не заменить даже пустой чужой каталог.
     await mkdir(directory);
@@ -130,6 +130,6 @@ export async function refreshSnapshot(root: string, juxt: Pick<Juxt, 'call' | 'r
     return writeSnapshotPair(root, {
       input: makeSnapshot(DOC.input, first.input.columns, first.input.rows, exportedAt, secretValues),
       webPc: makeSnapshot(DOC.webPc, first.webPc.columns, first.webPc.rows, exportedAt, secretValues),
-    });
+    }, true);
   }
 }

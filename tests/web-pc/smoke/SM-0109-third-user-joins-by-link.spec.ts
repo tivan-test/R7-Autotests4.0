@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { groupTile, openGroup } from '../fixtures/conferences/group';
 import { chatHeader } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
-import { withInvitation } from '../fixtures/group-permissions/access-with-rendered-message';
+import { withInvitation } from '../fixtures/group-permissions/revisions/363307cce397a7b7/access-with-rendered-message';
 
 test('SM-0109 Вступить в группу как П3', {
   tag: ['@smoke', '@accounts-3'],

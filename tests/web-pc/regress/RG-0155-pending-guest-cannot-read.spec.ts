@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 6f2cc077-f322-4550-bf33-97fefebc2266
 // Редакция: 5f3142fb207e761644f6aba661d967437f0d17c1d2ec14cb60f5ddae9392e520
 import { expect, test } from '@playwright/test';
-import { withInvitation } from '../fixtures/group-permissions/access-with-rendered-message';
+import { withInvitation } from '../fixtures/group-permissions/revisions/363307cce397a7b7/access-with-rendered-message';
 
 test('RG-0155 Увидеть у П3 ожидающую заявку без доступа к сообщениям', {
   tag: ['@regress', '@accounts-3'],

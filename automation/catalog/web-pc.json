@@ -1635,7 +1635,7 @@
       "id": "SM-0109",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0109-third-user-joins-by-link.spec.ts",
-      "sourceSha256": "f5a443d74b0f081fa3fd93670ff87b2610c65042a48a5946ec094801b22af191",
+      "sourceSha256": "7a1d4d39011d8577b4e245ee6f4a60b10c459eede5a8254ae16edaae9ba061fa",
       "sourceUuid": "0e589a6e-7fc5-4e72-a11d-1f76e0bca0d1",
       "registryRowId": "dcc25541-f831-4676-b25b-ded46986a36a"
     },
@@ -1643,7 +1643,7 @@
       "id": "RG-0154",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0154-reopen-existing-membership-link.spec.ts",
-      "sourceSha256": "1aecde6639784cd413683d1f4408fbc68b950b60f26b31548a1c42d56920a856",
+      "sourceSha256": "7d1a14d9c6474e89fc909ad241182a6a3370418cc2bc78157ee034fa68a51236",
       "sourceUuid": "14ef7a71-24ac-4f0a-aa46-decc393f6b85",
       "registryRowId": "f34aee69-37df-426e-a81a-72a8956ed69e"
     },
@@ -1651,7 +1651,7 @@
       "id": "RG-0155",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0155-pending-guest-cannot-read.spec.ts",
-      "sourceSha256": "0d0e308295ed6a60b17ee6a87da2a29857d20390a3d9192c81c0558524516207",
+      "sourceSha256": "39f44d3331077e3db68487b38dfcf1dba6aa18d6f58d1596bef5cded7b8250fe",
       "sourceUuid": "6f2cc077-f322-4550-bf33-97fefebc2266",
       "registryRowId": "118ab322-ab86-4a51-a036-131f17cad239"
     },
@@ -1659,7 +1659,7 @@
       "id": "RG-0156",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0156-approved-guest-can-read.spec.ts",
-      "sourceSha256": "5463c0c6ea7c94019240f8ce16782b934a0f80875097583f2408ec172c50b3f4",
+      "sourceSha256": "80aa714b2d1fbcd6838dd848d8ad9969ff226123e177e35269b2894aadce642c",
       "sourceUuid": "15890c99-0aff-445e-a5e9-bf872abf7dcf",
       "registryRowId": "d05d1c64-179b-430b-92d4-9e04ddb8f127"
     },
@@ -1667,7 +1667,7 @@
       "id": "RG-0157",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0157-rejected-guest-cannot-read.spec.ts",
-      "sourceSha256": "83fa1fe2ac59ae12c34c4f9a69f5f69c90af378999d30d4e44f408dc76e31ac6",
+      "sourceSha256": "7a49c723f428062e92cf3c766cf7172a6e8d23cf76cfd54209cd117ebf2de6d0",
       "sourceUuid": "0d93fbef-e070-44ad-80af-665e8664fd2f",
       "registryRowId": "6f309b21-e050-4e44-9c97-81612382c868"
     },

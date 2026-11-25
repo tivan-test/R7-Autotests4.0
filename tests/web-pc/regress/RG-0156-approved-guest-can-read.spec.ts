@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { openGroup } from '../fixtures/conferences/group';
 import { chatHeader } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
-import { withInvitation } from '../fixtures/group-permissions/access-with-rendered-message';
+import { withInvitation } from '../fixtures/group-permissions/revisions/363307cce397a7b7/access-with-rendered-message';
 
 test('RG-0156 Открыть доступ П3 после принятия заявки', {
   tag: ['@regress', '@accounts-3'],

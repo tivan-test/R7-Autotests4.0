@@ -2,7 +2,7 @@
 // Редакция: 9f869834a172e9dec04e9dd24a80e5e540caf59fc7c11332a7718c56b6a954c2
 import { expect, test } from '@playwright/test';
 import { groupTile } from '../fixtures/conferences/group';
-import { withInvitation } from '../fixtures/group-permissions/access-with-rendered-message';
+import { withInvitation } from '../fixtures/group-permissions/revisions/363307cce397a7b7/access-with-rendered-message';
 
 test('RG-0157 Проверить отсутствие доступа у П3 после отказа в заявке', {
   tag: ['@regress', '@accounts-3'],

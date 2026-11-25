@@ -19,7 +19,7 @@ export function savedRunDirectory(operationId: string): string {
 const complete = (status: string) => ['passed', 'failed', 'timedOut'].includes(status);
 const labels = { passed: 'прошёл', failed: 'упал', timedOut: 'истекло время', interrupted: 'прерван',
   missing: 'нет результата', skipped: 'пропущен', blocked: 'заблокирован' };
-const clean = (value: string) => redactor([juxtToken()])(redact(value)).replace(/[&<>\x60*_\[\]!]/g, char =>
+const clean = (value: string) => redactor([juxtToken()])(redact(value)).replace(/[\\&<>\x60*_\[\]!]/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char] ?? '\\' + char);
 const nameOf = (date: string) => new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short',

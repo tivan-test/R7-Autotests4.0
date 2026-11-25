@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { JuxtAccessDenied } from '../runner/juxt';
 import { journalDocument } from '../runner/journal-document';
 import { RunJuxt, sameReport } from '../runner/juxt-run';
-import { publishSaved, readPublication } from '../runner/publish-run';
+import { expectedReportBodies, publishSaved, readPublication } from '../runner/publish-run';
 import { saveRunResult, type RunResult } from '../runner/run-result';
 import manifest from '../catalog/web-pc.json';
 
@@ -351,4 +351,62 @@ test('resume attaches screenshots to an existing report created by the previous 
     expect(f.client.docs).toHaveLength(1);
     expect(doc.markdown).toContain('data:image/png;base64,');
   } finally { f.cleanup(); }
+});
+
+test('Juxt returns Markdown escapes inside ordinary report identifiers as text in plain and illustrated journals', () => {
+  const label = 'TEST\\_Анонс\\_38';
+  const literal = 'TEST\\\\\\_файл';
+  const url = 'https://runner.test/facts_a?test=3';
+  const caption = label + ', ' + literal + ' — ошибка. ' + url;
+  const observed = 'TEST_Анонс_38, TEST\\_файл — ошибка. ' + url;
+  const image = '![Сбой](data:image/png;base64,' + tinyPng + ')';
+  const plain = '## Результат\n\n' + caption;
+  const illustrated = plain + '\n\n' + image;
+  expect(sameReport('## Результат\n\n' + observed, plain)).toBe(true);
+  const native = readNativeMarkdown(JSON.parse(journalDocument(illustrated)));
+  expect(native).toContain(observed);
+  expect(sameReport(native, illustrated)).toBe(true);
+  for (const changed of [
+    native.replace('TEST\\_файл', 'TEST_файл'),
+    native.replace('Анонс_38', 'Анонс_39'),
+    native.replace('ошибка', 'успех'),
+    native.replace(url, 'https://runner.test/facts\\_a?test=3'),
+    native.replace(url, url + '0'),
+    native.replace(tinyPng, 'AAA'),
+  ]) expect(sameReport(changed, illustrated)).toBe(false);
+  expect(sameReport('TEST_файл', 'TEST\\\\\\_файл')).toBe(false);
+  expect(sameReport('TEST\\_файл', 'TEST_файл')).toBe(false);
+  expect(sameReport('https://runner.test/TEST_файл', 'https://runner.test/TEST\\_файл')).toBe(false);
+  expect(sameReport('[ссылка](/TEST_файл)', '[ссылка](/TEST\\_файл)')).toBe(false);
+  expect(sameReport('`TEST_файл`', '`TEST\\_файл`')).toBe(false);
+});
+
+test('journal producer preserves native literal backslashes before underscores in plain and illustrated reports', () => {
+  const f = fixture();
+  try {
+    addScreenshot(f.dir);
+    const result: RunResult = JSON.parse(readFileSync(join(f.dir, 'result.json'), 'utf8'));
+    const slash = '\\';
+    const facts = [0, 1, 2, 3].map(n => 'TEST' + slash.repeat(n) + '_Файл' + n);
+    result.diagnostics = [facts.join(', ') + ' C:' + slash + 'тест'];
+    const [plain, illustrated] = expectedReportBodies(f.dir, result);
+    for (const markdown of [plain, illustrated]) {
+      const native = readNativeMarkdown(JSON.parse(journalDocument(markdown)));
+      expect(native).toContain('C:' + slash + 'тест');
+      expect(sameReport(native.replace('C:' + slash, 'C:'), markdown)).toBe(false);
+      for (const [n, fact] of facts.entries()) {
+        expect(native).toContain(fact);
+        if (n) expect(sameReport(native.replace(fact, 'TEST' + slash.repeat(n - 1) + '_Файл' + n), markdown)).toBe(false);
+      }
+      expect(sameReport(native, markdown)).toBe(true);
+    }
+  } finally { f.cleanup(); }
+});
+
+test('large inline PNG does not interrupt verification of text following the image', () => {
+  const image = '![Сбой](data:image/png;base64,' + 'A'.repeat(2 * 1024 * 1024) + ')';
+  const report = image + '\n\nTEST\\_Итог';
+  const actual = readNativeMarkdown(JSON.parse(journalDocument(report)));
+  expect(sameReport(actual, report)).toBe(true);
+  expect(sameReport(actual.replace('TEST_Итог', 'TEST_Другой'), report)).toBe(false);
 });

@@ -8,7 +8,22 @@ export class CurrentRowDeferred extends Error {
 export function sameReport(actual: string, expected: string) {
   const normalize=(value: string)=>value.replace(/\r\n?/g,'\n').replace(/^[*+] /gm,'- ')
     .replace(/(?<![!\\])\[(https?:\/\/[^\s[\]()<>\\]+)\]\(\1\)/g,'$1').replace(/\s+/g,' ').trim();
-  return normalize(actual)===normalize(expected);
+  const readback=normalize(actual);
+  if (readback===normalize(expected)) return true;
+  // Juxt may emit decoded inline text. Preserve code, link destinations, and real backslashes.
+  const rendered = expected.split('\n\n').map(block => {
+    // Image paragraphs contain the full base64 file; their bytes must match verbatim.
+    if (block.startsWith('![') && block.includes('](data:image/png;base64,') && block.endsWith(')')) return block;
+    return block.replace(
+      /(`+)[\s\S]*?\1|\]\((?:\\.|[^()\\\s]|\([^()]*\))*\)|https?:\/\/[^\s<>]+|(?<=[\p{L}\p{N}])\\+_(?=[\p{L}\p{N}])|\\\\/gu,
+      part => {
+        if (part === '\\\\') return '\\';
+        if (part.startsWith('\\')) return '\\'.repeat(Math.floor((part.length - 1) / 2)) + '_';
+        return part;
+      },
+    );
+  }).join('\n\n');
+  return readback===normalize(rendered);
 }
 export const journalUrl = (id: number) => `https://juxtaboard.com/projects/${PROJECT}/navigator?explorerMode=docs&docId=${id}`;
 

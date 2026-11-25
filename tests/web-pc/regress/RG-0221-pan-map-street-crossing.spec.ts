@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 70eeabe3-8f2a-4052-a588-d0294182d010
 // Редакция: 2b78f30bdb13a2586edb3d38a6e593444e40b1ba28329dfa707a0f8da4bbc4df
 import { expect, test } from '@playwright/test';
-import { withMap, distance } from '../fixtures/saved-attachments/map';
+import { withMap, distance } from '../fixtures/saved-attachments/revisions/d6ce8449858ad949/map';
 
 test('RG-0221 Перемещение карты перетаскиванием', {
   tag: ['@regress', '@accounts-1'],

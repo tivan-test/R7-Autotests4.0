@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 76bd6057-dbf1-4638-a381-705fe376b0b2
 // Редакция: 97fe26fd4b82bfcfbda92878a906e98b5d8fd247b3f15f4af916d9d4199e2dd1
 import { expect, test } from '@playwright/test';
-import { withMap, distance } from '../fixtures/saved-attachments/map';
+import { withMap, distance } from '../fixtures/saved-attachments/revisions/d6ce8449858ad949/map';
 
 test('RG-0222 Выбор другого адреса меткой', {
   tag: ['@regress', '@accounts-1'],

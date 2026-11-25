@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 7415cf24-95f8-4c73-b2d0-4c858cdf7474
 // Редакция: 84973241d17c90e9a9bf99a74ef2e4ab5adb8244c73810b4a74d184357edce3c
 import { expect, test } from '@playwright/test';
-import { withMap, distance } from '../fixtures/saved-attachments/map';
+import { withMap, distance } from '../fixtures/saved-attachments/revisions/d6ce8449858ad949/map';
 
 test('RG-0223 Положение метки после изменения масштаба', {
   tag: ['@regress', '@accounts-1'],

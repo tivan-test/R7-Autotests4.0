@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { withGroupForm } from '../fixtures/creation-options/group-creation';
 import { groupTile } from '../fixtures/conferences/group';
-import { loadedChats } from '../fixtures/group-details/double-create';
+import { loadedChats } from '../fixtures/group-details/revisions/e46747c0da96503e/double-create';
 
 test('RG-0135 Отменить заполненную форму без создания группы', {
   tag: ['@regress', '@accounts-1'],

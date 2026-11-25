@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 5cd829d9-3d64-4521-ae7f-09225aa38bb9
 // Редакция: 44195d9363e23eaf932820d400ee877853ab1ed7c88d8a8544240297a1079e25
 import { expect, test } from '@playwright/test';
-import { withMap, distance } from '../fixtures/saved-attachments/map';
+import { withMap, distance } from '../fixtures/saved-attachments/revisions/d6ce8449858ad949/map';
 
 test('RG-0219 Увеличение масштаба карты', {
   tag: ['@regress', '@accounts-1'],

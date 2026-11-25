@@ -1339,7 +1339,7 @@
       "id": "RG-0135",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0135-cancel-named-group.spec.ts",
-      "sourceSha256": "6bd766abe9778584556ef0083f9f9773e67352a9c639686f0f8805603b9cb438",
+      "sourceSha256": "07ec55ca0bf0f3e9da959f00b2c9b1600239c8f15831c7209423f36bb88e58a0",
       "sourceUuid": "07619fbb-dce1-49c0-8277-eb8f8072d4b5",
       "registryRowId": "5d8afeb9-3034-46be-b486-4055a58d9cc7"
     },
@@ -2227,7 +2227,7 @@
       "id": "RG-0219",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0219-zoom-in-street-crossings.spec.ts",
-      "sourceSha256": "01ae10abdae5b278c8e4059c222b8c0159406a0ad846e76aba33c51df448419f",
+      "sourceSha256": "ba6b947f2fbf1e49d985adf83315c7fe97a88932b81c27d02ade1749a682d796",
       "sourceUuid": "5cd829d9-3d64-4521-ae7f-09225aa38bb9",
       "registryRowId": "960f9048-f0b3-4de7-ab55-8e544dae958a"
     },
@@ -2235,7 +2235,7 @@
       "id": "RG-0220",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0220-zoom-out-street-crossings.spec.ts",
-      "sourceSha256": "de5c33d71db2020f263491f6058cea5d25a78ca415c1ff4ac1e38ebdf67fb9d6",
+      "sourceSha256": "e5ba54735d74667302f960f8179ea53e7588b3051ffabc3400b1d299192be149",
       "sourceUuid": "1c8de571-f004-4e2e-a0e4-4734386b13eb",
       "registryRowId": "cb163927-8593-47a8-89ad-5285894ec613"
     },
@@ -2243,7 +2243,7 @@
       "id": "RG-0221",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0221-pan-map-street-crossing.spec.ts",
-      "sourceSha256": "22d9c45657e48bbf88896bd1b9131e8c5e0c36e4eba185d0a36946deae93d5aa",
+      "sourceSha256": "c75dcb26904d73becbcc2688c949deb0e73d075bef23e18e0e54db5bc30e4f4d",
       "sourceUuid": "70eeabe3-8f2a-4052-a588-d0294182d010",
       "registryRowId": "581b2ebe-08fc-4508-a732-09185b806617"
     },
@@ -2251,7 +2251,7 @@
       "id": "RG-0222",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0222-drag-marker-to-neighbor-street.spec.ts",
-      "sourceSha256": "4be112c44d3607536ab8fe5833202b7bbd32bd94b38bfcf87cf6a2f593dd093b",
+      "sourceSha256": "6313171a9efbf404e131cb808e1ef6ceaf6a4758129c0eaa2b060a57aa19976e",
       "sourceUuid": "76bd6057-dbf1-4638-a381-705fe376b0b2",
       "registryRowId": "c8264916-3c8b-4c1e-96b7-e0395be2c5a8"
     },
@@ -2259,7 +2259,7 @@
       "id": "RG-0223",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0223-marker-stays-on-public-landmark.spec.ts",
-      "sourceSha256": "e249a3f7e87bd3e03c3fa4a8b4a47e9ada489388216c0a9337da5580d500b843",
+      "sourceSha256": "97095b2ba6691c14f57cde41aca802b77bb1170508a2957b8a39085321f543bc",
       "sourceUuid": "7415cf24-95f8-4c73-b2d0-4c858cdf7474",
       "registryRowId": "8f7fdd3b-fe94-4f74-8011-488ecbbb4649"
     },
@@ -2267,7 +2267,7 @@
       "id": "RG-0224",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0224-cancel-moved-marker.spec.ts",
-      "sourceSha256": "02028127ad4d75f27561c9fff7d628a0c9702890297b4d8c636c9d3d58555d8e",
+      "sourceSha256": "d8eaf10f11e40968fce2a3f2ef0cc8008291ca65ddba5ee9b905dc4f27582b68",
       "sourceUuid": "86c6719a-36f1-4f88-ab9b-c567978fb6d0",
       "registryRowId": "9060f681-63c4-4a90-a1da-03982a5d0faf"
     },

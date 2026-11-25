@@ -2035,7 +2035,7 @@
       "id": "RG-0198",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0198-new-group-message-time.spec.ts",
-      "sourceSha256": "c95699ebc39fe7e16361169d388b3ac151a15e4585ac3af41408297032705fef",
+      "sourceSha256": "2ef945d141d7df8089c1d341742dd248ab123abd6d15bf09098929d058fe8192",
       "sourceUuid": "783886d0-d882-40a1-9daa-16db0e367f85",
       "registryRowId": "c2c4fdd3-bf7b-42e4-a94a-49c0af89a0d4"
     },
@@ -2051,7 +2051,7 @@
       "id": "SM-0126",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0126-reply-to-group-question.spec.ts",
-      "sourceSha256": "656db376f6227b7691c05e7c02d4723a5324dcaf75b18667d766eec6df174291",
+      "sourceSha256": "d0ed82c1d9e99f2af743a080301ccd13e29f27037390f57f4ac9b6fbfb7de011",
       "sourceUuid": "a4e92320-0c44-4cf6-99b5-a27ab0bb2269",
       "registryRowId": "cee80b64-5873-4d0b-be9b-ad2156f8a72f"
     },
@@ -2059,7 +2059,7 @@
       "id": "RG-0199",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0199-open-group-message-delete-dialog.spec.ts",
-      "sourceSha256": "78c81f4afd33e9453aceda327b3e33370470a5ee52634aab5f5b0d4d5ba73e48",
+      "sourceSha256": "2263d51e564a7d814294c9221714c230f063cae0406d544eeb958ad5bb5960de",
       "sourceUuid": "27bfe7be-3281-4af7-8bf2-4ed63322eb5c",
       "registryRowId": "0c7a3c2c-2bcc-4839-8f43-bf01406e9d06"
     },
@@ -2075,7 +2075,7 @@
       "id": "RG-0201",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0201-open-group-pin-dialog.spec.ts",
-      "sourceSha256": "0419bdcf29ea980132b44734f3532b73d6dd2c34dc56be601978ed44be65e6aa",
+      "sourceSha256": "7ca1ca3b87df2a7971fa07360c1cb5d521fae623bed9cd4ca941a02d4dd3859a",
       "sourceUuid": "86c73cbc-b81e-4a44-bb9c-2e21dfdf9883",
       "registryRowId": "40ab5a57-dd31-4f24-b5f5-d4f97dfa9b76"
     },

@@ -17,9 +17,12 @@ test('SM-0126 Выбрать сообщение для ответа и увид�
     await test.step('1. Выбрать «Ответить».', async () => {
       await message.option('Ответить').click();
       // Ожидание 1: После шага 1 над редактором показано выбранное сообщение.
-      const quote = peer.getByTestId('chat-main').getByTestId('message-reply').filter({ hasText: question });
-      await expect(quote).toBeVisible();
-      await expect(quote.getByTestId('message-reply-user-name')).toHaveText(participantName(1));
+      const quotes = peer.getByTestId('chat-main').getByText(question,{exact:true}).filter({visible:true});
+      await expect.poll(() => quotes.evaluateAll((texts,author) => texts.some(text => {
+        const preview=text.closest('[class^="replyAttachment__"]');
+        return preview && [...preview.querySelectorAll('[class^="content__"] > :first-child')]
+          .some(name => name.checkVisibility({visibilityProperty:true,opacityProperty:true}) && name.textContent?.trim()===author);
+      }),participantName(1))).toBe(true);
       await expect(message.editor).toBeEditable();
     });
   });

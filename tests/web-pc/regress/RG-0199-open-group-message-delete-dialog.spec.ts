@@ -9,11 +9,12 @@ import { groupMessage } from '../fixtures/group-messages/rendered-group-message'
 test('RG-0199 Открыть подтверждение удаления группового сообщения', {
   tag: ['@regress', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
-  await withTestGroup(browser, page, testInfo, async () => {
+  await withTestGroup(browser, page, testInfo, async peer => {
     const text = 'TEST_' + crypto.randomUUID();
     await sendGroupText(page, text);
+    await expect(groupMessage(peer,text).row).toBeVisible();
     const message = groupMessage(page, text);
-    await message.openMenu();
+    await message.row.getByTestId('message-bubble').click({button:'right'});
     const modal = page.getByTestId('modal').filter({ visible: true });
     await expect(modal).toBeHidden();
     await withTestCleanup({ page, testInfo, cleanup: async () => {
@@ -21,7 +22,9 @@ test('RG-0199 Открыть подтверждение удаления гру�
       await expect(modal).toBeHidden();
     } }, async () => {
       await test.step('1. Выбрать «Удалить» в меню этого сообщения.', async () => {
-        await message.option('Удалить').click();
+        const option=message.menu.getByTestId('context-menu-item').and(page.locator('[data-option="delete"]'));
+        await expect(option).toHaveText('Удалить');
+        await option.click();
         // Ожидание 1: После шага 1 открыто подтверждение удаления сообщения.
         await expect(modal).toBeVisible();
         await expect(modal.getByText('Вы уверены, что хотите удалить это сообщение?', { exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка c763f0f2-ed67-4d9c-845b-86ffc856add1
 // Редакция: 792ff04c914f36bca5da60d433553fb7ce0be922a840d70b0598241df6a46aed
 import { expect, test } from '@playwright/test';
-import { withClosedGroup } from '../fixtures/group-reactions/closed-group';
+import { withClosedGroup } from '../fixtures/group-reactions/revisions/9a9c1f39cf3656bd/closed-group';
 import { participantName } from '../fixtures/calls-and-stickers/call';
 import { openGroup } from '../fixtures/conferences/group';
 

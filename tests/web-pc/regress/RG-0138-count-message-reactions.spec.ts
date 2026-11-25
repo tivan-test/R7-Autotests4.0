@@ -1,8 +1,8 @@
 // Источник: Ввод ручных tests, строка 13ec626a-1702-4aa9-8b38-7dcb17197ba2
 // Редакция: 892de6d276797da30a83c9ec425acbeec22285a3ae8934c0b1a8129325950bad
 import { expect, test } from '@playwright/test';
-import { withClosedGroup, controlMessage } from '../fixtures/group-reactions/closed-group';
-import { prepareDetails, openDetails } from '../fixtures/group-reactions/details';
+import { withClosedGroup, controlMessage } from '../fixtures/group-reactions/revisions/9a9c1f39cf3656bd/closed-group';
+import { prepareDetails, openDetails } from '../fixtures/group-reactions/revisions/a27092d9f5b9bdbf/details';
 
 test('RG-0138 Общий счётчик реакций в подробностях сообщения', {
   tag: ['@regress', '@accounts-2'],

@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка d2d50d7c-4ab6-46f3-a7b3-9e0b5fe98660
 // Редакция: 408bc5d70a512fd0d7bbd1720c75ff043a3897eba248ea117270912b805fc8de
 import { expect, test } from '@playwright/test';
-import { withRoleGroup,roleIcon } from '../fixtures/selected-members/participants';
+import { withRoleGroup,roleIcon } from '../fixtures/selected-members/revisions/6c4e7f7d9015f593/participants';
 import { participantName } from '../fixtures/calls-and-stickers/call';
 import { infoPanel,openGroup,thirdName } from '../fixtures/conferences/group';
 import { closeOptionalInvite } from '../fixtures/creation-options/group-creation';

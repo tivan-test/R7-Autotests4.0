@@ -1,6 +1,7 @@
 // Источник: Ввод ручных tests, строка 352b42e7-36a0-4c22-8298-fd062a21d827
 // Редакция: 55c123b81d17d08d8584c034a4c015b111f9dcaf9bbdffd848244cb73f043b7d
 import { expect, test } from '@playwright/test';
+import { openParticipantsStep } from '../fixtures/member-selection/open-participants-step';
 import { withGroupForm } from '../fixtures/creation-options/group-creation';
 import { controls } from '../fixtures/member-selection/participant-controls';
 
@@ -8,7 +9,7 @@ test('RG-0273 Проверить недоступность кнопки «До�
   tag: ['@regress', '@accounts-1'],
 }, async ({ page }, testInfo) => {
   await withGroupForm(page, testInfo, async f => {
-    await f.members();
+    await openParticipantsStep(f);
     const ui = controls(page, f.form);
     await ui.addPhone.click();
     await expect(ui.phone).toHaveValue('');

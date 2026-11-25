@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка c918719b-903f-4f7c-806e-aac26344c83d
 // Редакция: 6a3c31ab7dd3c3ec2399d3fa804a292e193b0aba37294ea8c0985aaff6eac019
 import { expect, test } from '@playwright/test';
-import { withMembers,openPhone,closePhone } from '../fixtures/selected-members/participants';
+import { withMembers,openPhone,closePhone } from '../fixtures/selected-members/revisions/6c4e7f7d9015f593/participants';
 
 test('RG-0153 Убедиться, что участника нельзя добавить по номеру из одних букв', {
   tag: ['@regress', '@accounts-1'],
@@ -16,8 +16,8 @@ test('RG-0153 Убедиться, что участника нельзя доб�
     await test.step('3. Нажать «Отменить».', async () => {
       await closePhone(ui);
       // Ожидание 2: После шага 3 в выбранных участниках телефонной записи нет.
-      await expect(f.search).toBeVisible(); await expect(ui.count).toHaveText('0');
-      await expect(ui.chip('TEST_Номер')).toBeHidden(); await ui.selection([]);
+      await expect(f.search).toBeVisible();
+      await expect(ui.chip('TEST_Номер')).toBeHidden(); await expect(ui.chips).toHaveCount(0);
     });
   });
 });

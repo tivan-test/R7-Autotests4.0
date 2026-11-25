@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 380f88e2-8179-4795-9ce3-8e44e090090c
 // Редакция: 34a5a40949d05c9bef4e6d06717755648a7953e08e2d67532e9bd60fedd5901f
 import { expect, test } from '@playwright/test';
-import { withFavoriteNote } from '../fixtures/saved-messages/favorites';
+import { withFavoriteNote } from '../fixtures/saved-messages/owned-favorite-note';
 
 test('RG-0208 Подтвердить удаление выбранной заметки', {
   tag: ['@regress', '@accounts-1'],
@@ -16,6 +16,7 @@ test('RG-0208 Подтвердить удаление выбранной зам�
       await expect(f.remove).toBeHidden();
       await expect(page.getByTestId('messages-list')).toBeVisible();
       await expect(f.note.row).toHaveCount(0);
+      f.removed();
     });
   });
 });

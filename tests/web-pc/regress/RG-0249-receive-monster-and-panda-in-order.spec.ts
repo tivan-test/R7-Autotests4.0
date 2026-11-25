@@ -3,14 +3,15 @@
 import { expect, test } from '@playwright/test';
 import { withPair } from '../fixtures/calls-and-stickers/call';
 import { peerView } from '../fixtures/chat-map/new-private-message';
-import { withStickers, stickerImage } from '../fixtures/personal-messages/sent-sticker';
+import { stickerImage } from '../fixtures/personal-messages/revisions/ced2697c23d8abcc/sent-sticker';
+import { withOrderedStickers } from '../fixtures/personal-messages/ordered-sticker-selection';
 
 test('RG-0249 Получить у П2 стикеры MONSTER и PANDA в порядке отправки', {
   tag: ['@regress', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
   await withPair(browser, page, async peer => {
     const history = await peerView(peer);
-    await withStickers(page, testInfo, '', async f => {
+    await withOrderedStickers(page, testInfo, async f => {
       const monster = await f.select('MONSTER');
       await monster.press();
       const panda = await f.select('PANDA');

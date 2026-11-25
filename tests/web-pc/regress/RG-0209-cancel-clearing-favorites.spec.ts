@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка cc694570-06c1-4e6c-a292-365b0d0166cd
 // Редакция: f6b1fa8ed7387c0894a71b9201f2d2e9c370f31915d5fb54051c7825201dbede
 import { expect, test } from '@playwright/test';
-import { withFavoriteNote, favoriteInformation, clearWarning } from '../fixtures/saved-messages/retained-favorite-note';
+import { withFavoriteNote, favoriteInformation, clearWarning } from '../fixtures/saved-messages/owned-favorite-note';
 
 test('RG-0209 Отменить очистку и проверить сохранение заметки', {
   tag: ['@regress', '@accounts-1'],
@@ -18,7 +18,7 @@ test('RG-0209 Отменить очистку и проверить сохран
       await expect(panel.getByTestId('chat-info-panel-favorites-info')).toContainText('Избранное');
       await expect(page.getByTestId('chat-main').getByTestId('messages-list')).toBeVisible();
       await expect(f.note.content).toBeVisible();
-      await expect(f.note.content).toHaveText(f.text);
+      await f.note.assertText();
     });
   });
 });

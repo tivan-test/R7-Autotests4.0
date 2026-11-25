@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 9b62e517-9843-41d6-8280-44dde00a1edc
 // Редакция: 5035400cc7315b2fdd7bf3aa2627ccf7f9c8accfa0e0fe711ded445f98ba3986
 import { expect, test } from '@playwright/test';
-import { withBroadcastList } from '../fixtures/saved-messages/group-broadcast';
+import { withBroadcastList } from '../fixtures/saved-messages/owned-broadcast';
 
 test('RG-0206 Увидеть недоступную кнопку сохранения трансляции без URL и ключа', {
   tag: ['@regress', '@accounts-1'],

@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 689218d1-619d-42c8-bd33-bdd05c7257b3
 // Редакция: dbd04b25a3d30a73ddfdb1ea3eb5a6d4b375381285cf89b79b4f474f4fa039f8
 import { expect, test } from '@playwright/test';
-import { withMembers } from '../fixtures/selected-members/participants';
+import { withMembers } from '../fixtures/selected-members/revisions/6c4e7f7d9015f593/participants';
 
 test('RG-0144 Открыть предупреждение при пустом выборе участников', {
   tag: ['@regress', '@accounts-1'],

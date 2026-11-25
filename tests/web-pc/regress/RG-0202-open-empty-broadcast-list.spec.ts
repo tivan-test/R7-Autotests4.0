@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 735323d6-96d0-4818-9268-29b12b686999
 // Редакция: d3052bfcdadc51ec17abd479761136636fe6409ad35d3ee613992a54c669410f
 import { expect, test } from '@playwright/test';
-import { withBroadcastList } from '../fixtures/saved-messages/group-broadcast';
+import { withBroadcastList } from '../fixtures/saved-messages/owned-broadcast';
 import { editor } from '../fixtures/group-files/settings';
 import { channelWizard } from '../fixtures/chat-dialogs/channel-wizard';
 

@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 10fec03b-639a-4f25-a43b-2f08a2ccff02
 // Редакция: df4b224f40d7304885d46ae44a1bc8e6ee9affbfb097fce1093c028c6bcc0cc9
 import { expect, test } from '@playwright/test';
-import { withBroadcastList } from '../fixtures/saved-messages/group-broadcast';
+import { withBroadcastList } from '../fixtures/saved-messages/owned-broadcast';
 
 test('RG-0203 Отменить создание конфигурации и вернуться к пустому списку трансляций', {
   tag: ['@regress', '@accounts-1'],

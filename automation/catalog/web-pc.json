@@ -1363,7 +1363,7 @@
       "id": "RG-0141",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0141-call-reaction-when-chat-disabled.spec.ts",
-      "sourceSha256": "f447633cb2213f28d1b9724d61192963aa87c21f3cda30faa5bac3b3ad47e6b5",
+      "sourceSha256": "b815b0c89844db1a79cd9c5970fe2e94c283319a681ff486ec54a73a2d209421",
       "sourceUuid": "1967995d-6f3f-4596-b525-27a232846431",
       "registryRowId": "915601ce-44f0-4dab-af85-c9ee73feea9d"
     },
@@ -1371,7 +1371,7 @@
       "id": "RG-0137",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0137-chat-reaction-when-call-disabled.spec.ts",
-      "sourceSha256": "680e79003089bdef67807231782344d4eab2d9f44d4776667928295d99d66c37",
+      "sourceSha256": "5c26bf7ad9e9a964fd3c7b84c8d8ea9639fc7a89e783a0b343f248935f1ab860",
       "sourceUuid": "11fb0b24-f508-4f81-97f2-9cb81c6ce9c7",
       "registryRowId": "4bab4d41-15a5-433e-af84-8c67fb63424c"
     },
@@ -1379,7 +1379,7 @@
       "id": "RG-0138",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0138-count-message-reactions.spec.ts",
-      "sourceSha256": "08edf42856c3047bb637bfe5c0ddafb1addb548c0b8e771f514c962ba877c9dd",
+      "sourceSha256": "3756d09794e7595cb5ce92654371a2ba810664228376524fdaf9e9b460b22573",
       "sourceUuid": "13ec626a-1702-4aa9-8b38-7dcb17197ba2",
       "registryRowId": "71afadb2-5cd8-48aa-aa8f-f291dd87719d"
     },
@@ -1387,7 +1387,7 @@
       "id": "RG-0139",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0139-filter-reaction-authors.spec.ts",
-      "sourceSha256": "f57ac552d815cd21dc1d3ea52d644743f9f21bd7e3da4bf799de291e7bbf1b95",
+      "sourceSha256": "3a42b51fefc277484df42341d629946967b7efecfe62a042fd1763e800b30f18",
       "sourceUuid": "5185be9e-d731-424e-ba7d-7f2a5911cddf",
       "registryRowId": "05d3b43b-d16c-4c47-83f2-2fe120b10f00"
     },
@@ -1395,7 +1395,7 @@
       "id": "RG-0140",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0140-chat-reaction-prohibited.spec.ts",
-      "sourceSha256": "1db6d860361f11387ab3a47399fa9ca8e69d38d25e35f5263bda1f98a206f100",
+      "sourceSha256": "da5a1a9a4366dd9882d7187c0a16dbf3995c86c94d1eafe1cdfa76fe13794134",
       "sourceUuid": "5bc4cce3-50a5-4843-8f83-379105813f67",
       "registryRowId": "91a6bb7c-2263-4ace-b9f0-bd9ebfe124b5"
     },
@@ -1403,7 +1403,7 @@
       "id": "RG-0142",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0142-call-reaction-prohibited.spec.ts",
-      "sourceSha256": "2f79651f646e5201530cfcf3ca6d4270d0af4b08a9a4e767ef92315d4113a2af",
+      "sourceSha256": "8adad3e0aedec0aefcf0fb93f8f5cfbc4c5a9608e82a1e37547644b01890c6e5",
       "sourceUuid": "6dce1714-68ff-4b07-bc63-3f96f8fdcb4a",
       "registryRowId": "f6cdff14-9de4-4e6c-a7d4-25caf14ef299"
     },
@@ -1411,7 +1411,7 @@
       "id": "SM-0102",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0102-group-created-system-record.spec.ts",
-      "sourceSha256": "84de0ab8cb4cf418b2b702682f225b48129dcf3fa2d11ac18a6540a7ee2b1e6c",
+      "sourceSha256": "99aa13e4bccce8ea6bd15c4e5594d82405c69215843606dc7936ccce65d836a7",
       "sourceUuid": "c763f0f2-ed67-4d9c-845b-86ffc856add1",
       "registryRowId": "9e567235-bd8e-4dd2-9801-e6ec90519359"
     },
@@ -1419,7 +1419,7 @@
       "id": "SM-0103",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0103-cancel-closed-group-removal.spec.ts",
-      "sourceSha256": "fd6d2ac8dd14d993b8c0928bd6536f22b29c378058e1c8c26935c395111bdb43",
+      "sourceSha256": "159e3b79fd17fe17d27f649fea6a8c959519944b52c88b46fc9fe06953fa7e4a",
       "sourceUuid": "dbee0586-2c4a-4298-9df6-a96671fba0f9",
       "registryRowId": "6d183309-9319-461f-8193-f2e5f5af7f28"
     },
@@ -1427,7 +1427,7 @@
       "id": "SM-0104",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0104-owner-observes-closed-group-deletion.spec.ts",
-      "sourceSha256": "703c95a7a3b67453cf294c47ae2ac61e74823b13961b14212974828f28b61ac8",
+      "sourceSha256": "bfc2d6afd6b00f65e9c9c1d3f6e4e0dbdc5097fbbed32749b933f490bb25298c",
       "sourceUuid": "1e64ce5b-bbeb-4d2a-a603-d784636ae4ce",
       "registryRowId": "cf904b53-5979-43d6-8fdf-852315560a4e"
     },
@@ -1435,7 +1435,7 @@
       "id": "SM-0105",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0105-peer-observes-closed-group-deletion.spec.ts",
-      "sourceSha256": "640c8bcb3ebe51452d1f274ecf13401d19ce4d863c378cc0cda139c29407e9ff",
+      "sourceSha256": "2fd1a99f79157fd5175dc3a6cacc6756020bb295237de845555bcd3e40b8c3e9",
       "sourceUuid": "4de35458-f9a6-438b-97d7-641dfa86fc71",
       "registryRowId": "f5a2f91c-2ea4-41a1-bba4-a7d1b568cb78"
     },
@@ -1475,7 +1475,7 @@
       "id": "RG-0144",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0144-only-owner-warning.spec.ts",
-      "sourceSha256": "e5760100cc4fd10cf82271c73fe48cb8141cb6520b26cd04f70eeb904eee6a68",
+      "sourceSha256": "201db7cf5d64207f798268da58b42e8b023773178296bfcfea566a596f17b51d",
       "sourceUuid": "689218d1-619d-42c8-bd33-bdd05c7257b3",
       "registryRowId": "616fc5d8-b721-4459-8f18-d2fbb573ae9d"
     },
@@ -1483,7 +1483,7 @@
       "id": "RG-0145",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0145-cancel-empty-phone-form.spec.ts",
-      "sourceSha256": "082a5e36edc9831ef49343b65ef4690d63fc318aed76ac768e3f10af06a01f90",
+      "sourceSha256": "1acf819b2f2b1ab3150455cb8bae47b2ea6618a1e048de3ab74e921ab00b1c09",
       "sourceUuid": "cf0de147-79a8-4ae8-96a2-752b3a7a464d",
       "registryRowId": "2eb7890e-8d7f-46cc-b980-9098b06b669d"
     },
@@ -1491,7 +1491,7 @@
       "id": "RG-0146",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0146-replace-contact-search-with-missing.spec.ts",
-      "sourceSha256": "2efd47e994179f099863c2e82f11f78c8ccedb3393608cf94078de457da8b967",
+      "sourceSha256": "6f73ecdb98043e3844a0417670c647d23eaa63773e19bda4d76ea039006a1dbb",
       "sourceUuid": "38907f48-6ce5-4717-9f00-5e225a51db95",
       "registryRowId": "417b51a5-9986-44cc-8528-d97340e5b5f6"
     },
@@ -1499,7 +1499,7 @@
       "id": "RG-0147",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0147-clear-missing-contact-search.spec.ts",
-      "sourceSha256": "6d57a4677d5a59140d55333e1befcc7b02cbb4724b12ba8c95e0080d7df73f5b",
+      "sourceSha256": "e106eb156351da1e1aa392f90f8bac1356a2094637fd67e0808b5dc0aee35475",
       "sourceUuid": "5bca0d92-d866-4901-a7e7-cd17b4cd3579",
       "registryRowId": "5415f64b-9942-4752-aacf-97f0a95659ba"
     },
@@ -1507,7 +1507,7 @@
       "id": "RG-0148",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0148-choose-peer-updates-count.spec.ts",
-      "sourceSha256": "72ec70d7443e96942dee190e3d7ed6a887518a4f3ca46d0149f26ea0e1e78abb",
+      "sourceSha256": "fee2e837a831a94b97abf334eed19e478699aaadb94dd20ed660ba88a3cee116",
       "sourceUuid": "121f358a-9bbb-4ef6-98d1-9c3e305f75d8",
       "registryRowId": "836da65e-92d8-448a-9bcc-50834c6d198a"
     },
@@ -1515,7 +1515,7 @@
       "id": "RG-0149",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0149-deselect-third-updates-count.spec.ts",
-      "sourceSha256": "969ff827d1186897b71a069426e9b07bf29dfecdcbd873605fd85bd762b417a5",
+      "sourceSha256": "6ebb664e57963ff671dfeb2da8617a0c921824530000bf55782d897b99018f20",
       "sourceUuid": "8ea1a0b3-c496-452b-b9f1-3b9f986b0171",
       "registryRowId": "91a2bffa-341d-4422-a810-a6630032516a"
     },
@@ -1523,7 +1523,7 @@
       "id": "RG-0150",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0150-excluded-contact-does-not-receive-group.spec.ts",
-      "sourceSha256": "183e52ca016f20855aeab671df7df08c31a6e12547e979f04caf1673ec3a082f",
+      "sourceSha256": "66c24bc2977601bb64a2e601a54466aa998365a622fb9396930b708eee11e531",
       "sourceUuid": "fbf18f25-885e-4524-a039-983729f63202",
       "registryRowId": "98941239-136f-4bb8-9e12-d941955504fd"
     },
@@ -1531,7 +1531,7 @@
       "id": "RG-0151",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0151-created-member-crowns.spec.ts",
-      "sourceSha256": "6bf8eebef653c82e984f0564a7e41bd18e839d8423f342310af8a11b07b7b6f9",
+      "sourceSha256": "527e01fe03dfd4b398dbf458f77b28815407202b92e6b1b0a2730a789128fdb8",
       "sourceUuid": "d2d50d7c-4ab6-46f3-a7b3-9e0b5fe98660",
       "registryRowId": "4590e405-4356-4e09-b2fa-626128e5f2a0"
     },
@@ -1539,7 +1539,7 @@
       "id": "RG-0152",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0152-compare-admin-member-settings.spec.ts",
-      "sourceSha256": "a1e58cc8215798ffb7cfcb1f0f936b8726e4609d22c852585eb54f9b9415563d",
+      "sourceSha256": "a750d047dd7f7d73c47ec70a5bae3fa2ca20f8037deef296bda1a01930474e6b",
       "sourceUuid": "46909881-c84b-4563-bba0-5d7f23d3b1c6",
       "registryRowId": "4ae887ac-a877-4b7e-975b-255c7a075968"
     },
@@ -1547,7 +1547,7 @@
       "id": "RG-0153",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0153-letters-cannot-add-phone.spec.ts",
-      "sourceSha256": "112b7558a36600e05dc5fc8705a17ad82b5146e949815c963dcd8c0e479a297a",
+      "sourceSha256": "461f57b6ad430f514a93da96d228dcbef8250e8ba0897fe1f92cda11012b951f",
       "sourceUuid": "c918719b-903f-4f7c-806e-aac26344c83d",
       "registryRowId": "4c09a217-4dd7-4ad1-ae4f-79069d336df6"
     },
@@ -2091,7 +2091,7 @@
       "id": "RG-0202",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0202-open-empty-broadcast-list.spec.ts",
-      "sourceSha256": "da077bb06162d88c875613a9a4b78d348e2ff198f6c9baca7c2a9b9795a7db8c",
+      "sourceSha256": "ff1444b9499deec4c9e7c32771c08dea20b4113c8caee047d3a8566fa66f839d",
       "sourceUuid": "735323d6-96d0-4818-9268-29b12b686999",
       "registryRowId": "952a631c-c974-46b0-a8a4-2a2c534e9812"
     },
@@ -2099,7 +2099,7 @@
       "id": "RG-0203",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0203-cancel-broadcast-configuration.spec.ts",
-      "sourceSha256": "a5550794d08942d66414fdf075da5f951dd07c88698d67febe0939da9000ae82",
+      "sourceSha256": "3323853b73b9cf58d60937b6aca92a28285a29652164ad37cec6e1f0664117b4",
       "sourceUuid": "10fec03b-639a-4f25-a43b-2f08a2ccff02",
       "registryRowId": "4e28076c-2087-4072-84e3-b17c22cb0f89"
     },
@@ -2107,7 +2107,7 @@
       "id": "RG-0204",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0204-close-empty-broadcast-list.spec.ts",
-      "sourceSha256": "d5a66b4edf43dbea211f9b6df9ad58bc41c8eae95d7782197e98d3de0ec3c5cc",
+      "sourceSha256": "bd38c02c20d662311d4c9c2d1d8314ed9e4067091a8926ea9713cf46895c4bf5",
       "sourceUuid": "9f3a433c-57e7-4e72-9a08-9cee442650c4",
       "registryRowId": "a6a75b88-dee0-48de-aeb4-b0b42686fde9"
     },
@@ -2115,7 +2115,7 @@
       "id": "RG-0205",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0205-open-broadcast-configuration-form.spec.ts",
-      "sourceSha256": "39c9c7747408521a9321f6e05ba1a436ad9a5926067b041976d3df3db271f59e",
+      "sourceSha256": "345602f34872541238f6b0c99e0ad20aa264c306533fdda739d8dba9c95a2d40",
       "sourceUuid": "71439005-8176-4237-a9fa-c39533286e96",
       "registryRowId": "424e34e3-6e52-40c0-abbb-4098363f214f"
     },
@@ -2123,7 +2123,7 @@
       "id": "RG-0206",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0206-broadcast-name-alone-cannot-save.spec.ts",
-      "sourceSha256": "c6f2f52dcb4790eba4fd45489b914a9f3b43a6485870b9f5aabcb183d03c4393",
+      "sourceSha256": "5f38f204325847ad48d4a6b67db08f9b01f1cb219d09a808e1e38e63386e51b1",
       "sourceUuid": "9b62e517-9843-41d6-8280-44dde00a1edc",
       "registryRowId": "95031131-e4d6-4470-ac92-88e49f5699c2"
     },
@@ -2131,7 +2131,7 @@
       "id": "RG-0207",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0207-open-favorites-search-calendar.spec.ts",
-      "sourceSha256": "8df0ceb8d53196204005aa29b4185c68ae663776d63db50f74c0ecde2ee35fbe",
+      "sourceSha256": "e83e0a8414ff8d68dabcdf6f353d56b210d79b9ffe87caf01904712800a502fd",
       "sourceUuid": "0976769b-3dee-4765-aa3d-550d58054c64",
       "registryRowId": "828d6c75-ad64-44ee-abbb-8cc92e81e4a0"
     },
@@ -2139,7 +2139,7 @@
       "id": "RG-0208",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0208-delete-own-favorite-note.spec.ts",
-      "sourceSha256": "a7debc8023facc973541c5522caac8ce24e69330dd5055d1b406cbf9e285f9d0",
+      "sourceSha256": "824c4207496a93f063169086b54ae10961654dd6cdf041472d0678d146b50cd9",
       "sourceUuid": "380f88e2-8179-4795-9ce3-8e44e090090c",
       "registryRowId": "d9677305-603e-482a-9c05-227571cac718"
     },
@@ -2147,7 +2147,7 @@
       "id": "RG-0209",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0209-cancel-clearing-favorites.spec.ts",
-      "sourceSha256": "4b7e0c73b6d700676565c98fb22aba034aad30508732067c32fbc43b30c4762a",
+      "sourceSha256": "bf56e3304ce372edc2b9d0b3954680bede84834b30632d4d4d6d91f79ac5d119",
       "sourceUuid": "cc694570-06c1-4e6c-a292-365b0d0166cd",
       "registryRowId": "6894d1a5-a3f8-49d6-bdf9-a6351ab30ce2"
     },
@@ -2155,7 +2155,7 @@
       "id": "RG-0210",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0210-open-favorite-note-delete-confirmation.spec.ts",
-      "sourceSha256": "d56033646fd3740100840a51d8ec1f5128fe2413bf2bad3a4f96750999d201c6",
+      "sourceSha256": "a7c859982053654a326aca04d972731446efacc68add22a8b15df353e8455e86",
       "sourceUuid": "e80e8e3f-8c9d-44a9-8e98-390f601a2212",
       "registryRowId": "efe110a7-9859-4fd9-9a13-34d57bca6320"
     },
@@ -2163,7 +2163,7 @@
       "id": "RG-0211",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0211-open-favorites-clear-warning.spec.ts",
-      "sourceSha256": "ad0246b9650ec4b009bb3a5e284e6a2e2bee2725b6cecb5c88a95e1eee9e49e2",
+      "sourceSha256": "0548e6c46d7bab49b6749b8941c397e157fb254d977bd18152be2caa1e7bcec0",
       "sourceUuid": "5ec3268c-e6c5-450e-bce1-73a1ef3c348c",
       "registryRowId": "0e5b093a-9782-43a1-996e-5c4f147a5783"
     },
@@ -2395,7 +2395,7 @@
       "id": "RG-0247",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0247-click-one-sticker-sends-one-message.spec.ts",
-      "sourceSha256": "95f95b64f21a30f8f9567ceb33c704cc12422edf888392c1dc8b14760f921e4b",
+      "sourceSha256": "a8f459ae1a979d67742772d849a50bbabb90966c2ee677f55365142574b9ffa4",
       "sourceUuid": "e2ac76c2-d35e-4c33-ac56-7b6e5631fec8",
       "registryRowId": "64b97a46-798d-47c6-b093-8712a002d7d5"
     },
@@ -2403,7 +2403,7 @@
       "id": "RG-0248",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0248-recipient-sees-same-sticker-image.spec.ts",
-      "sourceSha256": "253e00463ebe7c2e7f92a9a2307805428d1a2a0140c19af33ed7728955a0aa9c",
+      "sourceSha256": "64e86d951a3f8814e15a5a129734d742688edaa1827ffefbe400f38f68f6198b",
       "sourceUuid": "92083856-3cde-4690-b1e1-84b72241f74f",
       "registryRowId": "95ae4a55-93d4-4ebd-8c3e-d013f68a0a5b"
     },
@@ -2411,7 +2411,7 @@
       "id": "RG-0249",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0249-receive-monster-and-panda-in-order.spec.ts",
-      "sourceSha256": "d8e6088cba7d3980184eb20966f0ead7ad79a0695b314c46d733b878c8b35a7b",
+      "sourceSha256": "a90fb0c775c414414a6d76c2d0ab93448f740f0296ffc39ef64b200bfa4ebc05",
       "sourceUuid": "4cf443b5-5854-4a91-85b7-4e88ca089a3c",
       "registryRowId": "6ea275b3-2760-4341-a36e-3be116bb58fd"
     },
@@ -2611,7 +2611,7 @@
       "id": "RG-0274",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0274-add-third-participant-with-new-search.spec.ts",
-      "sourceSha256": "096663ba384d4f87194081c4eebaa70f188814f7b5d2c3ccbb0336535396cc87",
+      "sourceSha256": "ec070128d1e2cc2ecb4d6c5c87957250862a8cce39f1c500032e5f01b42ee8c4",
       "sourceUuid": "a89b47ac-d1f7-446a-9f52-76b7bd80b531",
       "registryRowId": "2bee6d4c-fb5e-4add-9e9e-daf26d1105da"
     },
@@ -2659,7 +2659,7 @@
       "id": "RG-0273",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0273-phone-required-to-add-named-participant.spec.ts",
-      "sourceSha256": "7c5fcf1a6f0087697ae37c2122a62607945008cb2c13886dcf11da99f9125719",
+      "sourceSha256": "540fa5ea8144df668b8d870bde748c4d2da43088635562bf9dd4548ea332b3fd",
       "sourceUuid": "352b42e7-36a0-4c22-8298-fd062a21d827",
       "registryRowId": "c4f87fd0-cdac-40c5-b9d9-f38bca6acdcb"
     },
@@ -2710,6 +2710,70 @@
       "sourceSha256": "61867fade9123cb1bf1dc9c366c0fb4961ef07057ef25c3020ee91e38c417fc5",
       "sourceUuid": "f8c9bffd-1e9d-45e9-b5df-7f8088765896",
       "registryRowId": "0e8f887e-61a4-4e67-b104-689628311eaa"
+    },
+    {
+      "id": "RG-0284",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0284-replace-avatar-with-square.spec.ts",
+      "sourceSha256": "04a69db2ef0901513718b653ef392625bc6a4ed95c1487ac512841e0a2db20fd",
+      "sourceUuid": "def5e866-5d12-4004-9d9f-f218ec04c327",
+      "registryRowId": "e086ef90-e91f-4ae1-8b0f-738ce5239c5f"
+    },
+    {
+      "id": "RG-0285",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0285-reject-text-avatar-in-native-picker.spec.ts",
+      "sourceSha256": "792073a02651dd67fa72e8c8792d1e1ce5be0061a425cd55a0a2ae33021a2770",
+      "sourceUuid": "34499af3-dd33-43ca-b709-df8ebd2645b4",
+      "registryRowId": "ea1fde1d-4f78-4191-8962-7ba1a1104b28"
+    },
+    {
+      "id": "RG-0286",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0286-double-create-owner-single-group.spec.ts",
+      "sourceSha256": "65f669ff30bfccd31fb7bc8c5ad97a009391842ed81078ed869a3e6892845aa2",
+      "sourceUuid": "4d4fb4df-2676-4aa5-8cee-b43772551aca",
+      "registryRowId": "8d505e13-2e9e-4803-ae2b-e3d493c3408a"
+    },
+    {
+      "id": "RG-0287",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0287-avatar-opens-native-picker.spec.ts",
+      "sourceSha256": "22d6f953bf763ec90d8d8c257a4729d39c2aff6f8810dc1a91805819d0b8bf09",
+      "sourceUuid": "7ebaf460-b5ec-4d66-b311-638f66906736",
+      "registryRowId": "a12a0211-d050-4361-b174-f461f71a20d8"
+    },
+    {
+      "id": "RG-0288",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0288-display-selected-avatar-art.spec.ts",
+      "sourceSha256": "2434a24eb592db466c6218377b2cee06b520c0b4d2518d86875edb54f6f725d7",
+      "sourceUuid": "fb3b136b-6b57-4a48-94fa-e4cef56846f2",
+      "registryRowId": "f32a6fa1-6322-4dba-be75-36a9847dd988"
+    },
+    {
+      "id": "RG-0289",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0289-description-refuses-221st-letter.spec.ts",
+      "sourceSha256": "02b464b78089b4c81db2b10540eb4f480ad259c67c8854c82103545727e58bd4",
+      "sourceUuid": "f411e06d-e3b6-4bbd-adc4-be44e2cd6e4b",
+      "registryRowId": "b5cd4d11-9257-4aea-923e-0208734c9f03"
+    },
+    {
+      "id": "RG-0290",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0290-description-delete-updates-counter.spec.ts",
+      "sourceSha256": "3c97a906665ae348c1baf42ea20dc9deb658e3f487246ed01fe7b5c939d2d3e7",
+      "sourceUuid": "038d259d-ec2a-4997-a0b0-6c509c418065",
+      "registryRowId": "0d4b57b3-d684-4282-8b35-9374367715b6"
+    },
+    {
+      "id": "RG-0291",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0291-double-create-peer-single-group.spec.ts",
+      "sourceSha256": "1f8fc7bf8b67e69b1efb4387575dd46952af74e5bb4e71a0923f16d4ec523651",
+      "sourceUuid": "3ef88625-0780-4d65-93ab-1717ffa398d7",
+      "registryRowId": "9d98f64b-dcf1-4ecd-8292-cac3eee031b1"
     }
   ],
   "issuedIds": [

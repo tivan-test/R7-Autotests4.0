@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 5ec3268c-e6c5-450e-bce1-73a1ef3c348c
 // Редакция: 5163177969a60c5bdc86ee57bca4e14244339d4786fd1c38beac804b8fbe358f
 import { expect, test } from '@playwright/test';
-import { withFavoriteNote, favoriteInformation, clearWarning } from '../fixtures/saved-messages/retained-favorite-note';
+import { withFavoriteNote, favoriteInformation, clearWarning } from '../fixtures/saved-messages/owned-favorite-note';
 
 test('RG-0211 Открыть предупреждение об очистке «Избранного»', {
   tag: ['@regress', '@accounts-1'],

@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 1e64ce5b-bbeb-4d2a-a603-d784636ae4ce
 // Редакция: b73f8f8408533591d49de9a78e22526a96826e53fbfcf62d9d95361f3db34341
 import { expect, test } from '@playwright/test';
-import { withClosedGroup, menuRemove } from '../fixtures/group-reactions/closed-group';
+import { withClosedGroup, menuRemove } from '../fixtures/group-reactions/revisions/9a9c1f39cf3656bd/closed-group';
 import { groupTile } from '../fixtures/conferences/group';
 
 test('SM-0104 После подтверждения удаления группа исчезает у владельца', {

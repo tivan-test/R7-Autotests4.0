@@ -1,6 +1,7 @@
 // Источник: Ввод ручных tests, строка a89b47ac-d1f7-446a-9f52-76b7bd80b531
 // Редакция: c198a604b320ae3fc397874cd50ca8720e6b7a70269d394eb354f1ccf3925a08
 import { expect, test } from '@playwright/test';
+import { openParticipantsStep } from '../fixtures/member-selection/open-participants-step';
 import { withGroupForm } from '../fixtures/creation-options/group-creation';
 import { visibleSelection } from '../fixtures/member-selection/visible-selection';
 import { controls } from '../fixtures/member-selection/participant-controls';
@@ -9,7 +10,7 @@ test('RG-0274 Добавить второго по другому запросу
   tag: ['@regress', '@accounts-3'],
 }, async ({ page }, testInfo) => {
   await withGroupForm(page, testInfo, async f => {
-    await f.members();
+    await openParticipantsStep(f);
     const ui = controls(page, f.form);
     const second = 'Второй Авто Тестович', third = 'Третий Авто Тестович';
 

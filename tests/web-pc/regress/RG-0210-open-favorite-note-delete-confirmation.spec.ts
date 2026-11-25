@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка e80e8e3f-8c9d-44a9-8e98-390f601a2212
 // Редакция: 537d217ecbd8155f8e364d5d047b57d6b64bec11b940d00dca08cd429b7af493
 import { expect, test } from '@playwright/test';
-import { withFavoriteNote } from '../fixtures/saved-messages/retained-favorite-note';
+import { withFavoriteNote } from '../fixtures/saved-messages/owned-favorite-note';
 
 test('RG-0210 Открыть подтверждение удаления своей заметки', {
   tag: ['@regress', '@accounts-1'],

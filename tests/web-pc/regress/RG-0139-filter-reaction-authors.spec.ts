@@ -1,8 +1,8 @@
 // Источник: Ввод ручных tests, строка 5185be9e-d731-424e-ba7d-7f2a5911cddf
 // Редакция: b62b7e15bc32b792293afe4f9bfca42eab74f2c7e7e298404d6c40bd862114c7
 import { expect, test } from '@playwright/test';
-import { withClosedGroup, controlMessage } from '../fixtures/group-reactions/closed-group';
-import { prepareDetails, openDetails } from '../fixtures/group-reactions/details';
+import { withClosedGroup, controlMessage } from '../fixtures/group-reactions/revisions/9a9c1f39cf3656bd/closed-group';
+import { prepareDetails, openDetails } from '../fixtures/group-reactions/revisions/a27092d9f5b9bdbf/details';
 
 test('RG-0139 Отфильтровать авторов реакций в подробностях сообщения', {
   tag: ['@regress', '@accounts-2'],

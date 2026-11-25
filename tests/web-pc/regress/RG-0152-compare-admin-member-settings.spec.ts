@@ -2,7 +2,7 @@
 // Редакция: 36b27e80f9d6bc2d2c236669e24e9fb5593729921dee32e6b17845df73170b19
 import { expect, test } from '@playwright/test';
 import { closeOptionalInvite } from '../fixtures/creation-options/group-creation';
-import { withRoleGroup } from '../fixtures/selected-members/participants';
+import { withRoleGroup } from '../fixtures/selected-members/revisions/6c4e7f7d9015f593/participants';
 import { infoPanel,openGroup } from '../fixtures/conferences/group';
 
 test('RG-0152 Сравнить реальные права П2 и П3 на настройки', {

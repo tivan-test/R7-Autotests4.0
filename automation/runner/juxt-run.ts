@@ -6,7 +6,8 @@ export class CurrentRowDeferred extends Error {
   constructor(message: string, readonly superseded = false) { super(message); }
 }
 export function sameReport(actual: string, expected: string) {
-  const normalize=(value: string)=>value.replace(/\r\n?/g,'\n').replace(/^[*+] /gm,'- ').replace(/\s+/g,' ').trim();
+  const normalize=(value: string)=>value.replace(/\r\n?/g,'\n').replace(/^[*+] /gm,'- ')
+    .replace(/(?<![!\\])\[(https?:\/\/[^\s[\]()<>\\]+)\]\(\1\)/g,'$1').replace(/\s+/g,' ').trim();
   return normalize(actual)===normalize(expected);
 }
 export const journalUrl = (id: number) => `https://juxtaboard.com/projects/${PROJECT}/navigator?explorerMode=docs&docId=${id}`;

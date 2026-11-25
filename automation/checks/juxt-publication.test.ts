@@ -3,10 +3,25 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JuxtAccessDenied } from '../runner/juxt';
-import { RunJuxt } from '../runner/juxt-run';
+import { RunJuxt, sameReport } from '../runner/juxt-run';
 import { publishSaved, readPublication } from '../runner/publish-run';
 import { saveRunResult, type RunResult } from '../runner/run-result';
 import manifest from '../catalog/web-pc.json';
+
+test('Juxt оформляет голый URL как ссылку с тем же адресом и текстом', () => {
+  const url='https://teamtest.r7-office.ru:3446';
+  const expected='Контур: '+url+'.\nfirefox — не запускался.';
+  const readback='Контур: [https://teamtest.r7-office.ru:3446](https://teamtest.r7-office.ru:3446).\nfirefox — не запускался.';
+  expect(sameReport(readback,expected)).toBe(true);
+  const journal='https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3422';
+  expect(sameReport('Прогон ['+journal+']('+journal+')','Прогон '+journal)).toBe(true);
+  for (const changed of [
+    readback.replace(']('+url+')',']('+url+'/other)'),
+    readback.replace('['+url+']','[Контур]'),
+    readback.replace('['+url+']','!['+url+']'),
+    readback.replace('firefox — не запускался.',''),
+  ]) expect(sameReport(changed,expected)).toBe(false);
+});
 
 const operationId = '11694211-87a2-4ecb-8709-75e55d51e303';
 const start = '2026-11-25T10:11:12.000Z';

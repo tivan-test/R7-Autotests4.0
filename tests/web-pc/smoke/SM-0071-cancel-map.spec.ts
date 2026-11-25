@@ -1,6 +1,7 @@
 // Источник: Ввод ручных tests, строка 5ea33566-e7d8-4166-bb32-011c250d0e7c
 // Редакция: 6326610147a8b62541051bf6845472ad26007b20746e1e9d71d80e6a8de3c981
 import { expect, test, type Locator } from '@playwright/test';
+import { observeMessageCount } from '../fixtures/personal-messages/observe-message-count';
 import { assertSameChat, openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { dismissOpenMenus, menuOptionIn, openAttachmentMenu } from '../fixtures/attachment-ui';
 import { messageIds, readHistory } from '../fixtures/chat-dialogs/empty-draft';
@@ -25,7 +26,10 @@ function visibleMapLayers(map: Locator) {
 test('SM-0071 Отменить выбор точки без перемещения метки', {
   tag: ['@smoke', '@accounts-1'],
 }, async ({ page }, testInfo) => {
+  const socket=observeMessageCount(page);
   const chat = await openPeerChat(page);
+  await expect.poll(socket.live).toBe(true);
+  const initialSent=socket.sent();
   const original = await readHistory(chat);
   expect(original.length, 'Последнее сообщение известно до открытия карты').toBeGreaterThan(0);
   const modal = page.getByTestId('modal').filter({ has: page.getByTestId('location-select-map') });
@@ -46,7 +50,8 @@ test('SM-0071 Отменить выбор точки без перемещени
       // Ожидание 1: После шага 1 снова открыт личный чат. Нового сообщения с картой нет.
       await expect(modal).toBeHidden();
       await assertSameChat(chat);
-      await expect.poll(() => messageIds(chat)).toEqual(original);
+      await expect.poll(async () => (await messageIds(chat)).at(-1)).toBe(original.at(-1));
+      expect(socket.sent()).toBe(initialSent);
     });
   });
 });

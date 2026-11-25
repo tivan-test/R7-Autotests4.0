@@ -1,6 +1,7 @@
 // Источник: Ввод ручных tests, строка 15cd3060-7169-4b12-a534-a44e1386b095
 // Редакция: 45934d80b850ab0c480351ce527d15ca7388331023238437f74f84606a6aa552
 import { expect, test } from '@playwright/test';
+import { observeMessageCount } from '../fixtures/personal-messages/observe-message-count';
 import { assertSameChat, openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { assertClosedMenus, dismissOpenMenus, menuOptionIn, openAttachmentMenu } from '../fixtures/attachment-ui';
 import { expectEmptyDraft, messageIds, readHistory } from '../fixtures/chat-dialogs/empty-draft';
@@ -12,7 +13,10 @@ test.skip(({ browserName }) => browserName !== 'chromium', 'Штатная от�
 test('SM-0070 Закрыть выбор аудиофайла без вложения', {
   tag: ['@smoke', '@accounts-1'],
 }, async ({ page }, testInfo) => {
+  const socket=observeMessageCount(page);
   const chat = await openPeerChat(page);
+  await expect.poll(socket.live).toBe(true);
+  const initialSent=socket.sent();
   await assertClosedMenus(chat);
   await expectEmptyDraft(chat);
   const original = await readHistory(chat);
@@ -29,7 +33,8 @@ test('SM-0070 Закрыть выбор аудиофайла без вложен
       await expect(chat.history).toBeVisible();
       await assertSameChat(chat);
       await expectEmptyDraft(chat);
-      await expect.poll(() => messageIds(chat)).toEqual(original);
+      await expect.poll(async () => (await messageIds(chat)).at(-1)).toBe(original.at(-1));
+      expect(socket.sent()).toBe(initialSent);
     });
   });
 });

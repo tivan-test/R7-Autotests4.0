@@ -403,7 +403,7 @@
       "id": "SM-0069",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0069-cancel-file-picker.spec.ts",
-      "sourceSha256": "66b82a92ee43e81ddfc16a39f37dee08126df626c89c73c3c22ece5cd78e3083",
+      "sourceSha256": "cafbdd8ba5d6628dd9b65c797330da014920d43378f90e2919a35556fa419895",
       "sourceUuid": "0c06d5e6-45dc-4e4f-bcff-43365d1f0206",
       "registryRowId": "da695984-0164-40dd-a48e-861cbb00d963"
     },
@@ -411,7 +411,7 @@
       "id": "SM-0070",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0070-cancel-audio-picker.spec.ts",
-      "sourceSha256": "067d820bf8e118ccddcfb5621597c9e0fbd8dd129be1ed8d5c329e9edc80968d",
+      "sourceSha256": "fd032a36a9a5c1e94c0c867d4ce65532748821479b29304f9b439e7f6fa6eb23",
       "sourceUuid": "15cd3060-7169-4b12-a534-a44e1386b095",
       "registryRowId": "43f057ab-d146-43df-9823-4cb52609b517"
     },
@@ -419,7 +419,7 @@
       "id": "SM-0071",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0071-cancel-map.spec.ts",
-      "sourceSha256": "4d0b46d65c496f14a14709cded7e3f65c807b337ee9edf1727a4cfa7453195a8",
+      "sourceSha256": "c87007fff2a1a78406a7eaf83b260138576387a72a2db77b58ce5cb16a11fde5",
       "sourceUuid": "5ea33566-e7d8-4166-bb32-011c250d0e7c",
       "registryRowId": "43a324c1-c7b8-4a9e-b144-88318495dfbc"
     },
@@ -635,7 +635,7 @@
       "id": "SM-0089",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0089-close-stickers.spec.ts",
-      "sourceSha256": "c218d26444b7981272d62dcb6831b434624bd03ae320692e5e55b3fa86341476",
+      "sourceSha256": "103c20157bca8f1970663a26769d8021a29f51da0b6e2879484ba3609ec12bd3",
       "sourceUuid": "c6848f06-77ec-4aab-9530-92699780149a",
       "registryRowId": "1c7ff194-4fe1-4c96-ace8-82755e031157"
     },
@@ -643,7 +643,7 @@
       "id": "SM-0090",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0090-return-to-monster.spec.ts",
-      "sourceSha256": "029aa14be844668004c7c5bb2b9bd2bbe12296afc390cb6ed5b40c42e895200c",
+      "sourceSha256": "44be24787349efa103bdc7403f3fe08fe582c5b6218a9d70b523ddc2c14bb8d5",
       "sourceUuid": "d91fff09-ddcc-44ed-9f7d-03b25ea7ccf7",
       "registryRowId": "73dd7f72-ccfa-4210-916b-0437741247b9"
     },
@@ -1355,7 +1355,7 @@
       "id": "RG-0118",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0118-hide-muted-member.spec.ts",
-      "sourceSha256": "e4661019bbe8cd2fa56465b8dca904d7b71d2b14abfd5d8d6a23c29101235848",
+      "sourceSha256": "f3a6f914b345407e269bc55b8632a1c538ce27976d3515939edcc1fa75fea14c",
       "sourceUuid": "3c53d1f8-2336-4bd4-9446-5f4f49317eb7",
       "registryRowId": "a91193af-d42d-46ae-828c-8dea17c76b85"
     },

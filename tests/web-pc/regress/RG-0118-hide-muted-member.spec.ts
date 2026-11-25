@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { withTestCleanup } from '../fixtures/chat';
 import { callModal, withPair } from '../fixtures/calls-and-stickers/call';
 import { checkpoint } from '../fixtures/calls-and-stickers/diagnostic';
-import { conference, confirmDevices, connectGroup, ownedGroup } from '../fixtures/calls-and-stickers/revisions/27cdda669d13b44b/group-call';
+import { conference, confirmDevices, connectGroup, ownedGroup } from '../fixtures/calls-and-stickers/revisions/5aeb9f5a37916415/group-call';
 
 test.use({ channel: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
 
@@ -98,22 +98,22 @@ test('RG-0118 Скрыть плитку П2 при выключенных кам
         await firstCall.setGrid(true);
         // Ожидание 1: После шага 3 плитка П2 скрыта в сетке П1, хотя П2 остаётся в звонке.
         await expect(firstCall.grid).toBeVisible();
+        await expect(firstCall.connected).toHaveText('2');
+        await expect(secondCall.view).toBeVisible();
+        await expect(secondCall.connected).toHaveText('2');
         try {
           await expect.poll(() => firstCall.tileVisible(tileId), { timeout: 12_000 }).toBe(false);
         } finally {
           if (process.env.R7_W05_DIAG === '1') {
             const state = { peerTileVisible: await firstCall.tileVisible(tileId),
-              peerNameVisible: await firstCall.grid.getByText(process.env.R7_USER2_FULL_NAME!.trim(), { exact:true }).isVisible(),
+              peerNameVisible: (await firstCall.visiblePeerTileIds()).length>0,
               peerCamera: await secondCall.mediaOn('camera'), peerMicrophone: await secondCall.mediaOn('microphone'),
               ownerCount: Number(await firstCall.connected.innerText()), peerCount: Number(await secondCall.connected.innerText()),
               ownerConnected: await firstCall.view.isVisible(), peerConnected: await secondCall.view.isVisible() };
             console.log('R7_W05_DIAG ' + JSON.stringify({point:'group-authored-mosaic',state}));
           }
         }
-        await expect(firstCall.grid.getByText(process.env.R7_USER2_FULL_NAME!.trim(), { exact: true })).toBeHidden();
-        await expect(firstCall.connected).toHaveText('2');
-        await expect(secondCall.view).toBeVisible();
-        await expect(secondCall.connected).toHaveText('2');
+        await expect.poll(() => firstCall.visiblePeerTileIds()).toEqual([]);
       });
     });
   });

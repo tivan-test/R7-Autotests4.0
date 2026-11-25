@@ -822,6 +822,86 @@
       "sourceSha256": "f5e4be8ea2bd3c36fa0550e5299a254ecf0d104ec1e7bf7397893004cb6d2bb6",
       "sourceUuid": "5ea88636-96bc-4b72-b245-ae0070091b09",
       "registryRowId": "95ffeebf-37da-4504-a142-48d73509bd94"
+    },
+    {
+      "id": "RG-0078",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0078-empty-group-documents.spec.ts",
+      "sourceSha256": "f1942baa6903d7314688306efab77a5c627b3b9104c431067243a241a7b21f6a",
+      "sourceUuid": "3669df80-6ba4-40a7-ae51-c08b42db5ebc",
+      "registryRowId": "a695621b-01bc-4f46-8557-30440e1b2211"
+    },
+    {
+      "id": "RG-0079",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0079-empty-group-links.spec.ts",
+      "sourceSha256": "897c3ca9d6c30735102a4544d63ea92d421a0e781bd3388b1983a5d83867de66",
+      "sourceUuid": "dc9a952c-fbe3-4e71-9b6b-85c4172a7fab",
+      "registryRowId": "46924ddb-e60d-4554-8f7d-c1adfcdf02bf"
+    },
+    {
+      "id": "RG-0080",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0080-empty-group-voice.spec.ts",
+      "sourceSha256": "31958410888815cd39658d9ba70b8f09e54e0dccb0ba57d0cd5c5501704265ef",
+      "sourceUuid": "837d7a0f-e3e6-4331-a079-f2b91cbbebbc",
+      "registryRowId": "04c94ea6-f706-4e62-b9d8-3f1060342b21"
+    },
+    {
+      "id": "RG-0081",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0081-zero-group-photos.spec.ts",
+      "sourceSha256": "a0a464087e99c352a106245871569f5fa4cf2d3506712c48df12903e6f92e55a",
+      "sourceUuid": "6242a0b0-98d0-41ab-93be-5842ecce67a8",
+      "registryRowId": "34b9a8c4-8bd1-42b8-8e47-4f0b71cfa044"
+    },
+    {
+      "id": "RG-0082",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0082-return-from-every-attachment-section.spec.ts",
+      "sourceSha256": "bb690e28201088ca20b0edec0823fc59b99b1c2ba1c189680577ffda2ca066c0",
+      "sourceUuid": "679c5409-480b-4d46-b3d7-9fe70d3c8eae",
+      "registryRowId": "6364a4c1-94dc-48fa-8d5b-4e38a7f59889"
+    },
+    {
+      "id": "RG-0083",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0083-zero-group-files.spec.ts",
+      "sourceSha256": "3212a2fd55facd24de4e29ae3b3d3de48b968c0f261463768df20ab35b2331b8",
+      "sourceUuid": "e3c82cb1-1797-4294-b0c4-53b8b2021728",
+      "registryRowId": "d90512ab-701e-465b-8370-c641c8e08864"
+    },
+    {
+      "id": "RG-0084",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0084-zero-group-audio.spec.ts",
+      "sourceSha256": "7915a77f8540d6f750769ec40a9ef4ecbd67ebbdf09a9e7748ef463facc60e7e",
+      "sourceUuid": "2ddbbf62-20ba-4db4-8d1b-515a35f301a9",
+      "registryRowId": "b151fdec-e1d6-40ce-8b40-b4c7e247eacc"
+    },
+    {
+      "id": "RG-0085",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0085-zero-group-video.spec.ts",
+      "sourceSha256": "9730df93a1417f4ea7129ba5c6824597d76af55030106def62a418042bdc441f",
+      "sourceUuid": "27dcdbdb-f3ed-4ec2-a8cc-a16b8e58394d",
+      "registryRowId": "999225da-3588-42dc-94d3-4414ffa1b85a"
+    },
+    {
+      "id": "RG-0086",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0086-zero-group-documents.spec.ts",
+      "sourceSha256": "5a8636539211c04d9c8386ed53d1f71ed6fbc3e5ac8d77f1cf2bd59d12eead63",
+      "sourceUuid": "cfa6f822-0846-4326-8aa4-b04c72a2a0ff",
+      "registryRowId": "bdb26e47-f5a4-416e-8848-a074b03db5d3"
+    },
+    {
+      "id": "RG-0087",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0087-zero-group-links.spec.ts",
+      "sourceSha256": "a1de4d95c6353257c3a093cd63ff039e5ae51aefd7886019bf76e4aacdcdaaa8",
+      "sourceUuid": "1962b0d3-7fb3-41ba-96e3-a54d2cd0ee5f",
+      "registryRowId": "f5cbd765-409e-4768-9de6-182865fca1fb"
     }
   ],
   "issuedIds": [

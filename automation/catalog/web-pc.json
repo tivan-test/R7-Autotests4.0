@@ -2366,6 +2366,54 @@
       "sourceSha256": "a5b2b97efd78e308169fdbba6d6773c53535df8310f8256e8f1b354763704493",
       "sourceUuid": "9cba7ea8-7e03-41b3-82dc-3accd24a76c6",
       "registryRowId": "6eebbcba-70f3-4fea-9aec-2aebd94bf081"
+    },
+    {
+      "id": "RG-0244",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0244-read-status-changes-after-recipient-opens-message.spec.ts",
+      "sourceSha256": "20afcbde00aebc2b1e8120b417f69c004d1095691cdfe40478c34acc3a77a221",
+      "sourceUuid": "9d9e84d3-72bb-4991-b4f8-57f68b16e5ad",
+      "registryRowId": "4e1e7ab7-2d66-4e91-b09f-e787ac4aba46"
+    },
+    {
+      "id": "RG-0245",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0245-verify-message-unread-before-recipient-opens-chat.spec.ts",
+      "sourceSha256": "3d70548365cc3e3dbcab63d26d062038c01e4ad57a01c5d03218f45b181fac7f",
+      "sourceUuid": "33aa4ad5-8b43-4aad-8983-b1e9822f8b73",
+      "registryRowId": "de8b93d0-b109-4033-b120-8f5f94a5e7cb"
+    },
+    {
+      "id": "RG-0246",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0246-scroll-from-monster-to-panda.spec.ts",
+      "sourceSha256": "191b245efca36da5f657214bbaf5d799add01d018c4dbc74730427f6b853e698",
+      "sourceUuid": "6bc8ae55-2efa-46db-9f92-8811c44f3a3f",
+      "registryRowId": "3ade52df-0c64-4e60-a5aa-9ba3ec95a153"
+    },
+    {
+      "id": "RG-0247",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0247-click-one-sticker-sends-one-message.spec.ts",
+      "sourceSha256": "95f95b64f21a30f8f9567ceb33c704cc12422edf888392c1dc8b14760f921e4b",
+      "sourceUuid": "e2ac76c2-d35e-4c33-ac56-7b6e5631fec8",
+      "registryRowId": "64b97a46-798d-47c6-b093-8712a002d7d5"
+    },
+    {
+      "id": "RG-0248",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0248-recipient-sees-same-sticker-image.spec.ts",
+      "sourceSha256": "253e00463ebe7c2e7f92a9a2307805428d1a2a0140c19af33ed7728955a0aa9c",
+      "sourceUuid": "92083856-3cde-4690-b1e1-84b72241f74f",
+      "registryRowId": "95ae4a55-93d4-4ebd-8c3e-d013f68a0a5b"
+    },
+    {
+      "id": "RG-0249",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0249-receive-monster-and-panda-in-order.spec.ts",
+      "sourceSha256": "d8e6088cba7d3980184eb20966f0ead7ad79a0695b314c46d733b878c8b35a7b",
+      "sourceUuid": "4cf443b5-5854-4a91-85b7-4e88ca089a3c",
+      "registryRowId": "6ea275b3-2760-4341-a36e-3be116bb58fd"
     }
   ],
   "issuedIds": [

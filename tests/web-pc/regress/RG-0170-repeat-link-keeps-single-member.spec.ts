@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { participantName } from '../fixtures/calls-and-stickers/call';
 import { thirdName, groupTile } from '../fixtures/conferences/group';
-import { withInvitation } from '../fixtures/group-permissions/access-with-rendered-message';
+import { withInvitation } from '../fixtures/group-permissions/revisions/363307cce397a7b7/access-with-rendered-message';
 import { members } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
 
 test('RG-0170 Проверить, что повторный переход не удвоил участника', {

@@ -1699,7 +1699,7 @@
       "id": "SM-0116",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0116-member-after-direct-join.spec.ts",
-      "sourceSha256": "304950f95de01cd3507f2d3cf38a8812be2ea03158ba1da1cb87d8a3239b75c2",
+      "sourceSha256": "6102afde13ce04c9d259d796690856dcfcfe64f5bcb23ebdcfb407212afd1cb4",
       "sourceUuid": "5231d4b3-2bac-4c43-a047-9ba91d2ad590",
       "registryRowId": "f1f38605-cb91-4205-aa7c-cae640e0b18d"
     },
@@ -1707,7 +1707,7 @@
       "id": "RG-0170",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0170-repeat-link-keeps-single-member.spec.ts",
-      "sourceSha256": "93a3a0bf341f562e7c80db33f5723d322c0f0980a2e8ae22ce7581e580f20aba",
+      "sourceSha256": "58075305f2b7eb1b413968f9521a603ce82f08e2e3f5f2f8bf28ec4e65bd62b5",
       "sourceUuid": "7d9cdcbe-7271-4990-bba4-5b7e1bc97777",
       "registryRowId": "b2739d62-8471-47bc-b408-a4678c7bb45a"
     },
@@ -1715,7 +1715,7 @@
       "id": "RG-0172",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0172-approved-request-adds-third.spec.ts",
-      "sourceSha256": "cd89f72721aafd74aa0181cca43e95e2dbf947f45dd4954ff9001d6b3797ec3f",
+      "sourceSha256": "a3f501adf82744a80f9e8d92560e945ba170d65acd5f87196652b2faf0cae713",
       "sourceUuid": "425a9fac-e104-442f-a668-c199c8df9d62",
       "registryRowId": "b96346dd-84f4-4488-8078-e7728e02c3d0"
     },
@@ -1723,7 +1723,7 @@
       "id": "RG-0173",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0173-denied-request-keeps-two-members.spec.ts",
-      "sourceSha256": "195502c066cf4271fde82b3e58e3aa9238dad3f0b052efda80e3ac94a41b35ff",
+      "sourceSha256": "39dc185d206224c83cad96f8b804b136755c9d8aba3f4365331afb0416a0ca27",
       "sourceUuid": "592df2d9-9c58-4525-8829-ab8dd3e03a9a",
       "registryRowId": "f6269070-33c4-4f7f-9ca7-be377e4d7015"
     },
@@ -2022,6 +2022,14 @@
       "sourceSha256": "e815df575a4da041079060b399ee5b9d4b1d924d9c79ca7e63e7761244235c9c",
       "sourceUuid": "e934bef4-8430-4988-9b04-fb55b357cdad",
       "registryRowId": "66ffaca2-4052-47b9-97ad-03562815af5b"
+    },
+    {
+      "id": "RG-0171",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0171-pending-request-keeps-two-members.spec.ts",
+      "sourceSha256": "fe72d8e54c6c7ba808909536567edfe3b4fd3ca35991d7ccb8d5ac19cdad285d",
+      "sourceUuid": "671c25ba-0496-4722-944c-9144a9587e25",
+      "registryRowId": "2d245a48-a4bd-4786-9290-5f91ae868cc7"
     }
   ],
   "issuedIds": [

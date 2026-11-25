@@ -2430,6 +2430,14 @@
       "sourceSha256": "4ae1c435af56f343f2019e0ed69786e40d986977552a335ac608abcb93fa6343",
       "sourceUuid": "a6864268-9fc9-4094-a2e4-2f4ae68cea3e",
       "registryRowId": "7919d1ea-a49a-4104-ac2d-c6b21426a263"
+    },
+    {
+      "id": "SM-0128",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0128-owner-receives-new-private-text.spec.ts",
+      "sourceSha256": "986905fd8f281652b8e3f9c13962802594e7667c5c7641fc54353fc4c3b0bfb6",
+      "sourceUuid": "2b3de19e-bf9b-456e-8a73-e1a3f35a6c1f",
+      "registryRowId": "d41776c8-3d3a-4017-b250-b46b63ac66c2"
     }
   ],
   "issuedIds": [

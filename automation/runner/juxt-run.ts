@@ -72,11 +72,10 @@ export class RunJuxt extends Juxt {
     if (!expected.length) throw Error('В отчёте не найдено ожидаемых вложений PNG.');
     const matches = (s: string) => {
       const actual = pngLinks(s);
-      return actual.length === expected.length && expected.every((url, index) => url === actual[index]);
+      return actual.length === expected.length && expected.every((url, index) => url === actual[index]) && sameReport(s, illustrated);
     };
     if (matches(current)) return;
-    const prose = (s: string) => s.replace(/\r\n/g, '\n').trim();
-    if (prose(current) !== prose(text) && (legacyText === undefined || prose(current) !== prose(legacyText))) throw Error('Текст журнала изменился. Вложения сохранены локально.');
+    if (!sameReport(current, text) && (legacyText === undefined || !sameReport(current, legacyText))) throw Error('Текст журнала изменился. Вложения сохранены локально.');
     await this.requestTool('doc_upsert', { project: PROJECT, documentId, body, format: 'pmjson' });
     if (!matches(await read())) throw Error('Juxt не подтвердил изображения в журнале. Исходные PNG сохранены локально.');
   }

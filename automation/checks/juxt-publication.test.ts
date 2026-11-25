@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JuxtAccessDenied } from '../runner/juxt';
+import { journalDocument } from '../runner/journal-document';
 import { RunJuxt, sameReport } from '../runner/juxt-run';
 import { publishSaved, readPublication } from '../runner/publish-run';
 import { saveRunResult, type RunResult } from '../runner/run-result';
@@ -27,6 +28,24 @@ const operationId = '11694211-87a2-4ecb-8709-75e55d51e303';
 const start = '2026-11-25T10:11:12.000Z';
 const status = 'qa94f4huiq8mw9toztj', at = 'bs7lyrjmz0mmw9tpbvj', chrome = 'h9fp9cgh4vemwic8ta0', idField = 'fy4l1j3kzmmw9tn5l8';
 type Args = Record<string, unknown>;
+type NativeNode = {
+  type: string; text?: string; content?: NativeNode[]; attrs?: { src?: string; alt?: string; level?: number };
+  marks?: { type: string; attrs?: { href: string } }[];
+};
+function readNativeMarkdown(node: NativeNode): string {
+  const children = (node.content ?? []).map(readNativeMarkdown);
+  switch (node.type) {
+    case 'doc': return children.join('\n\n');
+    case 'bulletList': return children.join('\n');
+    case 'listItem': return '- ' + children.join('\n');
+    case 'heading': return '#'.repeat(node.attrs!.level!) + ' ' + children.join('');
+    case 'paragraph': return children.join('');
+    case 'hardBreak': return '\n';
+    case 'componentResizableImage': return `![${node.attrs!.alt}](${node.attrs!.src})`;
+    case 'text': return (node.marks ?? []).reduce((s, mark) => mark.type === 'bold' ? `**${s}**` : `[${s}](${mark.attrs!.href})`, node.text!);
+    default: throw Error('Unexpected fixture node: ' + node.type);
+  }
+}
 class Fixture extends RunJuxt {
   docs: { id: number; name: string; type: string; parentId: number; markdown: string }[] = [];
   table = manifest.tests.map(t => ({ id: t.registryRowId, data: { [idField]: t.id } as Args }));
@@ -49,11 +68,10 @@ class Fixture extends RunJuxt {
       const doc = this.docs.find(d => d.id === args.documentId)!;
       expect(args.format).toBe('pmjson');
       const body = JSON.parse(String(args.body));
-      const images = body.content.filter((node: { type: string }) => node.type === 'componentResizableImage');
       expect(body.type).toBe('doc');
       expect(body.content.some((node: { type: string }) => node.type === 'bulletList')).toBe(true);
       expect(String(args.body)).toContain('Received: hidden');
-      if (!this.dropImages) for (const image of images) doc.markdown += `\n\n![${image.attrs.alt}](${image.attrs.src})`;
+      if (!this.dropImages) doc.markdown = readNativeMarkdown(body);
       this.imageWrites++;
       return { documentId: doc.id } as T;
     }
@@ -128,6 +146,80 @@ function addScreenshot(dir: string) {
   writeFileSync(f, JSON.stringify(result));
   return join(dir, shot);
 }
+
+test('native journal keeps each paragraph of a Playwright diff list item', () => {
+  const diff = '- Expected - 1\n+ Received + 1\n\n  Object {\n    active: true,\n-   visible: true,\n+   visible: false,\n  }';
+  const doc: NativeNode = JSON.parse(journalDocument(diff));
+  const looseItem = doc.content![1].content![0];
+  expect(looseItem.content?.map(node => node.type)).toEqual(['paragraph', 'paragraph']);
+  expect(sameReport(readNativeMarkdown(doc), diff)).toBe(true);
+});
+
+test('attachment completion accepts the Juxt Markdown round trip and verifies the entire illustrated report', async () => {
+  const url = 'https://example.test';
+  const text = `Контур: ${url}.\n\n- Expected: visible\n+ Received: hidden\n\nСкриншоты: 2.\n\nOperation ID: ${operationId}`;
+  const roundTrip = (value: string) => value.replace(url, `[${url}](${url})`).replace('\n+ Received:', '\n\n- Received:');
+  const first = `![attempt 1](data:image/png;base64,${tinyPng})`;
+  const second = `![attempt 2](data:image/png;base64,${tinyPng})`;
+  const illustrated = text.replace('Скриншоты: 2.', `${first}\n\n${second}`);
+  const altered = [
+    (s: string) => s.replace('hidden', 'visible'),
+    (s: string) => s.replace(`](${url})`, `](${url}/other)`),
+    (s: string) => s.replace(`[${url}]`, '[другой контур]'),
+    (s: string) => s.replace(`[${url}]`, `![${url}]`),
+    (s: string) => s + '\n\n![лишнее](https://example.test/other.png)',
+  ];
+  const wrongImages = [
+    (s: string) => s.replace(tinyPng, 'AAAA'),
+    (s: string) => s.replace(first, ''),
+    (s: string) => s.replace(second, first),
+    (s: string) => s.replace(`${first}\n\n${second}`, `${second}\n\n${first}`),
+  ];
+  const client = new class extends RunJuxt {
+    readonly privateDoc = { parentId: 3300, type: 'document', isPublished: false, portalExposed: false, publicUrl: null as string | null };
+    meta = this.privateDoc;
+    current = '';
+    after = '';
+    writes = 0;
+    protected async requestTool<T>(tool: string): Promise<T> {
+      if (tool === 'doc_get') return this.meta as T;
+      if (tool === 'doc_get_content') return { markdown: this.current } as T;
+      expect(tool).toBe('doc_upsert');
+      this.writes++;
+      this.current = this.after;
+      return { documentId: 11 } as T;
+    }
+  }('fixture');
+  const complete = () => client.completeReportImages(11, operationId, text, illustrated, 'native body');
+  client.current = roundTrip(text);
+  for (const changes of [{ isPublished: true }, { portalExposed: true }, { publicUrl: url }, { parentId: 17 }, { type: 'folder' }]) {
+    client.meta = { ...client.privateDoc, ...changes };
+    await expect(complete()).rejects.toThrow('закрытый документ');
+  }
+  client.meta = client.privateDoc;
+  client.current = text.replace(operationId, 'other-operation');
+  await expect(complete()).rejects.toThrow('другому прогону');
+  for (const change of altered) {
+    client.current = change(roundTrip(text));
+    await expect(complete()).rejects.toThrow('Текст журнала изменился');
+  }
+  for (const change of [...altered, ...wrongImages]) {
+    client.current = change(roundTrip(illustrated));
+    await expect(complete()).rejects.toThrow('Текст журнала изменился');
+  }
+  expect(client.writes).toBe(0);
+  for (const change of [...altered, ...wrongImages]) {
+    client.current = roundTrip(text);
+    client.after = change(roundTrip(illustrated));
+    await expect(complete()).rejects.toThrow('не подтвердил');
+  }
+  client.current = roundTrip(text);
+  client.after = roundTrip(illustrated);
+  await complete();
+  const writes = client.writes;
+  await complete();
+  expect(client.writes).toBe(writes);
+});
 
 test('resume adds a saved PNG to its failed attempt and verifies it without duplicating the report or result', async () => {
   const f = fixture();

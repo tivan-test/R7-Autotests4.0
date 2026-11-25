@@ -19,7 +19,24 @@ export function journalDocument(markdown: string): string {
     if (type === 'p' && content.length === 1 && content[0].type === 'componentResizableImage') return content;
     if (type === 'p') return [{ type: 'paragraph', content }];
     if (type === 'ul') return [{ type: 'bulletList', content }];
-    if (type === 'li') return [{ type: 'listItem', content: [{ type: 'paragraph', content }] }];
+    if (type === 'li') {
+      const blocks: Node[] = [];
+      let inline: Node[] | undefined;
+      for (const child of content) {
+        if (child.type === 'text' || child.type === 'hardBreak') {
+          if (!inline) {
+            inline = [];
+            blocks.push({ type: 'paragraph', content: inline });
+          }
+          inline.push(child);
+        } else {
+          blocks.push(child);
+          inline = undefined;
+        }
+      }
+      if (blocks[0]?.type !== 'paragraph') blocks.unshift({ type: 'paragraph', content: [] });
+      return [{ type: 'listItem', content: blocks }];
+    }
     if (type === 'h2' || type === 'h3') return [{ type: 'heading', attrs: { level: Number(type.slice(1)) }, content }];
     if (type === 'br') return [{ type: 'hardBreak' }];
     return content;

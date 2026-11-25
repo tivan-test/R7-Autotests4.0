@@ -158,7 +158,7 @@ async function main(args: string[]): Promise<number> {
   if (options.list) {
     const directory = mkdtempSync(join(tmpdir(), 'r7-list-'));
     try {
-      const listed = await runSelectedPlaywright(plan, directory, [], true);
+      const listed = await runSelectedPlaywright(plan, directory, testEnv([]), true);
       if (listed.stderr) process.stderr.write(redact(listed.stderr));
       process.stdout.write(redact(listed.stdout));
       return listed.code;
@@ -181,10 +181,10 @@ async function main(args: string[]): Promise<number> {
   let report: JSONReport | undefined;
   try {
     stand = redact(baseUrl());
-    loadRunnerEnv(accounts);
+    const env = loadRunnerEnv(accounts);
     stand = redact(baseUrl());
     if (plan.additionalAccounts.length) await prepareAccounts(plan.additionalAccounts);
-    reply = await runSelectedPlaywright(plan, runDir, accounts, false, controller.signal);
+    reply = await runSelectedPlaywright(plan, runDir, env, false, controller.signal);
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
     report = parsePlaywrightReport(reply.stdout);
   } catch (error) {
@@ -260,7 +260,7 @@ export function redactPlaywrightReport(report: JSONReport, artifacts = new Map<s
 }
 
 async function runSelectedPlaywright(
-  plan: ReturnType<typeof makeRunPlan>, directory: string, accounts: readonly AccountNumber[], list = false, signal?: AbortSignal,
+  plan: ReturnType<typeof makeRunPlan>, directory: string, env: Record<string, string>, list = false, signal?: AbortSignal,
 ) {
   const testList = join(directory, 'playwright-tests.txt');
   const setupOnly = !plan.expected.length;
@@ -274,7 +274,7 @@ async function runSelectedPlaywright(
     '--workers=1', '--retries=1',
     ...(list ? ['--list', '--reporter=list'] : [`--reporter=json,${reporter}`]),
   ], {
-    ...testEnv(accounts),
+    ...env,
     R7_FAILURE_DIAGNOSTICS_FILE: join(directory, 'first-failure.jsonl'),
   }, signal);
 }

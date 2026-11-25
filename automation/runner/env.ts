@@ -23,7 +23,7 @@ export function baseUrl(value = process.env.BASE_URL || standDefaults.BASE_URL):
   return url.origin;
 }
 
-export function loadRunnerEnv(accounts: readonly AccountNumber[]): void {
+export function loadRunnerEnv(accounts: readonly AccountNumber[]): Record<string, string> {
   const path = join(ROOT, 'private', '.env.r7');
   const file = process.env.R7_NO_DOTENV !== '1' && existsSync(path) ? parse(readFileSync(path)) : {};
   for (const key of [...standKeys, ...accounts.flatMap(accountKeys)]) {
@@ -35,6 +35,17 @@ export function loadRunnerEnv(accounts: readonly AccountNumber[]): void {
   for (const key of accounts.flatMap(accountKeys)) {
     if (!process.env[key]?.trim()) throw new Error(`Не задан ${key}.`);
   }
+  const child = testEnv(accounts);
+  if (accounts.includes(1) && !accounts.includes(2)) {
+    const name = (process.env.R7_USER2_FULL_NAME || file.R7_USER2_FULL_NAME)?.trim();
+    const aliasesCredential = credentialKeys.some(key => !key.endsWith('_FULL_NAME') &&
+      [process.env[key], file[key]].some(value => value?.trim() === name));
+    if (name && !aliasesCredential) {
+      process.env.R7_USER2_FULL_NAME = name; // Include the peer name in report redaction.
+      child.R7_USER2_FULL_NAME = name;
+    }
+  }
+  return child;
 }
 
 export function testEnv(accounts: readonly AccountNumber[]): Record<string, string> {

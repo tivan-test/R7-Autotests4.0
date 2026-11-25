@@ -2678,6 +2678,38 @@
       "sourceSha256": "6b9e46cea10c741b0afb4d823e9363d21e679059f220d172dbd7f1e34a8b42fc",
       "sourceUuid": "098bdcdf-3e18-42d2-884d-cf02554a4c0f",
       "registryRowId": "b8c02cb2-d6d5-4e2b-9f80-7e1661026863"
+    },
+    {
+      "id": "RG-0280",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0280-mark-only-own-group-read.spec.ts",
+      "sourceSha256": "b263c6ae26ebf4495f6a9445fa62dad3413dd4f4a7226d40d6ef0426548e344d",
+      "sourceUuid": "04c7d19b-8071-4e19-bd0f-9a302b6a3d0f",
+      "registryRowId": "a1a6ff98-c3fa-4775-822f-55f13178b74e"
+    },
+    {
+      "id": "RG-0281",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0281-pin-own-group-in-chat-list.spec.ts",
+      "sourceSha256": "9689b935824dfd745afa7b3ddf703da98ef12f7ceb59895acc0db844e000117b",
+      "sourceUuid": "4acfe582-edcb-494a-a413-0389d1438c33",
+      "registryRowId": "90d0f41f-11c8-4ae7-8a20-f7e8f5eb88c8"
+    },
+    {
+      "id": "RG-0282",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0282-unpin-own-group-and-keep-tile.spec.ts",
+      "sourceSha256": "1ed7b96dcf275e4128e4de8d934180edf5af3a01e4c25f0b07926b4ed5d794ad",
+      "sourceUuid": "7e32f2b1-7244-4a6c-b6db-694624635913",
+      "registryRowId": "f8ac9325-85a5-47a5-ab44-297763af5a69"
+    },
+    {
+      "id": "RG-0283",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0283-unopened-group-shows-new-message-count.spec.ts",
+      "sourceSha256": "61867fade9123cb1bf1dc9c366c0fb4961ef07057ef25c3020ee91e38c417fc5",
+      "sourceUuid": "f8c9bffd-1e9d-45e9-b5df-7f8088765896",
+      "registryRowId": "0e8f887e-61a4-4e67-b104-689628311eaa"
     }
   ],
   "issuedIds": [

@@ -2,7 +2,7 @@
 // Редакция: 654607473d0b0839d37947653de46549ac3bf38e7fd4ea6d9c1f2e4675c1c67b
 import { expect, test } from '@playwright/test';
 import { withTestGroup } from '../fixtures/group-notifications/group-management';
-import { foundGroupMessage } from '../fixtures/group-search/members';
+import { foundGroupMessage } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
 
 test('RG-0107 Выход из поиска по группе при переходе в «Звонки»', {
   tag: ['@regress', '@accounts-2'],

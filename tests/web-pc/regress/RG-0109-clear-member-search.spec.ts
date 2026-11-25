@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { withTestGroup } from '../fixtures/group-notifications/group-management';
 import { participantName } from '../fixtures/calls-and-stickers/call';
-import { members } from '../fixtures/group-search/members';
+import { members } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
 
 test('RG-0109 Возврат полного списка участников после очистки поиска', {
   tag: ['@regress', '@accounts-2'],

@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { participantName } from '../fixtures/calls-and-stickers/call';
 import { thirdName } from '../fixtures/conferences/group';
 import { groupTile } from '../fixtures/conferences/group';
-import { threeInGroup, addMembers, choosePerson, members } from '../fixtures/group-search/members';
+import { threeInGroup, addMembers, choosePerson, members } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
 
 test('SM-0099 Открыть группу у добавленного П3', {
   tag: ['@smoke', '@accounts-3'],

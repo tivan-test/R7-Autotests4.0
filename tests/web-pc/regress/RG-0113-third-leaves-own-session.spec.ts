@@ -2,7 +2,7 @@
 // Редакция: 8ea9de1518b400118163ecf4ab276de99566665470484704680151b4d818805a
 import { expect, test } from '@playwright/test';
 import { groupTile } from '../fixtures/conferences/group';
-import { threeInGroup, leavePrompt } from '../fixtures/group-search/members';
+import { threeInGroup, leavePrompt } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
 
 test('RG-0113 Проверить выход П3 в его сессии', {
   tag: ['@regress', '@accounts-3'],

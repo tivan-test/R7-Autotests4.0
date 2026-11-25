@@ -2,7 +2,7 @@
 // Редакция: e951a1fb462f6899307beda49f7888a5cc173e189bb93af1dbd9cd9b48389b87
 import { expect, test } from '@playwright/test';
 import { withTestGroup } from '../fixtures/group-notifications/group-management';
-import { foundGroupMessage } from '../fixtures/group-search/members';
+import { foundGroupMessage } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
 
 test('RG-0106 Очистка запроса в поиске по группе', {
   tag: ['@regress', '@accounts-2'],

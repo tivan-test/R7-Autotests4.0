@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { withTestGroup } from '../fixtures/group-notifications/group-management';
 import { groupTile } from '../fixtures/conferences/group';
-import { leavePrompt } from '../fixtures/group-search/members';
+import { leavePrompt } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
 
 test('RG-0110 Отменить выход и сохранить группу у П2', {
   tag: ['@regress', '@accounts-2'],

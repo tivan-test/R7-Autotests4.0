@@ -78,7 +78,16 @@
       "registryRowId": "c9eb49f1-c821-4f13-ac99-982a6a9d8f76"
     }
   ],
-  "campaignTests": [],
+  "campaignTests": [
+    {
+      "id": "SM-0029",
+      "role": "smoke",
+      "file": "tests/web-pc/smoke/SM-0029-profile-settings-window.spec.ts",
+      "sourceSha256": "7464314ba6a70d43461f2cbb2eefa61b8ebf5044bf3dd79ce4423a9ef5b758c3",
+      "sourceUuid": "30630cad-f224-430c-8853-8eb414ae1955",
+      "registryRowId": "5c070276-bddc-49d5-9cf0-a8482652ea50"
+    }
+  ],
   "issuedIds": [
     "RG-0001",
     "RG-0002",

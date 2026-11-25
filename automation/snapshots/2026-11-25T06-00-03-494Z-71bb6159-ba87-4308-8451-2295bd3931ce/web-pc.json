@@ -1,0 +1,384 @@
+{
+  "project": "oVQ5He",
+  "documentId": 3282,
+  "exportedAt": "2026-11-25T06:00:03.494Z",
+  "schema": {
+    "columns": [
+      {
+        "id": "fy4l1j3kzmmw9tn5l8",
+        "name": "ID",
+        "type": "text",
+        "width": 119
+      },
+      {
+        "id": "jpadt7uv7mdmwahnzgd",
+        "name": "Вид",
+        "type": "select",
+        "width": 96,
+        "options": [
+          "smoke",
+          "regress"
+        ],
+        "optionColors": {
+          "smoke": "#ffffff",
+          "regress": "#171717"
+        },
+        "optionDisplay": "fill"
+      },
+      {
+        "id": "r228muidxb8mw9tnvgx",
+        "name": "Описание",
+        "type": "text",
+        "width": 424
+      },
+      {
+        "id": "epp4ynu3fsmw9tny3c",
+        "name": "Раздел",
+        "type": "text"
+      },
+      {
+        "id": "ilyh9w71ybmw9tob5z",
+        "name": "Шаги воспроизведения",
+        "type": "multilineText",
+        "width": 249
+      },
+      {
+        "id": "4jsm4u9y4ogmw9to8gt",
+        "name": "Предусловие",
+        "type": "multilineText"
+      },
+      {
+        "id": "zrl9k8rg4i9mwuwtm0g",
+        "name": "Постусловие",
+        "type": "multilineText"
+      },
+      {
+        "id": "5fpi74dde2lmw9top5m",
+        "name": "Ожидание",
+        "type": "multilineText",
+        "width": 219
+      },
+      {
+        "id": "0oc17dwozfemwibxnod",
+        "name": "Кол-во Требуемых Аккаунтов",
+        "type": "select",
+        "options": [
+          "1",
+          "2",
+          "3"
+        ],
+        "optionColors": {}
+      },
+      {
+        "id": "8nkhn0tpyblmwibzhk0",
+        "name": "Автор",
+        "type": "select",
+        "options": [
+          "Тестировщик 1",
+          "Тестировщик 2",
+          "Артем"
+        ],
+        "optionColors": {}
+      },
+      {
+        "id": "qa94f4huiq8mw9toztj",
+        "name": "Фактический прогон",
+        "type": "select",
+        "options": [
+          "Работает",
+          "Упал"
+        ],
+        "optionColors": {
+          "Упал": "#ef4444",
+          "Работает": "#22c55e"
+        },
+        "optionDisplay": "fill"
+      },
+      {
+        "id": "bs7lyrjmz0mmw9tpbvj",
+        "name": "Последняя проверка",
+        "type": "datetime"
+      },
+      {
+        "id": "k5j9t8hfo6hmw9tprjs",
+        "name": "Комментарии",
+        "type": "multilineText"
+      },
+      {
+        "id": "h9fp9cgh4vemwic8ta0",
+        "name": "Chrome",
+        "type": "boolean",
+        "width": 109
+      },
+      {
+        "id": "or803vmrspmwic9023",
+        "name": "Edge",
+        "type": "boolean",
+        "width": 113
+      },
+      {
+        "id": "l80kuax8h4nmwic99l4",
+        "name": "Firefox",
+        "type": "boolean",
+        "width": 98
+      },
+      {
+        "id": "zbh9mbaoyskmwic9xhn",
+        "name": "Safari",
+        "type": "boolean",
+        "width": 113
+      },
+      {
+        "id": "yy3148d64krmwica4ul",
+        "name": "Yandex",
+        "type": "boolean",
+        "width": 96
+      },
+      {
+        "id": "mo5gkvrwgsgmw9tq2sj",
+        "name": "Git code",
+        "type": "url"
+      }
+    ]
+  },
+  "rows": [
+    {
+      "id": "e81d031c-b8c3-48c1-856e-42dd2ecbcf21",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Вход",
+        "fy4l1j3kzmmw9tn5l8": "SM-0000",
+        "ilyh9w71ybmw9tob5z": "1. Открыть в браузере тестовый контур Р7-Команды [https://teamtest.r7-office.ru:3446](https://teamtest.r7-office.ru:3446)\n2. На странице входа нажать кнопку «Войти через Корп. Сервер»\n3. В открывшемся окне корпоративного сервера в поле «Логин или email» ввести логин тестового аккаунта 1\n4. В поле «Пароль» ввести пароль тестового аккаунта 1\n5. Нажать «Войти»\n6. Нажать «Контакты» в меню слева\n\n",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 1 открыта страница входа: поля «Организация», «Логин», «Пароль», кнопки «Войти» и «Войти через Корп. Сервер»\n2. После шага 2 открылось окно входа корпоративного сервера\n3. После шага 5 окно закрылось, в шапке виден аватар профиля\n4. После шага 6 открыт раздел «Контакты»\n\n",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:31:34.326Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "k5j9t8hfo6hmw9tprjs": null,
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/d013e0f74cfbb0d74ab052c9640b89d5fa225ec9/tests/web-pc/setup/SM-0000-login.setup.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Вход в аккаунт"
+      },
+      "createdAt": "2026-11-09T22:23:48.256Z",
+      "updatedAt": "2026-11-24T21:54:54.360Z"
+    },
+    {
+      "id": "643476e7-c2cf-454b-bd56-4aaf6e719727",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Чаты",
+        "fy4l1j3kzmmw9tn5l8": "SM-0001",
+        "ilyh9w71ybmw9tob5z": "1. Нажать «Звонки» в боковом меню.\n2. Нажать «Чаты» в боковом меню.",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 2 открыт раздел «Чаты» со списком чатов; в области переписки без выбранного чата отображается «Выберите чат для начала общения!».",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:18:14.023Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/be92e8626cafdb0c99a44ef966a8bf8a6b176129/tests/web-pc/smoke/SM-0001-chats-section.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Раздел «Чаты»"
+      },
+      "createdAt": "2026-11-17T11:51:10.387Z",
+      "updatedAt": "2026-11-24T22:12:15.011Z"
+    },
+    {
+      "id": "9284e938-e9c2-44c9-863a-56d39882e4a1",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Звонки",
+        "fy4l1j3kzmmw9tn5l8": "SM-0002",
+        "ilyh9w71ybmw9tob5z": "1. Нажать «Чаты» в боковом меню.\n2. Нажать «Звонки» в боковом меню.",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 2 открыт раздел «Звонки»; отображается предложение выбрать контакт для просмотра истории звонков.",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:18:15.822Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/be92e8626cafdb0c99a44ef966a8bf8a6b176129/tests/web-pc/smoke/SM-0002-calls-section.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Раздел «Звонки»"
+      },
+      "createdAt": "2026-11-17T12:13:17.299Z",
+      "updatedAt": "2026-11-24T22:12:15.437Z"
+    },
+    {
+      "id": "ec5f269a-b113-4376-9fea-bd36ad76151f",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Контакты",
+        "fy4l1j3kzmmw9tn5l8": "SM-0003",
+        "ilyh9w71ybmw9tob5z": "1. Нажать «Звонки» в боковом меню.\n2. Нажать «Контакты» в боковом меню.\n\n",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 2 открыт раздел «Контакты» со списком доступных контактов; в области переписки без выбранного чата отображается предложение выбрать чат для общения.",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:31:37.594Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/d013e0f74cfbb0d74ab052c9640b89d5fa225ec9/tests/web-pc/smoke/SM-0003-contacts-section.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Раздел «Контакты»"
+      },
+      "createdAt": "2026-11-17T12:20:51.240Z",
+      "updatedAt": "2026-11-24T21:56:00.121Z"
+    },
+    {
+      "id": "796abebd-3cb9-43c7-8499-31f6d9d19f84",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Главный экран",
+        "fy4l1j3kzmmw9tn5l8": "SM-0004",
+        "ilyh9w71ybmw9tob5z": "1. Нажать кнопку сворачивания бокового меню в левом верхнем углу.\n2. Нажать эту кнопку повторно.",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 1 боковое меню скрыто.\n2. После шага 2 боковое меню отображается; видны пункты «Чаты», «Звонки», «Контакты».",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:18:20.309Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/be92e8626cafdb0c99a44ef966a8bf8a6b176129/tests/web-pc/smoke/SM-0004-sidebar-toggle.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Боковое меню"
+      },
+      "createdAt": "2026-11-17T13:27:11.010Z",
+      "updatedAt": "2026-11-24T22:12:15.858Z"
+    },
+    {
+      "id": "c24edeae-ff32-430f-8cb1-4c43bde3f6e5",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Главный экран",
+        "fy4l1j3kzmmw9tn5l8": "SM-0005",
+        "ilyh9w71ybmw9tob5z": "1. Нажать «Звонки» в боковом меню.\n2. Нажать логотип «Р7-КОМАНДА» в верхней панели.\n3. Нажать «Контакты» в боковом меню.\n4. Нажать логотип «Р7-КОМАНДА» в верхней панели.\n\n",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 2 открыт раздел «Чаты».\n2. После шага 4 открыт раздел «Чаты».",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:18:22.189Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/be92e8626cafdb0c99a44ef966a8bf8a6b176129/tests/web-pc/smoke/SM-0005-logo-navigation.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Переход по логотипу"
+      },
+      "createdAt": "2026-11-17T13:27:11.010Z",
+      "updatedAt": "2026-11-24T22:12:16.254Z"
+    },
+    {
+      "id": "52c33c16-015d-4247-861d-81d0e9d86254",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Главный экран",
+        "fy4l1j3kzmmw9tn5l8": "SM-0006",
+        "ilyh9w71ybmw9tob5z": "1. Нажать поле «Поиск» в верхней панели.\n2. Ввести «TEST_поиск».\n3. Очистить введённый текст.",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 2 в поле «Поиск» отображается «TEST_поиск».\n2. После шага 3 поле пустое, отображается подсказка «Поиск».",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:18:24.078Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/be92e8626cafdb0c99a44ef966a8bf8a6b176129/tests/web-pc/smoke/SM-0006-search-input.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Ввод в поиск"
+      },
+      "createdAt": "2026-11-17T13:27:11.010Z",
+      "updatedAt": "2026-11-24T22:12:16.940Z"
+    },
+    {
+      "id": "5c6cac5b-1a23-49e4-a009-24b11479e728",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Главный экран",
+        "fy4l1j3kzmmw9tn5l8": "SM-0007",
+        "ilyh9w71ybmw9tob5z": "1. Нажать значок телефонной клавиатуры справа от поля «Поиск».",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 1 открыта панель с цифровыми кнопками и предложением ввести номер телефона.",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:31:51.120Z",
+        "h9fp9cgh4vemwic8ta0": false,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/d013e0f74cfbb0d74ab052c9640b89d5fa225ec9/tests/web-pc/smoke/SM-0007-dialer-panel.spec.ts",
+        "qa94f4huiq8mw9toztj": "Упал",
+        "r228muidxb8mw9tnvgx": "Панель набора номера"
+      },
+      "createdAt": "2026-11-17T13:27:11.010Z",
+      "updatedAt": "2026-11-24T21:56:00.268Z"
+    },
+    {
+      "id": "1d054b68-4267-465d-80d6-73f79cba3748",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Главный экран",
+        "fy4l1j3kzmmw9tn5l8": "SM-0008",
+        "ilyh9w71ybmw9tob5z": "1. Нажать «СОЗДАТЬ» в верхней панели.\n2. Нажать «ОТМЕНИТЬ» в открывшемся окне.\n\n",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 1 открыто окно «Создание группы» с полем «Название группы».\n2. После шага 2 окно «Создание группы» закрыто.",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:18:40.732Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/be92e8626cafdb0c99a44ef966a8bf8a6b176129/tests/web-pc/smoke/SM-0008-group-creation-window.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Окно создания группы"
+      },
+      "createdAt": "2026-11-17T13:27:11.010Z",
+      "updatedAt": "2026-11-24T22:12:17.344Z"
+    },
+    {
+      "id": "661b8a75-65e7-42e8-ac07-ddb5bcfc0ca4",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Главный экран",
+        "fy4l1j3kzmmw9tn5l8": "SM-0009",
+        "ilyh9w71ybmw9tob5z": "1. Нажать значок из девяти точек слева от аватара в верхней панели.\n2. Нажать этот значок повторно.",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 1 открыто меню приложений с пунктами «Диск», «Календарь», «Почта».\n2. После шага 2 меню приложений закрыто.",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:18:42.659Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/be92e8626cafdb0c99a44ef966a8bf8a6b176129/tests/web-pc/smoke/SM-0009-applications-menu.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Меню приложений"
+      },
+      "createdAt": "2026-11-17T13:27:11.010Z",
+      "updatedAt": "2026-11-24T22:12:17.767Z"
+    },
+    {
+      "id": "c9eb49f1-c821-4f13-ac99-982a6a9d8f76",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Главный экран",
+        "fy4l1j3kzmmw9tn5l8": "SM-0010",
+        "ilyh9w71ybmw9tob5z": "1. Нажать аватар пользователя в правом верхнем углу.",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "нет",
+        "5fpi74dde2lmw9top5m": "1. После шага 1 открыта панель с информацией о текущем пользователе.",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "bs7lyrjmz0mmw9tpbvj": "2026-11-24T21:18:44.778Z",
+        "h9fp9cgh4vemwic8ta0": true,
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "mo5gkvrwgsgmw9tq2sj": "https://github.com/tivan-test/R7-Autotests4.0/blob/be92e8626cafdb0c99a44ef966a8bf8a6b176129/tests/web-pc/smoke/SM-0010-user-information.spec.ts",
+        "qa94f4huiq8mw9toztj": "Работает",
+        "r228muidxb8mw9tnvgx": "Информация о пользователе"
+      },
+      "createdAt": "2026-11-17T13:27:11.010Z",
+      "updatedAt": "2026-11-24T22:12:18.176Z"
+    },
+    {
+      "id": "5c070276-bddc-49d5-9cf0-a8482652ea50",
+      "data": {
+        "epp4ynu3fsmw9tny3c": "Настройки → Разделы и профиль",
+        "fy4l1j3kzmmw9tn5l8": "SM-0029",
+        "ilyh9w71ybmw9tob5z": "1. Нажать «Настройки».",
+        "0oc17dwozfemwibxnod": "1",
+        "4jsm4u9y4ogmw9to8gt": "У П1 открыта панель текущего пользователя (SM-0010).",
+        "5fpi74dde2lmw9top5m": "1. После шага 1 открыто окно «Настройки». Слева выбран «Профиль», справа в блоке «Данные профиля» видны «Имя», «О себе» и «Статус».",
+        "8nkhn0tpyblmwibzhk0": "Артем",
+        "jpadt7uv7mdmwahnzgd": "smoke",
+        "r228muidxb8mw9tnvgx": "Открыть настройки профиля из меню аватара",
+        "zrl9k8rg4i9mwuwtm0g": null
+      },
+      "createdAt": "2026-11-25T05:59:59.771Z",
+      "updatedAt": "2026-11-25T05:59:59.771Z"
+    }
+  ]
+}

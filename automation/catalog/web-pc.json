@@ -2414,6 +2414,22 @@
       "sourceSha256": "d8e6088cba7d3980184eb20966f0ead7ad79a0695b314c46d733b878c8b35a7b",
       "sourceUuid": "4cf443b5-5854-4a91-85b7-4e88ca089a3c",
       "registryRowId": "6ea275b3-2760-4341-a36e-3be116bb58fd"
+    },
+    {
+      "id": "RG-0235",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0235-return-to-first-emoji-row.spec.ts",
+      "sourceSha256": "0c6684e96f5afb98690692bb577e9a1832c7d38bf46bb58a127cf351d7ea613a",
+      "sourceUuid": "c4d109bc-afb1-4468-9f21-71d0e5d8a59e",
+      "registryRowId": "c1c2504f-c624-42a1-993f-b457273b92b2"
+    },
+    {
+      "id": "RG-0236",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0236-return-to-smileys-category.spec.ts",
+      "sourceSha256": "4ae1c435af56f343f2019e0ed69786e40d986977552a335ac608abcb93fa6343",
+      "sourceUuid": "a6864268-9fc9-4094-a2e4-2f4ae68cea3e",
+      "registryRowId": "7919d1ea-a49a-4104-ac2d-c6b21426a263"
     }
   ],
   "issuedIds": [

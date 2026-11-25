@@ -438,6 +438,38 @@
       "sourceSha256": "a02ae77511e2e6c9502b64451654031bdcfad75207f5bfba4f2f9d5b87dabc53",
       "sourceUuid": "5d8e8479-fd58-42e3-a917-2dc2564b6350",
       "registryRowId": "6fb339bf-f40e-4d24-99ec-8656e19eb856"
+    },
+    {
+      "id": "RG-0050",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0050-channel-link-duration-options.spec.ts",
+      "sourceSha256": "b7257158c05353a04dd30cf6a06c3bd930b8fe69c04afa6a1f9affebf43cb775",
+      "sourceUuid": "891c277b-ac4f-43b9-8f7d-6b962fb2d4ce",
+      "registryRowId": "f8271bec-2956-4c34-8ad5-33f049eaf3b7"
+    },
+    {
+      "id": "RG-0051",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0051-channel-call-options.spec.ts",
+      "sourceSha256": "6751d6e9564a448a4daa44f7fd42845ddeac5622e969ea161b62ad1c195f8384",
+      "sourceUuid": "655f3bf0-82ec-4321-8e08-b104fa907194",
+      "registryRowId": "bb2a090c-3fcc-45a0-9830-48a251a9dad1"
+    },
+    {
+      "id": "RG-0052",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0052-group-initial-fields.spec.ts",
+      "sourceSha256": "1bf7fe524bda0eb26c9bcc1d19706793204ec227b18881b21a6dd6d16b6ba5d0",
+      "sourceUuid": "8d75d06b-82b7-467d-bb5b-e58974333bc5",
+      "registryRowId": "bf13c48e-a812-485e-83a7-1975e055fcff"
+    },
+    {
+      "id": "RG-0053",
+      "role": "regress",
+      "file": "tests/web-pc/regress/RG-0053-group-description-counter.spec.ts",
+      "sourceSha256": "942ba64fa92fa77eaeae8d8b119271528c58f7a6b87e8d729eae4fc46e3eab82",
+      "sourceUuid": "9e4c5b93-5250-423c-acac-0fc8aee314b9",
+      "registryRowId": "1d9b0e6c-5f31-4429-9de4-15c6bd56289c"
     }
   ],
   "issuedIds": [

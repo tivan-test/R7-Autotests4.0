@@ -1,7 +1,8 @@
 // Источник: Ввод ручных tests, строка 83e70023-f510-4b15-a447-33ab33d869c3
 // Редакция: b7cf63bcb662699c39f95d01dfc92380496d57564f72f99152e0b83bb5cbcaf7
 import { expect, test } from '@playwright/test';
-import { withInvitedGroup, accessPanel, fullAddress, withLocalEditor } from '../fixtures/group-invitations/invited-group';
+import { withInvitedGroup, accessPanel, fullAddress } from '../fixtures/group-invitations/invited-group';
+import { withLocalEditor } from '../fixtures/group-invitations/native-clipboard-editor';
 
 test('RG-0176 Скопировать адрес через это меню', {
   tag: ['@regress', '@accounts-2'],

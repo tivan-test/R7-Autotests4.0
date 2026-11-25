@@ -5,7 +5,7 @@ import { withTestGroup } from '../fixtures/group-notifications/group-management'
 import { editor } from '../fixtures/group-files/settings';
 import { infoPanel } from '../fixtures/conferences/group';
 import { accessPanel, extensionDigits } from '../fixtures/group-invitations/invited-group';
-import { afterLinkSave } from '../fixtures/group-links/link';
+import { afterLinkSave } from '../fixtures/group-links/revisions/5e2f0f3f2ad17695/link';
 
 test('RG-0181 Увидеть выделенный номер после включения в созданной группе', {
   tag: ['@regress', '@accounts-2'],

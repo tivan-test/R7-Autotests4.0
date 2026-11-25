@@ -2,7 +2,7 @@
 // Редакция: c65d5f3526b35d1f5da1092378c7a81e03b5ae9f942c98e11f340ba799e5f21f
 import { expect, test } from '@playwright/test';
 import { withInvitedGroup } from '../fixtures/group-invitations/invited-group';
-import { linkSettings, afterLinkSave } from '../fixtures/group-links/link';
+import { linkSettings, afterLinkSave } from '../fixtures/group-links/revisions/5e2f0f3f2ad17695/link';
 
 test('RG-0182 Сохранить срок «1 день» для действующей ссылки', {
   tag: ['@regress', '@accounts-2'],

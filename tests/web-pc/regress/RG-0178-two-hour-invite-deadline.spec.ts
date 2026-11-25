@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 9a1fe1a6-4e37-4a30-88d3-b4f46f239be3
 // Редакция: f81912842dc003d3ec7f4ff60ba91801f2f395a594f4f73136d4c8a0923a97a5
 import { expect, test } from '@playwright/test';
-import { timedInvitation, linkSettings, minuteFormats } from '../fixtures/group-links/link';
+import { timedInvitation, linkSettings, minuteFormats } from '../fixtures/group-links/revisions/5e2f0f3f2ad17695/link';
 
 test('RG-0178 Проверить окончание двухчасового срока приглашения', {
   tag: ['@regress', '@accounts-2'],

@@ -1,12 +1,12 @@
 // Источник: Ввод ручных tests, строка 64612c63-6e2f-4b10-8223-67c952e117df
 // Редакция: d121f8536aef6f1b76124fb2beb0bc3032f37586627a3a7c73a335d50d253b3b
 import { expect, test } from '@playwright/test';
-import { timedInvitation, minuteFormats } from '../fixtures/group-links/link';
-import { withPreparedExpiration, hasPreparedExpiration } from '../fixtures/group-links/expiry-state';
+import { timedInvitation, minuteFormats } from '../fixtures/group-links/revisions/5e2f0f3f2ad17695/link';
+import { withPreparedExpiration, hasPreparedExpiration } from '../fixtures/group-links/revisions/f5882206f04bc486/expiry-state';
 import type { Page } from '@playwright/test';
 import { groupTile, openGroup } from '../fixtures/conferences/group';
 import { participantName } from '../fixtures/calls-and-stickers/call';
-import { members } from '../fixtures/group-search/members';
+import { members } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
 
 test('RG-0179 Проверить доступ П3 по истёкшей ссылке', {
   tag: ['@regress', '@accounts-3'],

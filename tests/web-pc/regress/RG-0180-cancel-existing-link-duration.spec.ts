@@ -2,7 +2,7 @@
 // Редакция: e838eea91667a0e7557b158ad623464a26c21fe451f537d0d5abec992e63c136
 import { expect, test } from '@playwright/test';
 import { withInvitedGroup } from '../fixtures/group-invitations/invited-group';
-import { linkSettings } from '../fixtures/group-links/link';
+import { linkSettings } from '../fixtures/group-links/revisions/5e2f0f3f2ad17695/link';
 
 test('RG-0180 Отменить изменение срока действующей ссылки', {
   tag: ['@regress', '@accounts-2'],

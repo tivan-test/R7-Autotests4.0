@@ -1,9 +1,9 @@
 // Источник: Ввод ручных tests, строка 17d321c7-3dab-4e8e-bf1e-ff5e040aae22
 // Редакция: 7adbb27aa81c246db29588ff406e817a244bc83759467380ef271664ea5c2b73
 import { expect, test } from '@playwright/test';
-import { diagramEditor } from '../fixtures/shared-files/diagram-editor';
-import { openCard } from '../fixtures/collaborative-documents/collaborative-file';
-import { withFile } from '../fixtures/shared-files/file';
+import { diagramEditor } from '../fixtures/shared-files/drawing-workspace';
+import { openCard } from '../fixtures/collaborative-documents/office-card';
+import { withFile } from '../fixtures/shared-files/revisions/55cc9b5c2965f744/file';
 
 test('RG-0122 Открытие схемы получателем', {
   tag: ['@regress', '@accounts-2'],

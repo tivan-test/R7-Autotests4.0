@@ -2355,7 +2355,7 @@
       "id": "RG-0237",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0237-default-doc-name.spec.ts",
-      "sourceSha256": "20b329ca3a64c5b9e2792e0ade7c51d255d26dc38fae05b098234fd131301a17",
+      "sourceSha256": "d0b0647dac77d9a4e9276c747d3e6a6546981afe23e902b808f6eb70e7bbf4f5",
       "sourceUuid": "75bc788e-b161-442f-840b-0adf4d4bb895",
       "registryRowId": "c3a66b5e-ee9b-4897-a495-50bdf5213eb6"
     },
@@ -2779,7 +2779,7 @@
       "id": "RG-0238",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0238-create-word-draft.spec.ts",
-      "sourceSha256": "08ffc82cdfa2d03446d07a1c0ea4ef17cf0d037d43748b698d66cdf53dcaabff",
+      "sourceSha256": "ad657afb9a8d92d43274c48eceb971dbe2bc9811a1ebf7ce38f74527c4a33840",
       "sourceUuid": "b6eebe86-ae67-4940-8361-2c8d6debdad3",
       "registryRowId": "82d1ff0c-2886-4c48-be0c-6083bdf3c2ee"
     },
@@ -2787,7 +2787,7 @@
       "id": "RG-0239",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0239-send-word-caption.spec.ts",
-      "sourceSha256": "0a3d7dde35332ff9921e249e4b0af50de3a2e4ab4c24f12b889e7564c80e4555",
+      "sourceSha256": "cbc8488356356b7a484214650c4d64fa2273f469ebd7b060b105ca558998003b",
       "sourceUuid": "20270cf7-9112-47cd-97b1-d19386d9c692",
       "registryRowId": "eb3fb9b7-7476-464c-a2ef-fd8d61ab5865"
     },
@@ -2795,7 +2795,7 @@
       "id": "RG-0240",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0240-receive-word-card.spec.ts",
-      "sourceSha256": "fb02036d5e60a807948d229c3c5f4bcecdf82f7dd399df6c07228794e6a302de",
+      "sourceSha256": "67dc0cc348c013065a39adb228ebe96a2dde71c963e84264ab924b3e99fb1722",
       "sourceUuid": "81a02c8f-edb8-4dc3-a39c-3b55a0389c3f",
       "registryRowId": "add5e525-a0c0-41cd-9a96-781450235d3e"
     },
@@ -2803,7 +2803,7 @@
       "id": "RG-0241",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0241-subscriber-opens-word.spec.ts",
-      "sourceSha256": "72ffe68b63c0f50f3e0c1dbe2c4bce6511945ccd61988318d0cabcb3f3684546",
+      "sourceSha256": "f7cdeb39cc2d0031c262a9ce99108a39d50fa573a5f2125a9c87c72478781341",
       "sourceUuid": "b453237e-fc01-4617-a6b7-d5dceb906952",
       "registryRowId": "b5d9c6be-4d96-4946-8e1b-f6c016a2bec5"
     },
@@ -2811,7 +2811,7 @@
       "id": "RG-0242",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0242-word-paragraph-persists-for-owner.spec.ts",
-      "sourceSha256": "465147a1ebb77cccafee74c6716f04f88b5fa9f389bbf0ed708c20b57319166d",
+      "sourceSha256": "1ceef8b1686b6973c49fda404177b5babbf6334519de3b5c0bfc4e762d4a8a4b",
       "sourceUuid": "4907b3f3-4076-4371-8b75-01c6e2869acd",
       "registryRowId": "7804f905-bf28-4752-a1b2-3da3449f3c83"
     }

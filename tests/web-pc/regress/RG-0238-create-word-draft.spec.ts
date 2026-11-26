@@ -2,7 +2,7 @@
 // Редакция: e40c4ff4265ef45cf57e9ad9aadd47d4353772c281604606d813d456516a47f1
 import { expect, test } from '@playwright/test';
 import { readHistory } from '../fixtures/chat-dialogs/empty-draft';
-import { withCollaborativeFile } from '../fixtures/chat-events/revisions/5b4a47ad249d13bc/word-file';
+import { withCollaborativeFile } from '../fixtures/chat-events/revisions/e79c3f102ba6a204/word-file';
 
 test('RG-0238 Создание документа в черновике чата', {
   tag: ['@regress', '@accounts-1'],

@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { attachmentTray } from '../fixtures/chat-dialogs/empty-draft';
-import { collaborativeForm } from '../fixtures/chat-events/revisions/5b4a47ad249d13bc/word-file';
+import { collaborativeForm } from '../fixtures/chat-events/revisions/e79c3f102ba6a204/word-file';
 
 test('RG-0237 Название документа по кнопке «Заполнить по умолчанию»', {
   tag: ['@regress', '@accounts-1'],

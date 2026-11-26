@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 4907b3f3-4076-4371-8b75-01c6e2869acd
 // Редакция: 2274c3032abb3a3a4dc5d70fecf894ae02d07cce35c067a46e6b854adec96283
 import { expect, test } from '@playwright/test';
-import { withCollaborativeFile } from '../fixtures/chat-events/revisions/5b4a47ad249d13bc/word-file';
+import { withCollaborativeFile } from '../fixtures/chat-events/revisions/e79c3f102ba6a204/word-file';
 import { openCard } from '../fixtures/collaborative-documents/office-card';
 import { copyParagraphsFromWord, wordEditor } from '../fixtures/chat-events/word-editor';
 

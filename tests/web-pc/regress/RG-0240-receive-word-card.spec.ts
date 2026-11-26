@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка 81a02c8f-edb8-4dc3-a39c-3b55a0389c3f
 // Редакция: 946ab14e14b5eabe1ac6cbd1ae41b3304a07035b7f154e92e9f271baa27de426
 import { expect, test } from '@playwright/test';
-import { withCollaborativeFile } from '../fixtures/chat-events/revisions/5b4a47ad249d13bc/word-file';
+import { withCollaborativeFile } from '../fixtures/chat-events/revisions/e79c3f102ba6a204/word-file';
 
 test('RG-0240 Получение документа в чате П2', {
   tag: ['@regress', '@accounts-2'],

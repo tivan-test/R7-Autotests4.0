@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { wordEditor } from '../fixtures/chat-events/word-editor';
 import { openCard } from '../fixtures/collaborative-documents/office-card';
-import { withCollaborativeFile } from '../fixtures/chat-events/revisions/5b4a47ad249d13bc/word-file';
+import { withCollaborativeFile } from '../fixtures/chat-events/revisions/e79c3f102ba6a204/word-file';
 
 test('RG-0241 Открытие документа получателем', {
   tag: ['@regress', '@accounts-2'],

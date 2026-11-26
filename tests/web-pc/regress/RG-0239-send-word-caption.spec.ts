@@ -2,7 +2,7 @@
 // Редакция: 9550280c20d134b4d3b9d57db50174a357a7f54d1c5161dbde98e8abbc4c08bb
 import { expect, test } from '@playwright/test';
 import { attachmentTray, readHistory } from '../fixtures/chat-dialogs/empty-draft';
-import { withCollaborativeFile } from '../fixtures/chat-events/revisions/5b4a47ad249d13bc/word-file';
+import { withCollaborativeFile } from '../fixtures/chat-events/revisions/e79c3f102ba6a204/word-file';
 
 test('RG-0239 Отправка документа из черновика', {
   tag: ['@regress', '@accounts-1'],

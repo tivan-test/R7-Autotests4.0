@@ -1,9 +1,10 @@
 // Источник: Ввод ручных tests, строка af8ef833-5dc0-4084-b441-9089dca32888
 // Редакция: 3715a7b4bb625a253065f8c8835670ebc361de5b416dd1efc587f29ebb116ff4
 import { expect, test } from '@playwright/test';
-import { workspace } from '../fixtures/collaborative-documents/office-workspace';
-import { openCard } from '../fixtures/collaborative-documents/collaborative-file';
-import { withCollaborativeFile } from '../fixtures/collaborative-documents/collaborative-file';
+import { workspace } from '../fixtures/collaborative-documents/revisions/90f2cfeac29c0885/office-workspace';
+import { cardTitle } from '../fixtures/collaborative-documents/revisions/9bd03446b20fdebb/document-card-title';
+import { openCard } from '../fixtures/collaborative-documents/office-card';
+import { withCollaborativeFile } from '../fixtures/collaborative-documents/owned-office-file';
 
 test('RG-0133 Открытие презентации получателем', {
   tag: ['@regress', '@accounts-2'],
@@ -14,7 +15,7 @@ test('RG-0133 Открытие презентации получателем', {
     const incoming = f.receive();
     await test.step('1. Найти входящую карточку по записанному названию.', async () => {
       await expect(incoming).toHaveClass(/\bincoming__/);
-      await expect(incoming.getByText(f.filename, { exact: true })).toBeVisible();
+      await cardTitle(incoming, f.filename, f.kind);
     });
     const opened = await test.step('2. Нажать её.', () => openCard(f.guest!, incoming, f.filename, false));
     try {

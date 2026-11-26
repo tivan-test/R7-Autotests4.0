@@ -1,7 +1,8 @@
 // Источник: Ввод ручных tests, строка bcb903dc-c06e-4a57-85d0-a044c88bac4a
 // Редакция: 4ee10c21dbb7a8048cb9311aeb9e6dfd023998fc708a1b60907c33f0ee189456
 import { expect, test } from '@playwright/test';
-import { withCollaborativeFile } from '../fixtures/collaborative-documents/collaborative-file';
+import { readHistory } from '../fixtures/chat-dialogs/empty-draft';
+import { withCollaborativeFile } from '../fixtures/collaborative-documents/owned-office-file';
 
 test('RG-0124 Создание таблицы в черновике чата', {
   tag: ['@regress', '@accounts-1'],
@@ -17,8 +18,8 @@ test('RG-0124 Создание таблицы в черновике чата', {
     });
     await test.step('5. Осмотреть поле сообщения и конец истории этого чата.', async () => {
       // Ожидание 2: После шага 5 в истории чата сообщения с этим вложением ещё нет.
-      await expect(f.chat.history).toBeVisible();
-      await expect(f.chat.history.getByTestId('message-bubble-wrapper').filter({ hasText: f.filename })).toHaveCount(0);
+      await readHistory(f.chat);
+      await expect(f.chat.history.getByTestId('message-bubble-wrapper').filter({ has: page.getByText(f.filename, { exact: true }) })).toHaveCount(0);
     });
   });
 });

@@ -1243,7 +1243,7 @@
       "id": "RG-0124",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0124-create-spreadsheet-draft.spec.ts",
-      "sourceSha256": "a403c56b742effb6d305d551adc6b81c7f6e3561d1f25e3402d676e1a6f91db8",
+      "sourceSha256": "89a691b77245d3677e7c19ea2dc54d93fdca6252a418f7140aec83b9a457c375",
       "sourceUuid": "bcb903dc-c06e-4a57-85d0-a044c88bac4a",
       "registryRowId": "800ae797-d37a-4cfb-9e98-06076c669343"
     },
@@ -1251,7 +1251,7 @@
       "id": "RG-0125",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0125-send-spreadsheet-caption.spec.ts",
-      "sourceSha256": "161a4d7239cd6463a9c7746ce78cebf9da395a94f3209efa36bd02be3c015aa2",
+      "sourceSha256": "ed19f61ac1f34484e5823b035deb6f66efee8d6970a8905d16529e0c987c43c8",
       "sourceUuid": "e7e85119-8cac-4e66-8bdf-ce0350885085",
       "registryRowId": "5c9db801-4ebc-4809-bb5b-bf891520caba"
     },
@@ -1259,7 +1259,7 @@
       "id": "RG-0130",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0130-receive-spreadsheet-card.spec.ts",
-      "sourceSha256": "0be67efa8d4a07183679a1902f39caf471cd929da1ab8ab0391b5460003a4848",
+      "sourceSha256": "9bfa6625c1c65eee0d0f6f11a1caf3caadc2f97b652c4920b2449f7a14b4a3ca",
       "sourceUuid": "66ff5963-bc7c-4d8f-aa95-8f0f3ff4b10b",
       "registryRowId": "53cff93a-190f-4198-b3e3-102a135b4170"
     },
@@ -1267,7 +1267,7 @@
       "id": "RG-0126",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0126-subscriber-opens-spreadsheet.spec.ts",
-      "sourceSha256": "96b87e3084d20315f153341514dac0116f3d9a6de184045aa1e77022ae38e2b4",
+      "sourceSha256": "f2d19b9d60782628efab7c0f6258ff9c4b246ab8f7af878bb1649380cee459ab",
       "sourceUuid": "a2849de3-2b82-4942-ab28-f62797aaf478",
       "registryRowId": "2723a021-bd3b-4d54-ac48-af0a4541930a"
     },
@@ -1275,7 +1275,7 @@
       "id": "RG-0131",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0131-shared-sheet-b2-persists-for-owner.spec.ts",
-      "sourceSha256": "b5934561c7d8bb0732693f436a850ee27636eb3df936f14c8fb557ce321fa0d9",
+      "sourceSha256": "d5f874ccf4f744355c2a16a217fc6d08242e845b0e42109ab4655a562c562575",
       "sourceUuid": "6153469d-63ee-49d2-8adb-4182358a159c",
       "registryRowId": "0804f93a-a792-4cc0-8131-b273bc996b26"
     },
@@ -1291,7 +1291,7 @@
       "id": "RG-0128",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0128-create-presentation-draft.spec.ts",
-      "sourceSha256": "72ed8c7ab190af5116c39a1e8a2ce6b2446e1f10e9a7352a9f977bf534252e30",
+      "sourceSha256": "87d9b1a5ef6f6ff4311aa7ca531ad0d78dcadcc65f286554a52d4cb7522d41b8",
       "sourceUuid": "5e01f1a0-f002-4696-94b4-514e573f89cc",
       "registryRowId": "7ba5ad6e-82c9-4225-b419-a50de2675baa"
     },
@@ -1299,7 +1299,7 @@
       "id": "RG-0129",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0129-send-presentation-caption.spec.ts",
-      "sourceSha256": "491c4abb0f67a39a382cba1a8770deefe681bb1f0c47b98727255088079af5ce",
+      "sourceSha256": "aac71c877c932b38f877b3c7c5135d4adefe10e1d028b7f820581f82a1de753e",
       "sourceUuid": "e3fd55b0-5911-41c8-9b17-4265721dca91",
       "registryRowId": "2252828d-4e84-4e7f-adb7-8f76f824c9c4"
     },
@@ -1307,7 +1307,7 @@
       "id": "RG-0132",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0132-receive-presentation-card.spec.ts",
-      "sourceSha256": "d4c0e3028a0ab373b4b2d9e5d066c6a6757d35855271dea7b8b9f031773bd1b4",
+      "sourceSha256": "05fe5ba02dd7ae52447ce052a7f05178ea9f9b74797699a3aaa826c6bdc76d13",
       "sourceUuid": "2f1da9b3-b906-4c8f-8096-06719957b150",
       "registryRowId": "6fc03169-0784-4440-a353-e648fb1dc0d8"
     },
@@ -1315,7 +1315,7 @@
       "id": "RG-0133",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0133-subscriber-opens-presentation.spec.ts",
-      "sourceSha256": "45200c42d9b3a72464c6bb5a06222df07e10f534aa1967869c8269dbefa55b82",
+      "sourceSha256": "31db28ddf38b07510460b93573b4a0095fa2d9ddd11f58e40789cb0675214998",
       "sourceUuid": "af8ef833-5dc0-4084-b441-9089dca32888",
       "registryRowId": "3e32138d-c6e3-49c4-9c22-5166bb9ea1db"
     },

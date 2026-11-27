@@ -11,10 +11,11 @@ test('RG-0241 Открытие документа получателем', {
   await withCollaborativeFile(page, testInfo, 'doc', browser, async f => {
     await f.prepareDraft();
     await f.send();
-    const incoming = f.receive();
-    await test.step('1. Найти входящую карточку по записанному названию.', async () => {
+    const incoming = await test.step('1. Найти входящую карточку по записанному названию.', async () => {
+      const incoming = await f.receive();
       await expect(incoming).toHaveClass(/\bincoming__/);
       await expect(incoming.getByText(f.filename, { exact: true })).toBeVisible();
+      return incoming;
     });
     const opened = await test.step('2. Нажать её.', () => openCard(f.guest!, incoming, f.filename, false));
     try {

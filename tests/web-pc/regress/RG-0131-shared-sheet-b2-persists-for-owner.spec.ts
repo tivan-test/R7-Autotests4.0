@@ -11,13 +11,13 @@ test('RG-0131 Правка таблицы от П2 видна П1', {
   await withCollaborativeFile(page, testInfo, 'sheet', browser, async f => {
     await f.prepareDraft();
     const sent = await f.send();
-    const incoming = f.receive();
+    const incoming = await f.receive();
     await expect(incoming).toHaveClass(/\bincoming__/);
     await expect(incoming).toHaveAttribute('data-option', 'r7-document');
     const editing = await openCard(f.guest!, incoming, f.filename, true);
     try {
       await editing.choose();
-      const view = await workspace(editing.editor(), f.filename, 'sheet');
+      const view = await workspace(editing.editor(), f.filename, 'sheet', testInfo);
       const formula = await selectB2(view.frame);
       const value = 'TEST_Ячейка_' + crypto.randomUUID();
       await test.step('1. На П2 ввести уникальный текст TEST_Ячейка в ячейку B2.', async () => {
@@ -35,7 +35,7 @@ test('RG-0131 Правка таблицы от П2 видна П1', {
       try {
         await reopened.choose();
         await test.step('5. Проверить изменённое место.', async () => {
-          const reader = await workspace(reopened.editor(), f.filename, 'sheet');
+          const reader = await workspace(reopened.editor(), f.filename, 'sheet', testInfo);
           const address = await selectB2(reader.frame);
           // Ожидание 1: После шага 5 в ячейке B2 видно именно то значение, которое ввёл П2.
           await expect(address).toBeVisible();

@@ -11,15 +11,16 @@ test('RG-0122 Открытие схемы получателем', {
   await withFile(page, testInfo, 'diagram', browser, async f => {
     await f.prepareDraft();
     await f.send();
-    const incoming = f.receive();
-    await test.step('1. Найти входящую карточку по записанному названию.', async () => {
+    const incoming = await test.step('1. Найти входящую карточку по записанному названию.', async () => {
+      const incoming = await f.receive();
       await expect(incoming).toHaveClass(/\bincoming__/);
       await expect(incoming.getByText(f.filename, { exact: true })).toBeVisible();
+      return incoming;
     });
     const opened = await test.step('2. Нажать её.', () => openCard(f.guest!, incoming, f.filename, false));
     try {
       await test.step('3. Если появилось окно выбора режима, подтвердить открытие для просмотра.', () => opened.choose());
-      const view = await test.step('4. Сверить название открытого файла с карточкой.', () => diagramEditor(opened.editor(), f.filename));
+      const view = await test.step('4. Сверить название открытого файла с карточкой.', () => diagramEditor(opened.editor(), f.filename, testInfo));
       await test.step('5. Посмотреть рабочую область.', async () => {
         // Ожидание 1: После шага 5 открыт файл с названием из чата. Видно полотно схемы.
         await expect(view.canvas).toBeVisible();

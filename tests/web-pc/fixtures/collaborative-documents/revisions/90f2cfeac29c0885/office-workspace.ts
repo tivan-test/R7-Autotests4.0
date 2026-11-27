@@ -1,7 +1,8 @@
-import { expect, type Frame, type Locator, type Page } from '@playwright/test';
+import { retainEditorFailure } from '../../../editor-evidence';
+import { expect, type Frame, type Locator, type Page, type TestInfo } from '@playwright/test';
 import type { FileKind } from '../../collaborative-file';
 
-export async function workspace(page: Page, filename: string, kind: FileKind) {
+export async function workspace(page: Page, filename: string, kind: FileKind, info?: Pick<TestInfo, 'attach'>) {
   const editorPath = kind === 'sheet' ? /\/apps\/spreadsheeteditor\/(?:main|mobile)\/index\.html$/i :
     /\/apps\/presentationeditor\/(?:main|mobile)\/index\.html$/i;
   const titles = [filename, filename + '*', filename + ' (Только чтение)', filename + ' (Read only)'];
@@ -24,9 +25,14 @@ export async function workspace(page: Page, filename: string, kind: FileKind) {
     }
   }
   let found: Awaited<ReturnType<typeof locate>>;
-  await expect.poll(async () => Boolean(found = await locate()), {
-    message: 'В рамке соответствующего редактора видны полотно и точное имя файла из карточки',
-  }).toBe(true);
+  try {
+    await expect.poll(async () => Boolean(found = await locate()), {
+      message: 'В рамке соответствующего редактора видны полотно и точное имя файла из карточки',
+    }).toBe(true);
+  } catch (error) {
+    await retainEditorFailure(page, info).catch(() => {});
+    throw error;
+  }
   if (!found) throw Error('Рабочая область редактора закрылась.');
   return found;
 }

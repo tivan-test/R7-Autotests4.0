@@ -29,7 +29,7 @@ function formControls(page: Page, w: Wizard) {
   async function members() {
     await next.click();
     await setOption(form, 'Внешняя ссылка', false);
-    await setOption(form, 'Добавочный номер', false);
+    if (await form.getByTestId('extension-number-switch-wrapper').isVisible()) await setOption(form, 'Добавочный номер', false);
     await next.click();
     await expect(form.getByText('Разрешения', { exact: true })).toBeVisible();
     await next.click();

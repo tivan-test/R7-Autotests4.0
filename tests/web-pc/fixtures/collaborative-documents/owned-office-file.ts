@@ -1,3 +1,4 @@
+import { revealIncomingRow } from '../chat-map/reveal-incoming-row';
 import { expectDiskNameAbsent, recoverDiskFileId, removeDiskFile } from '../chat-events/disk-search';
 import { expect, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { diskFileIntent } from '../chat-events/disk-receipt';
@@ -23,7 +24,7 @@ async function diskWindow(page: Page) {
 
 type CollaborativeFile = {
   chat: PeerChat; dialog: Locator; field: Locator; name: string; filename: string; kind: FileKind; preview: Locator;
-  fillCaption(text: string): Promise<void>; outgoingCardIds(): Promise<string[]>; guest?: Page; receive(): Locator; send(): Promise<Locator>; create(): Promise<void>; created(): Promise<void>;
+  fillCaption(text: string): Promise<void>; outgoingCardIds(): Promise<string[]>; guest?: Page; receive(): Promise<Locator>; send(): Promise<Locator>; create(): Promise<void>; created(): Promise<void>;
   closeNotice(): Promise<void>; prepareDraft(): Promise<void>;
 };
 
@@ -78,10 +79,10 @@ export async function withCollaborativeFile(page: Page, testInfo: TestInfo, kind
           caption = text;
           await chat.input.fill(text);
         },
-        receive() {
+        async receive() {
           if (!history) throw Error('Для чтения карточки нужен П2.');
           expect(confirmedIds.size).toBe(1);
-          return rowById(history, [...confirmedIds][0]);
+          return revealIncomingRow(history, rowById(history, [...confirmedIds][0]));
         }, async create() {
           receipt = diskFileIntent(testInfo, filename);
           const [response, click] = await Promise.allSettled([
@@ -178,7 +179,10 @@ export async function withCollaborativeFile(page: Page, testInfo: TestInfo, kind
             await expect(sent).toHaveClass(/\boutgoing__/);
             await expect(sent).toHaveAttribute('data-option', 'r7-document');
             const recipient = history && rowById(history, id);
-            if (recipient) await attempt(() => expect(recipient.getByText(filename, { exact: true })).toBeVisible());
+            if (recipient) await attempt(async () => {
+              await revealIncomingRow(history!, recipient);
+              await expect(recipient.getByText(filename, { exact: true })).toBeVisible();
+            });
             const menu = page.getByTestId('context-menu').filter({ visible: true });
             const modal = page.getByTestId('modal').filter({ hasText: /удалить это сообщение/i });
             try {

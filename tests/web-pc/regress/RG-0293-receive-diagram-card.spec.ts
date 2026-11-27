@@ -10,10 +10,11 @@ test('RG-0293 Получение схемы в чате П2', {
   await withFile(page, testInfo, 'diagram', browser, async f => {
     await f.prepareDraft();
     const sent = await f.send();
-    const incoming = f.receive();
-    await test.step('1. Найти последнее входящее вложение от П1 с записанным названием.', async () => {
+    const incoming = await test.step('1. Найти последнее входящее вложение от П1 с записанным названием.', async () => {
+      const incoming = await f.receive();
       await expect(incoming).toHaveClass(/\bincoming__/);
       await expect(incoming.getByText(f.filename, { exact: true })).toBeVisible();
+      return incoming;
     });
     await test.step('2. Сверить имя и тип карточки с исходящим сообщением П1.', async () => {
       // Ожидание 1: После шага 2 у П2 видно входящее сообщение от П1 с тем же названием и карточкой схемы.

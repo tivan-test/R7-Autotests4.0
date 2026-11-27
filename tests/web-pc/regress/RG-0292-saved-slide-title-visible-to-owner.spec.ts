@@ -11,10 +11,10 @@ test('RG-0292 Правка презентации от П2 видна П1', {
 }, async ({ page, browser }, testInfo) => {
   await withCollaborativeFile(page, testInfo, 'slides', browser, async f => {
     await f.prepareDraft();
-    const sent=await f.send(), entry=await openCard(f.guest!,f.receive(),f.filename,true);
+    const sent=await f.send(), entry=await openCard(f.guest!,await f.receive(),f.filename,true);
     try {
       await entry.choose();
-      const editor=entry.editor(), view=await workspace(editor,f.filename,'slides');
+      const editor=entry.editor(), view=await workspace(editor,f.filename,'slides', testInfo);
       const before=await slidePosition(view.frame);
       await test.step('1. На П2 добавить слайд с заголовком TEST_Слайд.', async () => {
         await view.canvas.click();
@@ -28,7 +28,7 @@ test('RG-0292 Правка презентации от П2 видна П1', {
       try {
         await reopened.choose();
         await test.step('4. Проверить изменённое место.', async () => {
-          const reader=reopened.editor(), presentation=await workspace(reader,f.filename,'slides');
+          const reader=reopened.editor(), presentation=await workspace(reader,f.filename,'slides', testInfo);
           await presentation.canvas.click(); await reader.keyboard.press('Escape'); await reader.keyboard.press('End');
           await expect.poll(() => slidePosition(presentation.frame)).toEqual({active:before.total+1,total:before.total+1});
           await reader.keyboard.press('Tab'); await reader.keyboard.press('Enter');

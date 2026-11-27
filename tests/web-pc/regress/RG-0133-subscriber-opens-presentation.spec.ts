@@ -12,15 +12,16 @@ test('RG-0133 Открытие презентации получателем', {
   await withCollaborativeFile(page, testInfo, 'slides', browser, async f => {
     await f.prepareDraft();
     await f.send();
-    const incoming = f.receive();
-    await test.step('1. Найти входящую карточку по записанному названию.', async () => {
+    const incoming = await test.step('1. Найти входящую карточку по записанному названию.', async () => {
+      const incoming = await f.receive();
       await expect(incoming).toHaveClass(/\bincoming__/);
       await cardTitle(incoming, f.filename, f.kind);
+      return incoming;
     });
     const opened = await test.step('2. Нажать её.', () => openCard(f.guest!, incoming, f.filename, false));
     try {
       await test.step('3. Если появилось окно выбора режима, подтвердить открытие для просмотра.', () => opened.choose());
-      const view = await test.step('4. Сверить название открытого файла с карточкой.', () => workspace(opened.editor(), f.filename, f.kind));
+      const view = await test.step('4. Сверить название открытого файла с карточкой.', () => workspace(opened.editor(), f.filename, f.kind, testInfo));
       await test.step('5. Посмотреть рабочую область.', async () => {
         // Ожидание 1: После шага 5 открыт файл с названием из чата. Видно область слайдов.
         expect(new URL(view.frame.url()).pathname).toMatch(/\/apps\/presentationeditor\/(?:main|mobile)\/index\.html$/i);

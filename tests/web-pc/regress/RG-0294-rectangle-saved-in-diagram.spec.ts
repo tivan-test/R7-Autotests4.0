@@ -9,10 +9,10 @@ test('RG-0294 Правка схемы от П2 видна П1', {
   tag: ['@regress', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
   await withFile(page,testInfo,'diagram',browser,async f => {
-    await f.prepareDraft(); const sent=await f.send(), entry=await openCard(f.guest!,f.receive(),f.filename,true);
+    await f.prepareDraft(); const sent=await f.send(), entry=await openCard(f.guest!,await f.receive(),f.filename,true);
     try {
       await entry.choose();
-      const editor=entry.editor(), diagram=await diagramEditor(editor,f.filename);
+      const editor=entry.editor(), diagram=await diagramEditor(editor, f.filename, testInfo);
       const before = await drawingSnapshot(diagram.frame);
       const initialIds = new Set(before.vertices);
       expect(before.rectangles.some(shape => shape.label === 'TEST_Фигура')).toBe(false);
@@ -39,7 +39,7 @@ test('RG-0294 Правка схемы от П2 видна П1', {
         await reopened.choose();
         await test.step('4. Проверить изменённое место.', async () => {
           // Ожидание 1: После шага 4 на схеме виден созданный П2 прямоугольник с подписью TEST_Фигура.
-          const reader = await diagramEditor(reopened.editor(), f.filename);
+          const reader = await diagramEditor(reopened.editor(), f.filename, testInfo);
           await expect.poll(async () => (await drawingSnapshot(reader.frame)).rectangles.filter(shape => !initialIds.has(shape.id))
             .map(shape => [shape.id, shape.label])).toEqual([[newId, 'TEST_Фигура']]);
         });

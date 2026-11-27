@@ -10,7 +10,7 @@ test('RG-0242 Правка документа от П2 видна П1', {
 }, async ({ page, browser }, testInfo) => {
   await withCollaborativeFile(page, testInfo, 'doc', browser, async f => {
     await f.prepareDraft();
-    const outgoing = await f.send(), incoming = f.receive();
+    const outgoing = await f.send(), incoming = await f.receive();
     const editing = await openCard(f.guest!, incoming, f.filename, true);
     try {
       await editing.choose();

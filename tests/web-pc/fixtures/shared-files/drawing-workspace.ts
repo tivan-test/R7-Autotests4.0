@@ -1,6 +1,7 @@
-import { expect, type Frame, type Page } from '@playwright/test';
+import { retainEditorFailure } from '../editor-evidence';
+import { expect, type Frame, type Page, type TestInfo } from '@playwright/test';
 
-export async function diagramEditor(page: Page, filename: string) {
+export async function diagramEditor(page: Page, filename: string, info?: Pick<TestInfo, 'attach'>) {
   async function locate() {
     const matches = [];
     for (const frame of page.frames()) {
@@ -17,7 +18,12 @@ export async function diagramEditor(page: Page, filename: string) {
     return matches.length === 1 ? matches[0] : undefined;
   }
   let found: Awaited<ReturnType<typeof locate>>;
-  await expect.poll(async () => !!(found = await locate()), { message: 'В одной рамке видны точное имя файла и полотно схемы' }).toBe(true);
+  try {
+    await expect.poll(async () => !!(found = await locate()), { message: 'В одной рамке видны точное имя файла и полотно схемы' }).toBe(true);
+  } catch (error) {
+    await retainEditorFailure(page, info).catch(() => {});
+    throw error;
+  }
   if (!found) throw Error('Редактор схем закрыл рабочую область.');
   return found;
 }

@@ -59,7 +59,7 @@ export async function loginAccount(page: Page, account: AccountNumber, step?: St
       const onRequest = (request: Request) => {
         const url = new URL(request.url());
         const method = request.method();
-        if (title.startsWith('5.') && url.hostname === process.env.CORP_LOGIN_HOST && url.pathname === '/api/v2/auth/login' && method === 'POST') requests.add(request);
+        if (title.startsWith('5.') && url.hostname === process.env.CORP_LOGIN_HOST && /^\/api\/v2\/auth\/login\/?$/i.test(url.pathname) && method === 'POST') requests.add(request);
         if (title.startsWith('6.') && url.origin === new URL(stand()).origin && url.pathname === '/api/v2/user/list/1' && method === 'GET') requests.add(request);
       };
       const onResponse = (response: Response) => {

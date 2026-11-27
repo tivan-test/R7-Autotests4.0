@@ -5,7 +5,7 @@ RUN install -d -m 0700 /run/r7-expiry
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun --no-env-file install --frozen-lockfile
-COPY playwright.config.ts ./
+COPY playwright.config.ts eslint.config.mjs tsconfig.json ./
 COPY tests ./tests
 COPY automation ./automation
 

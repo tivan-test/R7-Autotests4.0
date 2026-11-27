@@ -95,16 +95,16 @@ test('corporate POST failure reports only role, stage and endpoint/status and ca
       const c = await open({...opts,offline:true});
       await c.route('**/*', route => {
         const url = new URL(route.request().url());
-        const login = '<input placeholder="Логин или email"><input placeholder="Пароль"><button onclick="fetch(\'/api/v2/auth/login?token=secret-query\',{method:\'POST\'})">Войти</button>';
+        const login = '<input placeholder="Логин или email"><input placeholder="Пароль"><button onclick="fetch(\'/api/v2/Auth/login/?token=secret-query\',{method:\'POST\'})">Войти</button>';
         if (url.pathname === '/api/v2/user/list/1') return route.fulfill({status:401,body:'unauthenticated splash'});
-        if (url.pathname === '/api/v2/auth/login') return route.fulfill({status:500,body:'secret-server-body'});
+        if (url.pathname === '/api/v2/Auth/login/') return route.fulfill({status:500,body:'secret-server-body'});
         const stand = '<script>fetch("/api/v2/user/list/1")</script><input placeholder="Организация"><input placeholder="Логин"><input placeholder="Пароль"><button>Войти</button><button onclick="window.open(\'https://corp.invalid/\')">Войти через Корп. Сервер</button>';
         return route.fulfill({contentType:'text/html; charset=utf-8',body:url.hostname === 'corp.invalid' ? '<div hidden id=box>'+login+'</div><script>setTimeout(()=>box.hidden=false,5200)</script>' : stand});
       });
       return c;
     });
     const error = await prepareAccounts([3],undefined,{freshLogin:true,runDir:dir}).then(() => null,e => e);
-    expect(error.message).toContain('POST /api/v2/auth/login');
+    expect(error.message).toContain('POST /api/v2/Auth/login/');
     expect(error.message).toContain('HTTP 500');
     expect(error.step).toMatch(/^5\./);
     expect(error.message).not.toMatch(/private-|secret-/);

@@ -1995,7 +1995,7 @@
       "id": "SM-0123",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0123-open-contacts-from-group-message.spec.ts",
-      "sourceSha256": "6206a2184a8a13d0d9c5db270f455cc47f03e3b46ecd43212aad2fb12166323b",
+      "sourceSha256": "aa8a29bba9bc836119d7edcdfcc9d03badf109e82f65c23fd696cb647fdeaf98",
       "sourceUuid": "82ff2775-dd22-4a34-ac1e-d370eb70a16d",
       "registryRowId": "0a6af349-86a3-4b02-982f-00995597ba96"
     },

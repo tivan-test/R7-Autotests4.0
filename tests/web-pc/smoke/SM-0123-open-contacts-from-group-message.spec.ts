@@ -13,7 +13,7 @@ test('SM-0123 Открыть раздел по ссылке из сообщен�
     const marker = 'TEST_Ссылка_' + crypto.randomUUID();
     const text = marker + ' ' + address;
     await sendGroupText(page, text);
-    const link = groupMessage(peer, marker).row.getByRole('link');
+    const link = groupMessage(peer, marker).content.getByRole('link', { name: address, exact: true });
     await expect(link).toHaveAttribute('href', address);
     await test.step('1. П2 нажать ссылку в сообщении.', async () => {
       const separate = await link.getAttribute('target') === '_blank';

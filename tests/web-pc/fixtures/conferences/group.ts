@@ -62,7 +62,7 @@ export function ownedGroup(page: Page, options: GroupOptions) {
       const option = wizard.form.locator('.component-ui__radio').filter({ hasText: type });
       if (!(await option.getByRole('radio').isChecked())) await option.getByText(type, { exact: true }).click();
       await expect(option.getByRole('radio')).toBeChecked();
-      if (options.hands === undefined) await setOption(wizard.form, 'Скрыть участников без видео и аудио', options.hide ?? false);
+      if (options.hands === undefined && options.hide !== undefined) await setOption(wizard.form, 'Скрыть участников без видео и аудио', options.hide);
       for (const label of ['Внешняя ссылка', 'Добавочный номер']) {
         const setting = wizard.form.getByLabel(label, { exact: true });
         if (await setting.isChecked()) await wizard.form.getByText(label, { exact: true }).click();

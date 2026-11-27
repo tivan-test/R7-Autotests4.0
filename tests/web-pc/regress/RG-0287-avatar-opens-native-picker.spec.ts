@@ -3,22 +3,26 @@
 import { expect, test } from '@playwright/test';
 import { withGroupForm } from '../fixtures/creation-options/group-creation';
 import { avatarForm } from '../fixtures/creation-options/wizard-avatar';
-
-import { cancelBrowserChooser } from '../fixtures/chat-dialogs/native-cancel';
 import { originalAvatar } from '../fixtures/group-details/wizard-media';
+import { withNativeFilePicker } from '../fixtures/native-file-picker';
 
-// eslint-disable-next-line playwright/no-skipped-test -- Нативная отмена системного выбора доступна в Chromium через CDP.
-test.skip(({browserName}) => browserName !== 'chromium', 'Штатная отмена системного выбора требует Chromium CDP');
+// eslint-disable-next-line playwright/no-skipped-test -- Поле выбора файла наблюдается через Chromium CDP.
+test.skip(({ browserName }) => browserName !== 'chromium', 'Проверка системного выбора в Runner требует браузер Chromium');
 
 test('RG-0287 Открыть диалог выбора аватара', {
   tag: ['@regress', '@accounts-1'],
-}, async ({ page }, testInfo) => {
-  await withGroupForm(page,testInfo, async f => {
-    const a = avatarForm(f.form); await originalAvatar(f.form);
-    await test.step('1. Нажать круглый значок камеры над названием группы.', async () => {
-      await cancelBrowserChooser(page,a.button);
-      // Ожидание 1: После шага 1 открывается окно выбора файла на компьютере.
-      await expect(a.file).toHaveJSProperty('value','');
+}, async ({ page, baseURL, channel }, testInfo) => {
+  await withNativeFilePicker({ source: page, baseURL, channel }, async (product, picker) => {
+    await withGroupForm(product, testInfo, async form => {
+      const avatar = avatarForm(form.form);
+      await originalAvatar(form.form);
+      await test.step('1. Нажать круглый значок камеры над названием группы.', async () => {
+        await picker.verifyAndCancel(avatar.button, title => {
+          // Ожидание 1: После шага 1 открывается окно выбора файла на компьютере.
+          expect(title).toMatch(/^Open Files?$/);
+        });
+        await expect(avatar.file).toHaveJSProperty('value', '');
+      });
     });
   });
 });

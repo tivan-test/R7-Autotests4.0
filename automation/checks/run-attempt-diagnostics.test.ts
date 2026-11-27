@@ -87,7 +87,7 @@ test('selected Runner operations retain setup, every attempt and their private d
         import { mkdirSync, writeFileSync } from 'node:fs';
         import { dirname } from 'node:path';
         import { withTestCleanup } from '../../../automation/runner/test-cleanup';
-        test('${id} Fixture', { tag: ['@${role === 'setup' ? 'smoke' : role}', '@accounts-1'] }, async ({}, info) => { ${body} });
+        test('${id} Fixture', { tag: ['@${role === 'setup' ? 'smoke' : role}', '@accounts-${id === 'SM-0002' ? 2 : 1}'] }, async ({}, info) => { ${body} });
       `);
       entry.sourceSha256 = createHash('sha256').update(readFileSync(target)).digest('hex');
     }
@@ -95,11 +95,11 @@ test('selected Runner operations retain setup, every attempt and their private d
 
     const runs = join(root, 'private/runs/run');
     const operations = new Set<string>();
-    function run(port: number, code: number, prepared = true, buildRevision = revision) {
+    function run(port: number, code: number, prepared = true, buildRevision = revision, ids = ['SM-0001']) {
       const env = { PATH: process.env.PATH, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}`,
         R7_BUILD_REVISION: buildRevision, CORP_LOGIN_HOST: '127.0.0.1',
         R7_USER1_LOGIN: 'fixture-user', R7_USER1_PASSWORD: 'SM', ...(prepared ? { R7_USER1_FULL_NAME: 'Fixture Person' } : {}) };
-      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts', '--local', '-g', 'SM-0001 '],
+      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts', '--local', '--ids', ids.join(',')],
         { cwd: root, env, timeout: 20_000 });
       const output = proc.stdout.toString() + proc.stderr.toString();
       expect(proc.exitCode, output).toBe(code);
@@ -113,9 +113,9 @@ test('selected Runner operations retain setup, every attempt and their private d
       expect(dirs[0]).toEndWith(saved.operationId);
       expect(report).toContain(saved.operationId);
       expect(output + json + report).not.toContain('echo SM');
-      expect(saved).toMatchObject({ codeRevision: buildRevision || null, expectedProductIds: ['SM-0001'], setupId: 'SM-0000',
+      expect(saved).toMatchObject({ codeRevision: buildRevision || null, expectedProductIds: ids, setupId: 'SM-0000',
         published: false, docId: 0, journal: '' });
-      return { dir, saved, report, setup: saved.tests['SM-0000'].setup, product: saved.tests['SM-0001'].chromium };
+      return { dir, saved, report, setup: saved.tests['SM-0000'].setup, product: saved.tests[ids[0]].chromium };
     }
 
     const success = run(2, 0);
@@ -124,6 +124,16 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(success.saved.executedProductIds).toEqual(['SM-0001']);
     expect(success.product.registryRowId).toMatch(/^[0-9a-f-]{36}$/);
     expect(success.report).toContain(revision);
+
+    const mixed = run(2, 1, true, revision, ['SM-0001','SM-0002']);
+    expect(mixed.setup.attempts).toHaveLength(1);
+    expect(mixed.product.status).toBe('passed');
+    expect(mixed.saved.tests['SM-0002'].chromium).toMatchObject({status:'blocked', attempts:[]});
+    expect(mixed.saved.executedProductIds).toEqual(['SM-0001']);
+    expect(mixed.saved.preparation).toMatchObject([{role:'П2',message:'Не задан R7_USER2_LOGIN.'}]);
+    const onlyBlocked = run(2, 1, true, revision, ['SM-0002']);
+    expect(onlyBlocked.setup.status).toBe('passed');
+    expect(onlyBlocked.saved.executedProductIds).toEqual([]);
 
     const failed = run(3, 1);
     expect(failed.saved.operationId).not.toBe(success.saved.operationId);
@@ -196,8 +206,9 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(conflicting.report).toContain('Некорректный ID');
 
     const prep = run(2, 1, false);
-    expect(prep.product.status).toBe('missing');
-    expect(prep.saved.diagnostics).toContain('Не задан R7_USER1_FULL_NAME.');
+    expect(prep.product).toMatchObject({status:'blocked', attempts:[]});
+    expect(prep.setup).toMatchObject({status:'blocked', attempts:[]});
+    expect(prep.saved.preparation).toContainEqual({role:'П1',step:'Конфигурация',message:'Не задан R7_USER1_FULL_NAME.'});
 
     rmSync(join(root, 'automation/snapshots'));
     const noSnapshot = run(2, 0, true, '');

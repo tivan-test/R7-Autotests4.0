@@ -1,7 +1,7 @@
 import { expect, type Locator } from '@playwright/test';
 import type { FileKind } from '../../collaborative-file';
 
-export async function cardTitle(row: Locator, filename: string, kind: FileKind) {
+export async function cardTitle(row: Locator, filename: string, kind: FileKind | 'doc') {
   await expect(row).toHaveAttribute('data-option', 'r7-document');
   // Техдолг: .r7DocumentFragment__QFvcN; проверен: уникален и работает; фрагмент MessageFragmentR7Document.
   const fragment = row.locator('.r7DocumentFragment__QFvcN').filter({ has: row.page().getByText(filename, { exact: true }) });
@@ -15,7 +15,12 @@ export async function cardTitle(row: Locator, filename: string, kind: FileKind) 
   // Техдолг: .fileIconByMimeType__yk8fv; проверен: уникален и работает; значок R7FileTypeIcon того же фрагмента.
   const icon = fragment.locator('.fileIconByMimeType__yk8fv');
   await expect(icon).toBeVisible();
-  await expect(icon).toHaveClass(kind === 'sheet' ? /\btable__xdtXv\b/ : /\bpresentation__HGq04\b/);
+  const typeIcon = {
+    doc: /\btext__nH7Rd\b/,
+    sheet: /\btable__xdtXv\b/,
+    slides: /\bpresentation__HGq04\b/,
+  }[kind];
+  await expect(icon).toHaveClass(typeIcon);
   return actual;
 }
 

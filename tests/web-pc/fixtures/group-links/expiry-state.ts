@@ -6,21 +6,18 @@ import { expect, type Page, type Browser, type TestInfo } from '@playwright/test
 import { withTestCleanup } from '../chat';
 import { participantName, withPair } from '../calls-and-stickers/call';
 import { groupTile, infoPanel, openGroup } from '../conferences/group';
-import { members } from '../group-search/members';
+import { members } from '../group-search/revisions/9c8d8b539f18f332/members';
 import { withThree } from '../group-permissions/group-access';
 import { accessPanel, fullAddress, invitationDetails } from '../group-invitations/invited-group';
-import { linkSettings, minuteFormats, prepareTimedGroup } from './link';
+import { linkSettings, minuteFormats, prepareTimedGroup } from './revisions/5e2f0f3f2ad17695/link';
 
 const sourceUuid = '64612c63-6e2f-4b10-8223-67c952e117df';
 const ttl = 120 * 60_000;
 type Phase = 'reserved' | 'creating' | 'ready' | 'cleaning' | 'cleaned';
 interface Receipt { sourceUuid: string; operationId: string; phase: Phase; stand: string; name: string;
-  submitted?: number; url?: string; deadline?: number; label?: string }
+  submitted?: number; createDispatch?: 'armed' | 'possible'; roomId?: string; url?: string; deadline?: number; label?: string }
 
 const mountedReceipt = '/run/r7-expiry/w19.json';
-export function hasPreparedExpiration() {
-  return Boolean(process.env.R7_W19_EXPIRY_STATE || existsSync(mountedReceipt));
-}
 export function receiptPath() {
   const path = process.env.R7_W19_EXPIRY_STATE ?? mountedReceipt;
   if (!path || !isAbsolute(path) || resolve(path) !== path || !existsSync(dirname(path))) throw Error('Нужен абсолютный путь квитанции в смонтированном приватном каталоге.');
@@ -75,22 +72,118 @@ async function verifyPair(peer: Page, s: Receipt) {
   await list.exact([participantName(1), participantName(2)]);
 }
 
+function reserve() {
+  const operationId = randomUUID();
+  save({sourceUuid,operationId,phase:'reserved',stand:new URL(process.env.BASE_URL!).origin,name:'TEST_W19_'+operationId});
+}
+
+// ChatsSearchModel sends the authenticated global search for this exact name.
+// A visible sidebar alone does not establish membership or absence.
+export async function searchRoom(page: Page, name: string): Promise<string | null> {
+  await page.goto('/chats');
+  const origin = new URL(page.url()).origin;
+  const field = page.getByTestId('users-search-input');
+  await expect(field).toHaveValue('');
+  const [reply] = await Promise.all([page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.origin === origin && url.pathname === '/api/v2/search' &&
+      url.searchParams.get('keyword') === name && url.searchParams.get('history') === '1' &&
+      url.searchParams.get('page') === '1' && ['0','2'].includes(url.searchParams.get('type') ?? '') &&
+      !url.searchParams.has('excludeRoomIds');
+  }, {timeout:15_000}), field.fill(name)]);
+  if (reply.status() !== 200) throw Error('Стенд не подтвердил поиск своей группы.');
+  const list: unknown = (await reply.json()).data?.groups?.list;
+  if (!Array.isArray(list)) throw Error('Стенд не вернул список найденных групп.');
+  if (list.length === 0) return null;
+  const room = list[0];
+  if (list.length !== 1 || room?.name !== name || typeof room._id !== 'string' || !room._id) {
+    throw Error('Результат поиска своей группы неоднозначен.');
+  }
+  return room._id;
+}
+
+export async function lookupFromBoth(browser: Browser, owner: Page, name: string) {
+  let found: string | null = null;
+  await withPair(browser,owner,async peer => {
+    const [first,second] = await Promise.all([searchRoom(owner,name), searchRoom(peer,name)]);
+    if (first !== second) throw Error('Состав группы не подтверждён обоими участниками.');
+    found = first;
+  });
+  return found;
+}
+
+type ExpiryOperations = { lookup(name:string):Promise<string|null>; stage(): Promise<unknown>; cleanup(): Promise<void>; serverTime(): Promise<number> };
+// Caller holds the receipt lease for this transition. A creating receipt always
+// resumes the same group, including when the original create reply was lost.
+export async function prepareExpiryReceipt(ops: ExpiryOperations): Promise<{readyAfter?: string}> {
+  const path = receiptPath();
+  if (!existsSync(path)) reserve();
+  if (read().phase === 'cleaning') await ops.cleanup();
+  if (read().phase === 'cleaned') reserve();
+  const current = read();
+  if (current.phase === 'creating') {
+    const found = await ops.lookup(current.name);
+    if (found && current.roomId && current.roomId !== found) throw Error('Изменился идентификатор своей группы.');
+    if (!found) {
+      if (current.createDispatch !== 'armed') {
+        throw Error('Отправка запроса создания возможна, но группа ещё не подтверждена. Ожидается сверка операции.');
+      }
+      // Only a new receipt with the interception explicitly armed proves that
+      // no create request left this browser. Legacy creating receipts are unknown.
+      delete current.createDispatch;
+      current.phase = 'reserved';
+      delete current.submitted;
+      delete current.url;
+      delete current.roomId;
+      save(current);
+    }
+  }
+  if (current.phase === 'reserved' || current.phase === 'creating') await ops.stage();
+  const state = read();
+  if (state.phase !== 'ready' || !state.url || !Number.isSafeInteger(state.deadline) || state.deadline! <= 0) {
+    throw Error('Нет подтверждённого адреса или срока приглашения.');
+  }
+  const now = await ops.serverTime();
+  if (!Number.isFinite(now)) throw Error('Стенд не подтвердил текущее время.');
+  const readyAt = state.deadline! + 60_000;
+  return now >= readyAt ? {} : {readyAfter:new Date(readyAt).toISOString()};
+}
+
+export async function standTime(owner: Page) {
+  const response = await owner.goto('/chats', {timeout:20_000});
+  if (!response?.ok() || new URL(response.url()).origin !== new URL(process.env.BASE_URL!).origin) {
+    throw Error('Стенд не подтвердил текущее время.');
+  }
+  const now = Date.parse(await response.headerValue('date') ?? '');
+  if (!Number.isFinite(now)) throw Error('В ответе стенда отсутствует корректная дата.');
+  return now;
+}
+
+export async function beforeRoomDispatch(page: Page, record: () => void) {
+  const origin = new URL(page.url()).origin;
+  await page.route(url => url.origin === origin && /^\/api\/v2\/room\/?$/.test(url.pathname), async route => {
+    if (route.request().method() === 'POST') {
+      try { record(); } catch { await route.abort(); return; }
+    }
+    // Preserve the original UI request, including method, headers and body.
+    await route.fallback();
+  });
+}
+
 export type DeadlineProjection = { shownNumeric: number[]; timeZone: 'Europe/Moscow'; expectedEpoch: number; expectedMoscow: string };
 export async function stageExpiration(browser: Browser, first: Page, mark: (step: string, projection?: DeadlineProjection) => void = () => {}) {
   mark('reserve');
-  const path = receiptPath();
-  if (!existsSync(path)) {
-    const operationId = randomUUID();
-    const s: Receipt = { sourceUuid, operationId, phase: 'reserved', stand: new URL(process.env.BASE_URL!).origin, name: 'TEST_W19_'+operationId };
-    writeFileSync(path, JSON.stringify(s), { flag: 'wx', mode: 0o600 });
-  }
+  if (!existsSync(receiptPath())) reserve();
   const s = read();
   if (s.phase === 'cleaned' || s.phase === 'cleaning') throw Error('Операция уже использована.');
   mark('verify-roles');
   await withPair(browser, first, async peer => {
     if (s.phase === 'reserved') {
       const wizard = await prepareTimedGroup(first, s.name, mark);
-      s.phase = 'creating'; s.submitted = Date.now(); save(s);
+      // Keep interception installed until this dedicated staging page closes,
+      // including when the click times out while a submit callback is pending.
+      await beforeRoomDispatch(first, () => { s.createDispatch = 'possible'; save(s); });
+      s.phase = 'creating'; s.createDispatch = 'armed'; s.submitted = Date.now(); save(s);
       mark('create-group');
       await wizard.form.getByRole('button', { name: /^создать$/i }).click();
       mark('read-invitation');
@@ -142,19 +235,23 @@ export async function stageExpiration(browser: Browser, first: Page, mark: (step
 async function removeOwnerGroup(page: Page, peer: Page, s: Receipt, third?: Page) {
   const recovery = await page.context().newPage();
   try {
-    await recovery.goto('/chats');
-    await expect(recovery.getByTestId('chats-list')).toBeVisible();
-    if (s.phase !== 'cleaning' || await groupTile(recovery, s.name).count()) {
+    const roomId = await searchRoom(recovery,s.name);
+    if (!roomId && s.phase !== 'cleaning') throw Error('Не подтверждена собственная группа перед удалением.');
+    if (roomId) {
+      if (s.roomId && s.roomId !== roomId) throw Error('Изменился идентификатор своей группы.');
       const info = await ownerPanel(recovery, s);
       await info.getByTestId('action-button-delete-room').click();
       const confirm = recovery.getByTestId('modal').filter({ hasText: 'Вы действительно хотите удалить группу?' });
-      s.phase = 'cleaning'; save(s);
-      await confirm.getByRole('button', { name: /^да$/i }).click();
+      s.phase = 'cleaning'; s.roomId = roomId; save(s);
+      const origin = new URL(recovery.url()).origin;
+      const [deleted] = await Promise.all([recovery.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'DELETE' && url.origin === origin && url.pathname === '/api/v2/room/'+encodeURIComponent(roomId);
+      },{timeout:15_000}), confirm.getByRole('button', { name: /^да$/i }).click()]);
+      if (!deleted.ok()) throw Error('Стенд не подтвердил удаление своей группы.');
     }
     for (const actor of [recovery, peer, ...(third ? [third] : [])]) {
-      await actor.goto('/chats');
-      await expect(actor.getByTestId('chats-list')).toBeVisible();
-      await expect(groupTile(actor, s.name)).toHaveCount(0);
+      if (await searchRoom(actor,s.name)) throw Error('После удаления группа по-прежнему найдена средством поиска.');
     }
     s.phase = 'cleaned'; delete s.url; save(s);
   } finally { await recovery.close(); }
@@ -172,7 +269,7 @@ export async function withPreparedExpiration(browser: Browser, first: Page, test
   return withReceiptLock(async () => {
   const s = read();
   if (s.phase !== 'ready' || !s.deadline || !s.url) throw Error('Для этого UUID отсутствует подтверждённая подготовленная ссылка.');
-  if (Date.now() < s.deadline+60_000) throw Error('Окно истечения ещё не наступило. Группа сохранена для назначенного прогона.');
+  if (await standTime(first) < s.deadline+60_000) throw Error('Окно истечения ещё не наступило. Группа сохранена для назначенного прогона.');
   const ready = { name: s.name, deadline: s.deadline, url: s.url };
   await withThree(browser, first, async (peer, third) => {
     let failed = false;

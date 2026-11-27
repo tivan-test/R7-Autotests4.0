@@ -12,6 +12,9 @@ test('RG-0192 Сохранить прежнюю реакцию при запре
     await owner.select('🔥');
     await other.item('🔥').click();
     await other.count('🔥', 2);
+    await other.open();
+    await expect(other.palette.getByRole('button', { name: '👍', exact: true })).toBeVisible();
+    await other.close();
     const settings = await groupPermissions(page, name);
     await test.step('1. П1 в разрешениях группы выключить «Реакции».', () => setOption(settings.form, 'Реакции', false));
     await test.step('2. Сохранить изменения.', async () => {
@@ -21,12 +24,7 @@ test('RG-0192 Сохранить прежнюю реакцию при запре
     await test.step('3. П2 открыть меню отмеченного сообщения.', async () => {
       await other.open();
       // Ожидание 1: После шага 3 в меню отсутствует выбор новых реакций. Ранее поставленная 🔥 осталась у сообщения со счётчиком 2.
-      await expect(other.menu).toBeVisible();
-      await expect.poll(() => other.menu.evaluate(menu => {
-        const block = menu.previousElementSibling;
-        return [...block?.querySelectorAll('ul') ?? []].filter(list =>
-          [...list.classList].some(name => name.startsWith('reactions__')) && list.checkVisibility()).length;
-      })).toBe(0);
+      await expect(other.palette).toBeHidden();
       await other.count('🔥', 2);
     });
   });

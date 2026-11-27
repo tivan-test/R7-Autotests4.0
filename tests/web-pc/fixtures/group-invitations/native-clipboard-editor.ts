@@ -28,6 +28,27 @@ export async function withLocalEditor(page: Page, body: (f: {editor:Locator; pas
   } finally { await local.close(); }
 }
 
+export async function copyInvitationAddress(page: Page, expected: string, copy: () => Promise<void>) {
+  let address = '';
+  await withLocalEditor(page, async sink => {
+    const sentinel = 'TEST_Буфер_' + crypto.randomUUID();
+    await sink.editor.fill(sentinel);
+    await sink.editor.press('ControlOrMeta+a');
+    await sink.editor.press('ControlOrMeta+c');
+    await sink.editor.clear();
+    expect(await sink.paste() === sentinel, 'Проверочная строка действительно попала в буфер').toBe(true);
+    await sink.editor.clear();
+    await page.bringToFront();
+    await copy();
+    await expect.poll(async () => {
+      await sink.editor.clear();
+      address = await sink.paste();
+      return address === expected;
+    }, { message: 'В буфере полная ссылка, отображённая в информации о группе' }).toBe(true);
+  });
+  return address;
+}
+
 export function renderedConditions(modal: Locator) {
   return {
     phone: modal.getByText(/Позвоните на единый номер.*наберите добавочный номер/is),

@@ -58,6 +58,6 @@ export function visibleStickerSets(tabs: Locator) {
       images.add(image.currentSrc);
       sets.set(label, images);
     }
-    return [...sets].map(([name, images]) => ({ name, pictures: images.size }));
+    return [...sets].map(([name, images]) => ({ name, pictures: images.size, sources: [...images] }));
   });
 }

@@ -1,0 +1,44 @@
+import { chromium } from '@playwright/test';
+import { participant } from './accounts';
+import { PreparationError } from './preparation';
+import { cleanupExpiration, lookupFromBoth, prepareExpiryReceipt, stageExpiration, standTime, withReceiptLock } from '../../tests/web-pc/fixtures/group-links/expiry-state';
+
+export async function prepareExpiration(signal: AbortSignal) {
+  let step = 'Блокировка квитанции';
+  try {
+    return await withReceiptLock(async () => {
+      signal.throwIfAborted();
+      step = 'Открытие сессии владельца';
+      const browser = await chromium.launch();
+      const abort = () => { void browser.close().catch(() => {}); };
+      signal.addEventListener('abort',abort,{once:true});
+      try {
+        signal.throwIfAborted();
+        const context = await participant(browser, 1, {serviceWorkers:'block'});
+        try {
+          const page = await context.newPage();
+          step = 'Проверка квитанции';
+          return await prepareExpiryReceipt({
+            lookup: name => { step = 'Поиск группы после прерванного создания'; return lookupFromBoth(browser,page,name); },
+            stage: () => stageExpiration(browser,page,name => { step = name; }),
+            cleanup: () => { step = 'Очистка своей группы'; return cleanupExpiration(browser,page); },
+            serverTime: () => { step = 'Проверка времени стенда'; return standTime(page); },
+          });
+        } finally { await context.close(); }
+      } finally {
+        signal.removeEventListener('abort',abort);
+        await browser.close();
+      }
+    });
+  } catch (error) {
+    signal.throwIfAborted();
+    // Browser/locator errors can include the private invitation or names.
+    const message = error instanceof Error && (
+      error.message.startsWith('Отправка запроса создания возможна') ||
+      error.message.startsWith('Приватная квитанция не соответствует') ||
+      error.message.startsWith('Квитанция уже используется') || error.message.startsWith('Квитанции нужен отдельный') ||
+      error.message.startsWith('В ответе стенда отсутствует') || error.message.startsWith('Стенд не подтвердил')
+    ) ? error.message : 'Не удалось подтвердить ресурс группы. Состояние сохранено для повторной подготовки.';
+    throw new PreparationError(step,message);
+  }
+}

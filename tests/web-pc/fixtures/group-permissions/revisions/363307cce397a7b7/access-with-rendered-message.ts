@@ -3,9 +3,10 @@ import { withThree, invitationUi } from '../../group-access';
 import { groupTile, infoPanel, openGroup, ownedGroup, setOption, thirdName } from '../../../conferences/group';
 import { withTestCleanup } from '../../../chat';
 import { groupSettings } from '../../../group-notifications/group-management';
+import { copyInvitationAddress } from '../../../group-invitations/native-clipboard-editor';
 import { sendGroupText } from '../../../group-notifications/revisions/8f876a6d38188441/rendered-group-search';
 
-async function enableAccess(page: Page, name: string, requests: boolean) {
+async function enableAccess(page: Page, name: string, requests: boolean, verifyClipboard: boolean) {
   const settings = await groupSettings(page, name);
   await settings.form.getByText('Доступ по ссылке', { exact: true }).click();
   await setOption(settings.form, 'Внешняя ссылка', true);
@@ -27,12 +28,17 @@ async function enableAccess(page: Page, name: string, requests: boolean) {
   const info = await infoPanel(page, name);
   const link = info.getByTestId('access-link-url');
   await expect(link).toBeVisible();
-  const url = new URL((await link.innerText()).trim());
+  const displayed = (await link.innerText()).trim();
+  const url = new URL(displayed);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Error('Неверный адрес ссылки группы.');
-  await info.getByTestId('access-link').click();
-  const copy = page.getByTestId('context-menu-item').and(page.locator('[data-option="copy-link"]'));
-  await copy.click();
-  await expect(copy).toBeHidden();
+  async function copyAddress() {
+    await info.getByTestId('access-link').click();
+    const copy = page.getByTestId('context-menu-item').and(page.locator('[data-option="copy-link"]'));
+    await copy.click();
+    await expect(copy).toBeHidden();
+  }
+  if (verifyClipboard) return copyInvitationAddress(page, displayed, copyAddress);
+  await copyAddress();
   return url.href;
 }
 
@@ -61,7 +67,8 @@ async function decide(owner: Page, name: string, accept: boolean, ifPending = fa
 
 export async function withInvitation(browser: Browser, owner: Page, testInfo: TestInfo, requests: boolean,
   body: (f: { guest: Page; name: string; url: string; text: string; ui: ReturnType<typeof invitationUi>;
-    submit(): Promise<void>; selectRequest(): Promise<void>; decide(accept: boolean): Promise<void> }) => Promise<void>) {
+    submit(): Promise<void>; selectRequest(): Promise<void>; decide(accept: boolean): Promise<void> }) => Promise<void>,
+  options: { verifyClipboard?: boolean } = {}) {
   await withThree(browser, owner, async (second, guest) => {
     const group = ownedGroup(owner, {});
     await withTestCleanup({ page: owner, testInfo, cleanup: () => group.remove() }, async () => {
@@ -71,7 +78,7 @@ export async function withInvitation(browser: Browser, owner: Page, testInfo: Te
       await expect(groupTile(guest, name)).toHaveCount(0);
       const text = 'TEST_Доступ_' + crypto.randomUUID();
       await sendGroupText(owner, text);
-      const url = await enableAccess(owner, name, requests);
+      const url = await enableAccess(owner, name, requests, options.verifyClipboard ?? false);
       const ui = invitationUi(guest, name);
       let submitted = false;
       await withTestCleanup({ page: owner, testInfo, cleanup: async () => {

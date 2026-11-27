@@ -80,3 +80,39 @@ test('abort interrupts a pending UI login before writing either prepared role', 
     }
   }
 },10000);
+
+test('corporate POST failure reports only role, stage and endpoint/status and captures the open popup', async () => {
+  const dir = mkdtempSync(join(tmpdir(),'r7-login-diagnostic-'));
+  const old = { ...process.env };
+  const browser = await chromium.launch();
+  const launch = spyOn(chromium,'launch').mockResolvedValue(browser);
+  const open = browser.newContext.bind(browser);
+  try {
+    Object.assign(process.env,{BASE_URL:'https://stand.invalid',CORP_LOGIN_HOST:'corp.invalid',
+      R7_USER3_LOGIN:'private-login',R7_USER3_PASSWORD:'private-pass',R7_USER3_FULL_NAME:'private-name'});
+    delete process.env.R7_NO_DOTENV;
+    spyOn(browser,'newContext').mockImplementation(async opts => {
+      const c = await open({...opts,offline:true});
+      await c.route('**/*', route => {
+        const url = new URL(route.request().url());
+        const login = '<input placeholder="Логин или email"><input placeholder="Пароль"><button onclick="fetch(\'/api/v2/auth/login?token=secret-query\',{method:\'POST\'})">Войти</button>';
+        if (url.pathname === '/api/v2/user/list/1') return route.fulfill({status:401,body:'unauthenticated splash'});
+        if (url.pathname === '/api/v2/auth/login') return route.fulfill({status:500,body:'secret-server-body'});
+        const stand = '<script>fetch("/api/v2/user/list/1")</script><input placeholder="Организация"><input placeholder="Логин"><input placeholder="Пароль"><button>Войти</button><button onclick="window.open(\'https://corp.invalid/\')">Войти через Корп. Сервер</button>';
+        return route.fulfill({contentType:'text/html; charset=utf-8',body:url.hostname === 'corp.invalid' ? '<div hidden id=box>'+login+'</div><script>setTimeout(()=>box.hidden=false,5200)</script>' : stand});
+      });
+      return c;
+    });
+    const error = await prepareAccounts([3],undefined,{freshLogin:true,runDir:dir}).then(() => null,e => e);
+    expect(error.message).toContain('POST /api/v2/auth/login');
+    expect(error.message).toContain('HTTP 500');
+    expect(error.step).toMatch(/^5\./);
+    expect(error.message).not.toMatch(/private-|secret-/);
+    expect(readFileSync(join(dir,error.screenshot)).subarray(1,4).toString()).toBe('PNG');
+  } finally {
+    launch.mockRestore(); await browser.close(); rmSync(dir,{recursive:true,force:true});
+    for (const key of ['BASE_URL','CORP_LOGIN_HOST','R7_USER3_LOGIN','R7_USER3_PASSWORD','R7_USER3_FULL_NAME','R7_NO_DOTENV']) {
+      if (old[key] === undefined) delete process.env[key]; else process.env[key] = old[key];
+    }
+  }
+},10000);

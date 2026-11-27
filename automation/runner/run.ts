@@ -7,6 +7,7 @@ import type { JSONReport } from '@playwright/test/reporter';
 import { verifyProductFiles, webPcTests } from '../catalog/entries';
 import { prepareAccounts, type AccountNumber } from './accounts';
 import { baseUrl, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
+import { executePreparedPlan, preparationState } from './preparation';
 import { RunJuxt } from './juxt-run';
 import { publishSaved, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
@@ -94,9 +95,11 @@ export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions
   const expectedProductIds = selectProductIds(catalog, options);
   if (!expectedProductIds.length && options.browsers.some(browser => browser !== 'chromium')) throw Error('Отдельный SM-0000 выполняется в Chromium.');
   const additionalAccounts = new Set<AccountNumber>();
+  const accountCounts = new Map<string,AccountNumber>();
   const expected = expectedProductIds.flatMap(id => {
     const item = catalog.find(entry => entry.id === id)!;
     const count = requiredAccountCount(item);
+    accountCounts.set(id, count);
     if (count >= 2) additionalAccounts.add(2);
     if (count === 3) additionalAccounts.add(3);
     const projects = item.tags.includes('@regress') ? ['chromium'] : options.browsers;
@@ -111,6 +114,7 @@ export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions
     expectedProductIds,
     expected,
     browsers: expected.length ? [...new Set(expected.map(pair => pair.project))] : ['chromium'],
+    accountCounts,
     additionalAccounts: [...additionalAccounts].sort(),
   };
 }
@@ -168,7 +172,7 @@ async function main(args: string[]): Promise<number> {
   }
 
   const publisher = options.local ? undefined : new RunJuxt();
-  const accounts = [1, ...plan.additionalAccounts] as const;
+  const preparation = preparationState();
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   const controller = new AbortController();
   const interrupt = () => controller.abort('SIGINT');
@@ -179,14 +183,45 @@ async function main(args: string[]): Promise<number> {
   let stand: string | null = null;
   let reply: Awaited<ReturnType<typeof runSelectedPlaywright>> | undefined;
   let report: JSONReport | undefined;
-  try {
-    stand = redact(baseUrl());
-    const env = loadRunnerEnv(accounts);
-    stand = redact(baseUrl());
-    if (plan.additionalAccounts.length) await prepareAccounts(plan.additionalAccounts, undefined, { freshLogin: true, signal: controller.signal });
-    reply = await runSelectedPlaywright(plan, runDir, env, false, controller.signal);
+  let finished = false;
+  async function runPhase(pairs: typeof plan.expected, env: Record<string,string>, phase: 'setup'|'products'|'combined') {
+    const selected = { ...plan, expected:pairs, browsers:[...new Set(pairs.map(pair => pair.project))] };
+    reply = await runSelectedPlaywright(selected, runDir, env, false, controller.signal, phase);
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
-    report = parsePlaywrightReport(reply.stdout);
+    const partial = parsePlaywrightReport(reply.stdout);
+    report = report ? mergePhaseReports(report, partial) : partial;
+    return partial;
+  }
+  try {
+    await executePreparedPlan(plan,{
+      configure(role) {
+        controller.signal.throwIfAborted();
+        try { return loadRunnerEnv([role]); }
+        finally {
+          try { stand = redact(baseUrl()); } catch { /* Invalid configuration is recorded as a preparation failure. */ }
+        }
+      },
+      async singleRole(pairs, env) { await runPhase(pairs, env, 'combined'); },
+      async setup(env) {
+        const setup = await runPhase([], env, 'setup');
+        const entries = allSpecs(setup.suites).filter(spec => spec.file === plan.setupFile && spec.title.startsWith(setupId+' '))
+          .flatMap(spec => spec.tests.filter(test => test.projectName === 'setup'));
+        return !reply?.code && !reply?.signal && !setup.errors.length && entries.length === 1 &&
+          entries[0].results.filter(attempt => attempt.workerIndex >= 0).at(-1)?.status === 'passed';
+      },
+      login: role => prepareAccounts([role],undefined,{freshLogin:true,signal:controller.signal,runDir}),
+      async expiry() {
+        const { prepareExpiration } = await import('./expiry');
+        return prepareExpiration(controller.signal);
+      },
+      async products(pairs, env) {
+        if (pairs.some(pair => pair.id === 'RG-0179') && process.env.R7_W19_EXPIRY_STATE) {
+          env.R7_W19_EXPIRY_STATE = process.env.R7_W19_EXPIRY_STATE;
+        }
+        await runPhase(pairs,env,'products');
+      },
+    },preparation);
+    finished = !!reply;
   } catch (error) {
     diagnostics.push(redact(error instanceof Error ? error.message : String(error)));
   }
@@ -199,7 +234,7 @@ async function main(args: string[]): Promise<number> {
       diagnostics.push(`${failure.title} · ${failure.project} · попытка ${failure.retry + 1}. ${failure.step}: ${failure.message}`);
     }
     const { result, attachments } = await buildRunResult({
-      plan, runDir, operationId, startedAt, stand, report, finished: !!reply && !signal,
+      plan, runDir, operationId, startedAt, stand, report, ...preparation, finished: finished && !signal,
       playwrightExitCode: reply?.code ?? null, signal, diagnostics, failures,
     });
     saveRunResult(runDir, result);
@@ -259,10 +294,19 @@ export function redactPlaywrightReport(report: JSONReport, artifacts = new Map<s
   }, 2);
 }
 
+// Playwright cleans each output directory on startup. Both phases retain their
+// own artifacts and first-failure rows in a single operation.
+function mergePhaseReports(setup: JSONReport, products: JSONReport): JSONReport {
+  const stats = { ...setup.stats };
+  for (const key of ['expected','unexpected','flaky','skipped'] as const) stats[key] += products.stats[key];
+  stats.duration = Date.parse(products.stats.startTime) + products.stats.duration - Date.parse(stats.startTime);
+  return { ...setup, suites:[...setup.suites,...products.suites], errors:[...setup.errors,...products.errors], stats };
+}
+
 async function runSelectedPlaywright(
-  plan: ReturnType<typeof makeRunPlan>, directory: string, env: Record<string, string>, list = false, signal?: AbortSignal,
+  plan: ReturnType<typeof makeRunPlan>, directory: string, env: Record<string, string>, list = false, signal?: AbortSignal, phase?: 'setup'|'products'|'combined',
 ) {
-  const testList = join(directory, 'playwright-tests.txt');
+  const testList = join(directory, phase === 'setup' ? 'playwright-setup.txt' : 'playwright-tests.txt');
   const setupOnly = !plan.expected.length;
   writeFileSync(testList, setupOnly ? `[setup] › ${plan.setupFile}\n` :
     plan.expected.map(({ project, file }) => `[${project}] › ${file}`).join('\n') + '\n');
@@ -270,7 +314,8 @@ async function runSelectedPlaywright(
   return playwright([
     ...(setupOnly ? ['setup'] : plan.browsers).map(project => `--project=${project}`),
     `--test-list=${testList}`,
-    `--output=${join(directory, 'artifacts')}`,
+    `--output=${join(directory, 'artifacts', phase ?? '')}`,
+    ...(phase === 'products' ? ['--no-deps'] : []),
     '--workers=1', '--retries=1',
     ...(list ? ['--list', '--reporter=list'] : [`--reporter=json,${reporter}`]),
   ], {

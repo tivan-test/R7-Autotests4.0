@@ -7,6 +7,7 @@ import { readCurrentSnapshot } from './backup';
 import { redact, redactTestTitle } from './env';
 import type { FirstFailure } from './failure-reporter';
 import { browserNames } from './selection';
+import type { PreparationFact } from './preparation';
 import { CLEANUP_FAILURE } from './test-cleanup';
 
 type TestPair = { id: string; project: string; file: string };
@@ -31,6 +32,7 @@ export type RunResult = {
   setupId: 'SM-0000'; browsers: string[]; expected: TestPair[]; expectedProductIds: string[]; executedProductIds: string[];
   exitCode: number; playwrightExitCode: number | null; signal: string | null;
   outcome: 'passed' | 'failed' | 'incomplete'; diagnostics: string[];
+  preparation?: PreparationFact[];
   registry: { snapshot?: string; exportedAt?: string; uncheckedIds: string[]; reason?: string };
   tests: Record<string, Record<string, BrowserResult>>;
   unmatchedTests: { id: string | null; project: string; test: BrowserResult }[];
@@ -179,6 +181,7 @@ type RunInput = {
   plan: Plan; runDir: string; operationId: string; startedAt: Date; stand: string | null;
   report?: JSONReport; finished: boolean; playwrightExitCode: number | null; signal: string | null;
   diagnostics: string[]; failures: FirstFailure[];
+  blocked?: ReadonlyMap<string,string>; preparation?: PreparationFact[];
 };
 
 export async function buildRunResult(input: RunInput): Promise<{ result: RunResult; attachments: Map<string, string> }> {
@@ -235,6 +238,9 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     let reason: string | undefined;
     if (duplicate) {
       reason = 'Playwright вернул несколько результатов для выбранной пары.';
+    } else if (!final && id && input.blocked?.has(id)) {
+      status = 'blocked';
+      reason = input.blocked.get(id);
     } else if (!final && role === 'product' && ['failed', 'timedOut', 'skipped'].includes(tests[plan.setupId].setup.status)) {
       status = 'blocked';
       reason = `Подготовка ${plan.setupId} не прошла.`;
@@ -277,6 +283,7 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     docId: 0, journal: '', published: false, setupId: plan.setupId, browsers: plan.browsers, expected: plan.expected,
     expectedProductIds: plan.expectedProductIds, executedProductIds: [...executed],
     exitCode, playwrightExitCode, signal, outcome: incomplete ? 'incomplete' : failed ? 'failed' : 'passed',
+    ...(input.preparation?.length && { preparation:input.preparation }),
     diagnostics, registry, tests, unmatchedTests,
   } };
 }
@@ -310,6 +317,10 @@ function reportMarkdown(result: RunResult): string {
   if (result.journal) lines.push('', `[Документ прогона в Juxt](${result.journal}) · ${result.published ? 'публикация подтверждена' : 'обновление реестра не завершено'}.`);
   if (result.registry.uncheckedIds.length) lines.push(
     `UUID не проверены для ${result.registry.uncheckedIds.join(', ')}. ${markdown(result.registry.reason ?? '')}`);
+  for (const fact of result.preparation ?? []) {
+    lines.push('', `Подготовка ${markdown(fact.role)} · ${markdown(fact.step)} — ${markdown(fact.message)}`);
+    if (fact.screenshot) lines.push('', `![Подготовка ${markdown(fact.role)}](${fact.screenshot})`);
+  }
   for (const diagnostic of result.diagnostics) lines.push('', `Диагностика прогона — ${markdown(diagnostic)}`);
   for (const { id, project, test } of [...listed, ...result.unmatchedTests]) {
     lines.push('', `## ${markdown(test.title)} · ${markdown(project)}`, '',

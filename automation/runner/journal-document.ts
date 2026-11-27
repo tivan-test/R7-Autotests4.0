@@ -11,7 +11,11 @@ export function journalDocument(markdown: string): string {
     const { type, props } = element;
     if (type === 'img') {
       if (!props.src?.startsWith('data:image/png;base64,')) throw Error('Ожидалось вложение PNG из прогона.');
-      return [{ type: 'componentResizableImage', attrs: { src: props.src, alt: props.alt, width: '100%', align: 'center' } }];
+      const header = Buffer.from(props.src.slice('data:image/png;base64,'.length, 'data:image/png;base64,'.length + 44), 'base64');
+      const width = header.length >= 24 && header.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) &&
+        header.toString('ascii', 12, 16) === 'IHDR' ? header.readUInt32BE(16) : 0;
+      return [{ type: 'componentResizableImage', attrs: { src: props.src, alt: props.alt,
+        width: width > 0 && width <= 100_000 ? `min(100%, ${width}px)` : '100%', align: 'center' } }];
     }
     if (type === 'strong') marks = [...marks, { type: 'bold' }];
     if (type === 'a' && props.href) marks = [...marks, { type: 'link', attrs: { href: props.href } }];

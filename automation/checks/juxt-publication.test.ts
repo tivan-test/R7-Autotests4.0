@@ -119,6 +119,90 @@ function fixture() {
 }
 
 const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/cWQAAAAASUVORK5CYII=';
+
+test('published attempts retain redacted cleanup failures beside the primary failure', () => {
+  const f = fixture();
+  const old = process.env.R7_USER1_PASSWORD;
+  process.env.R7_USER1_PASSWORD = 'private-cleanup-secret';
+  try {
+    const result = JSON.parse(readFileSync(join(f.dir, 'result.json'), 'utf8')) as RunResult;
+    result.tests['SM-0002'].chromium.attempts[0].cleanupErrors = ['Could not remove own object: private-cleanup-secret'];
+    const body = readNativeMarkdown(JSON.parse(journalDocument(journalBody(result))));
+    expect(body).toContain('Received: hidden');
+    expect(body).toContain('Ошибка очистки: Could not remove own object: ***');
+    expect(body).not.toContain('private-cleanup-secret');
+  } finally {
+    if (old === undefined) delete process.env.R7_USER1_PASSWORD; else process.env.R7_USER1_PASSWORD = old;
+    f.cleanup();
+  }
+});
+
+test('native PNG width follows its intrinsic size without exceeding its container', () => {
+  const sizes = [[1, 1], [720, 620], [1280, 720]];
+  for (const [width, height] of sizes) {
+    const png = Buffer.from(tinyPng, 'base64');
+    png.writeUInt32BE(width, 16); png.writeUInt32BE(height, 20);
+    const doc = JSON.parse(journalDocument('![failure](data:image/png;base64,' + png.toString('base64') + ')'));
+    const image = doc.content[0];
+    expect(image.attrs.width).toBe(`min(100%, ${width}px)`);
+    expect(image.attrs.src).toEndWith(png.toString('base64'));
+  }
+});
+
+test('preparation failures publish their own PNG and pending time without inventing a test attempt', async () => {
+  const f = fixture();
+  try {
+    const file = join(f.dir, 'result.json');
+    const result = JSON.parse(readFileSync(file, 'utf8')) as RunResult;
+    Object.assign(result, { preparation: [
+      {role:'П3',step:'5. Войти',message:'POST /api/v2/auth/login HTTP 500',screenshot:'attachments/preparation-1.png'},
+      {role:'RG-0179',step:'Ожидание',message:'Ссылка ещё действует',readyAfter:'2026-11-25T15:00:00.000Z'},
+    ] });
+    mkdirSync(join(f.dir, 'attachments'));
+    writeFileSync(join(f.dir, 'attachments/preparation-1.png'), Buffer.from(tinyPng, 'base64'));
+    writeFileSync(file, JSON.stringify(result));
+    await publishSaved(f.dir, f.client);
+    const markdown = f.client.docs[0].markdown;
+    expect(markdown).toContain('П3');
+    expect(markdown).toContain('POST /api/v2/auth/login HTTP 500');
+    expect(markdown).toContain('2026-11-25T15:00:00.000Z');
+    expect(markdown).toContain('![Подготовка П3](data:image/png;base64,' + tinyPng + ')');
+    expect(f.read().tests['SM-0003'].chromium.attempts).toEqual([]);
+    expect(f.client.writes).not.toContain('SM-0003');
+  } finally { f.cleanup(); }
+});
+
+test('resume upgrades an exact historical cleanup-free journal but refuses a changed one', async () => {
+  for (const screenshots of [false, true]) for (const guarded of [false, true]) for (const imported of [false, true]) {
+    const f = fixture();
+    try {
+      if (screenshots) addScreenshot(f.dir);
+      const file = join(f.dir, 'result.json');
+      const result = JSON.parse(readFileSync(file, 'utf8')) as RunResult;
+      if (imported) result.tests['SM-0002'].chromium.attempts[0].error += '\n- Expected  - 1\n+ Received  + 1\n\n- before\n+ after';
+      result.tests['SM-0002'].chromium.attempts[0].cleanupErrors = ['Own object still present'];
+      writeFileSync(file, JSON.stringify(result));
+      const oldResult = structuredClone(result);
+      oldResult.tests['SM-0002'].chromium.attempts[0].cleanupErrors = [];
+      const oldBody = expectedReportBodies(f.dir, oldResult, true)[0];
+      const oldMarkdown = imported ? initialDiffReadback(journalBody(oldResult, undefined, false, true))! :
+        readNativeMarkdown(JSON.parse(journalDocument(oldBody)));
+      const doc = {id:11,name:'25.11.2026 13:11',parentId:3300,type:'document',markdown:oldMarkdown};
+      f.client.docs.push(doc);
+      doc.markdown = oldMarkdown.replace('Received: hidden', 'Received: changed');
+      const publish = () => publishSaved(f.dir, f.client, guarded ? async () => {} : undefined);
+      await expect(publish()).rejects.toThrow();
+      expect(doc.markdown).toContain('Received: changed');
+      doc.markdown = oldMarkdown;
+      await publish();
+      expect(doc.markdown).toContain('Ошибка очистки: Own object still present');
+      expect(f.client.docs).toHaveLength(1);
+      await publish();
+      expect(f.client.imageWrites).toBe(1);
+    } finally { f.cleanup(); }
+  }
+});
+
 function addScreenshot(dir: string) {
   const f = join(dir, 'result.json');
   const result: RunResult = JSON.parse(readFileSync(f, 'utf8'));

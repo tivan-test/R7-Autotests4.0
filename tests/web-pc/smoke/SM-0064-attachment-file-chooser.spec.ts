@@ -3,30 +3,37 @@
 import { expect, test } from '@playwright/test';
 import { assertSameChat, openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { assertClosedMenus, dismissOpenMenus, menuOptionIn, openAttachmentMenu } from '../fixtures/attachment-ui';
-import { cancelBrowserChooser } from '../fixtures/chat-dialogs/native-cancel';
+import { expectEmptyDraft, messageIds, readHistory } from '../fixtures/chat-dialogs/empty-draft';
+import { withNativeFilePicker } from '../fixtures/native-file-picker';
 
-// eslint-disable-next-line playwright/no-skipped-test -- Нативная отмена в Firefox и WebKit недоступна через Chromium CDP.
-test.skip(({ browserName }) => browserName !== 'chromium', 'Штатная отмена системного выбора в Runner требует CDP браузера Chromium');
+// eslint-disable-next-line playwright/no-skipped-test -- Поле выбора файла наблюдается через Chromium CDP.
+test.skip(({ browserName }) => browserName !== 'chromium', 'Проверка системного выбора в Runner требует браузер Chromium');
 
 test('SM-0064 Открыть выбор файла с устройства', {
   tag: ['@smoke', '@accounts-1'],
-}, async ({ page }, testInfo) => {
-  const chat = await openPeerChat(page);
-  await assertClosedMenus(chat);
-  await withTestCleanup({ page, testInfo, cleanup: () => dismissOpenMenus(chat) }, async () => {
-    const menu = await openAttachmentMenu(chat);
-    const command = menuOptionIn(menu, 'Файл');
-    await expect(command).toBeVisible();
-    await test.step('1. Нажать «Файл».', async () => {
-      const [picker] = await Promise.all([page.waitForEvent('filechooser'), cancelBrowserChooser(page, command)]);
-      // Ожидание 1: После шага 1 открылось системное окно выбора файла с компьютера.
-      expect(picker.page()).toBe(page);
-      expect(await picker.element().getAttribute('type')).toBe('file');
-    });
-    await test.step('Постусловие. После подтверждённой браузером отмены вернуться в исходный чат.', async () => {
-      await dismissOpenMenus(chat);
-      await assertClosedMenus(chat);
-      await assertSameChat(chat);
+}, async ({ page, baseURL, channel }, testInfo) => {
+  await withNativeFilePicker({ source: page, baseURL, channel }, async (product, picker) => {
+    const chat = await openPeerChat(product);
+    await assertClosedMenus(chat);
+    await expectEmptyDraft(chat);
+    const history = await readHistory(chat);
+    await withTestCleanup({ page: product, testInfo, cleanup: () => dismissOpenMenus(chat) }, async () => {
+      const menu = await openAttachmentMenu(chat);
+      const command = menuOptionIn(menu, 'Файл');
+      await expect(command).toBeVisible();
+      await test.step('1. Нажать «Файл».', async () => {
+        await picker.verifyAndCancel(command, title => {
+          // Ожидание 1: После шага 1 открылось системное окно выбора файла с компьютера.
+          expect(title).toMatch(/^Open Files?$/);
+        });
+      });
+      await test.step('Постусловие. После подтверждённой браузером отмены вернуться в исходный чат.', async () => {
+        await dismissOpenMenus(chat);
+        await assertClosedMenus(chat);
+        await assertSameChat(chat);
+        await expectEmptyDraft(chat);
+        await expect.poll(() => messageIds(chat)).toEqual(history);
+      });
     });
   });
 });

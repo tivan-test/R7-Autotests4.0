@@ -11,8 +11,14 @@ import { fileSends } from './file-sends';
 import { loadedHistory } from './loaded-history';
 
 type Capture = { number: number; requested: string; stage: 'заголовки HTTP' | 'тело JSON' | 'получен' | 'ошибка'; actual?: string; id?: string; intent?: ReturnType<typeof diskFileIntent>; actualReceipt?: ReturnType<typeof diskFileIntent> };
-type AutoForm = { field: Locator; dialog: Locator; readonly filename: string; readonly preview: Locator;
+type AutoForm = { field: Locator; dialog: Locator; readonly preview: Locator;
   create(): Promise<void>; created(): Promise<void>; closeNotice(): Promise<void> };
+
+export async function confirmedAutoWordName(dialog: Locator) {
+  const name = (await dialog.innerText()).match(/Документ\s+["«]([^"»\n]+)["»]\s+создан/u)?.[1];
+  if (!name) throw Error('В подтверждении не указано присвоенное имя документа.');
+  return name.replace(/\.docx$/i, '');
+}
 
 async function within<T>(promise: Promise<T>, deadline: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -34,15 +40,25 @@ export async function withAutomaticWord(page: Page, info: TestInfo, body: (form:
     const { dialog,field } = await collaborativeForm(chat,'autoDoc');
     const origin = new URL(chat.chatUrl).origin;
     const records: Capture[] = [];
-    let filename = '';
     const validation: unknown[] = [];
     const pending: Promise<void>[] = [];
     let acceptingReplies = true;
     let stopObserving = () => {};
-    function preview() { return attachmentTray(chat).getByRole('listitem').filter({has:page.getByText(filename,{exact:true})}); }
-    const form: AutoForm = { field, dialog, get filename(){return filename;}, get preview(){return preview();},
+    const preview = attachmentTray(chat).getByRole('listitem');
+    // Техдолг: .title__xW4Q0; проверен: уникален и работает; заголовок ChatAttachmentItem.
+    const previewTitle = preview.locator('.title__xW4Q0');
+    let ownPreviewTitle: string | undefined;
+    async function readOwnPreviewTitle() {
+      await expect(preview).toHaveCount(1);
+      // Техдолг: .text__nH7Rd; проверен: уникален и работает; MIME-категория текстового документа в R7FileTypeIcon.
+      await expect(preview.locator('.text__nH7Rd')).toBeVisible();
+      await expect(previewTitle).toBeVisible();
+      return (await previewTitle.innerText()).trim();
+    }
+    const form: AutoForm = { field, dialog, preview,
       async create() {
         await expect(field).toHaveValue('');
+        await expect(preview).toHaveCount(0);
         expect(await activeRoom(chat)).toBe(room);
         function observe(req: Request) {
           const url = new URL(req.url());
@@ -85,13 +101,14 @@ export async function withAutomaticWord(page: Page, info: TestInfo, body: (form:
         await expect.poll(()=>records.length,{timeout:15_000,message:'Создание DOCX в службе документов текущего чата'}).toBeGreaterThan(0);
         await within(Promise.all(pending),Date.now()+6000,'Служба документов не завершила подтверждение POST за 6 секунд.');
         expect(records,'Одно подтверждение создания для одного нажатия').toHaveLength(1);
-        filename=records[0].actual ?? '';
         if (validation.length) throw new AggregateError(validation,'Ошибка сохранения привязки документа');
-        expect(filename === records[0].requested || filename === records[0].requested+'.docx',
-          'Ответ создания соответствует присвоенному в запросе имени').toBe(true);
       },
       async created(){ await expect(dialog.getByText('Документ создан',{exact:true})).toBeVisible(); },
-      async closeNotice(){ await dialog.getByRole('button',{name:/^закрыть$/i}).click(); await expect(dialog).toBeHidden(); },
+      async closeNotice() {
+        await dialog.getByRole('button', { name: /^закрыть$/i }).click();
+        await expect(dialog).toBeHidden();
+        ownPreviewTitle = await readOwnPreviewTitle();
+      },
     };
     await withTestCleanup({page,testInfo:info,cleanup:async()=>{
       stopObserving();
@@ -104,11 +121,16 @@ export async function withAutomaticWord(page: Page, info: TestInfo, body: (form:
       });
       async function cleanKnown(record: Capture) {
         const id=record.id!, actual=record.actual!;
-        filename=actual;
         await attempt(async()=>{
           await returnToChat(chat);
           expect(await activeRoom(chat)).toBe(room);
-          if(await preview().isVisible()) await preview().getByRole('button').click();
+          if (await preview.count()) {
+            if (records.length !== 1) throw Error('Неоднозначные запросы создания: вложение черновика сохранено для сверки.');
+            const title = await readOwnPreviewTitle();
+            if (ownPreviewTitle !== undefined) expect(title).toBe(ownPreviewTitle);
+            await preview.getByRole('button').click();
+          }
+          await expect(preview).toHaveCount(0);
         });
         await attempt(async()=>{
           await returnToChat(chat);

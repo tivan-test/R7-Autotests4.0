@@ -25,7 +25,7 @@ const nameOf = (date: string) => new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short',
 }).format(new Date(date)).replace(',', '');
 
-export function journalBody(result: RunResult, images?: Map<string, string>, legacy = false, importedDiff = false): string {
+export function journalBody(result: RunResult, images?: Map<string, string>, legacy = false, importedDiff = false, omitCleanup = false): string {
   const entries = Object.entries(result.tests).flatMap(([id, projects]) =>
     Object.entries(projects).filter(([, test]) => !test.outsidePlan).map(([project, test]) => ({ id, project, test })));
   const passed = entries.filter(({ test }) => test.status === 'passed').length;
@@ -57,6 +57,7 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
           message=message.replace(/^([+-])(?=\s|$)/gm,'\\$1');
         lines.push('',message);
       }
+      if (!omitCleanup) for (const error of attempt.cleanupErrors ?? []) lines.push('', 'Ошибка очистки: ' + clean(error));
       for (const file of attempt.artifacts) {
         const image = images?.get(file);
         if (image) lines.push('', `![${clean(id)} · ${clean(project)} · попытка ${attempt.number}](${image})`);
@@ -64,6 +65,13 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
     }
     const local = test.shots.filter(file => !images?.has(file)).length;
     if (local) lines.push('', `Скриншоты в локальном HTML-отчёте: ${local}.`);
+  }
+  for (const prep of result.preparation ?? []) {
+    lines.push('', `### Подготовка ${clean(prep.role)}`, '', `Шаг: ${clean(prep.step)}`, '', clean(prep.message));
+    if (prep.readyAfter) lines.push('', 'Готовность ресурса не ранее: ' + clean(prep.readyAfter));
+    const image = prep.screenshot && images?.get(prep.screenshot);
+    if (image) lines.push('', `![Подготовка ${clean(prep.role)}](${image})`);
+    else if (prep.screenshot) lines.push('', 'Скриншот подготовки сохранён в локальном отчёте.');
   }
   for (const diagnostic of result.diagnostics) lines.push('', 'Диагностика: ' + clean(diagnostic.split('\n')[0]).slice(0, 500));
   lines.push('', 'Operation ID: ' + result.operationId);
@@ -97,10 +105,18 @@ export function completedRows(result: RunResult): RunUpdate[] {
 function reportImages(dir: string, result: RunResult): Map<string, string> {
   const images = new Map<string, string>();
   const root = realpathSync(dir);
+  const selected = new Set<string>();
   for (const projects of Object.values(result.tests)) for (const test of Object.values(projects)) {
     if (test.outsidePlan || (test.passed && !test.flaky)) continue;
     for (const attempt of test.attempts.filter(a => a.status !== 'passed')) for (const file of attempt.artifacts) {
       if (!/^attachments\/\d+-\d+-\d+\.png$/.test(file) || !test.shots.includes(file) || images.has(file)) continue;
+      selected.add(file);
+    }
+  }
+  for (const prep of result.preparation ?? []) {
+    if (prep.screenshot && /^attachments\/preparation-\d+\.png$/.test(prep.screenshot)) selected.add(prep.screenshot);
+  }
+  for (const file of selected) {
       const path = join(root, file);
       try {
         if (realpathSync(path) !== path) continue;
@@ -110,16 +126,22 @@ function reportImages(dir: string, result: RunResult): Map<string, string> {
         if (!png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) continue;
         images.set(file, 'data:image/png;base64,' + png.toString('base64'));
       } catch { /* Missing artifacts remain listed in the local report. */ }
-    }
   }
   return images;
 }
 
 export function expectedReportBodies(dir: string, result: RunResult, complete = false) {
   const images=reportImages(dir,result);
-  if (!images.size) return [journalBody(result)];
+  const plain=journalBody(result);
   const illustrated=journalBody(result,images);
-  return complete ? [illustrated] : [journalBody(result),illustrated];
+  return complete ? [illustrated] : [...new Set([plain,illustrated,...cleanupCompatibilityBodies(result,images)])];
+}
+
+function cleanupCompatibilityBodies(result: RunResult, images: Map<string, string>): string[] {
+  if (!Object.values(result.tests).some(projects => Object.values(projects).some(test =>
+    test.attempts.some(attempt => attempt.cleanupErrors?.length)))) return [];
+  return [journalBody(result, undefined, false, false, true), journalBody(result, images, false, false, true),
+    journalBody(result, undefined, true, false, true)];
 }
 type Publisher = Pick<RunJuxt, 'checkRegistry' | 'findReport' | 'createReport' | 'completeReportImages' | 'record'>;
 
@@ -155,8 +177,14 @@ export async function publishSaved(dir: string, client: Publisher, guard?: (id: 
   };
   const name = nameOf(result.startedAt);
   const bodies=guard ? expectedReportBodies(dir,result) : undefined;
-  const importedDiff=initialDiffReadback(journalBody(result,undefined,false,true));
-  const initialImported=importedDiff && (bodies ? bodies.length>1 : reportImages(dir,result).size>0) ? importedDiff : undefined;
+  const importedSources = [journalBody(result,undefined,false,true)];
+  if (cleanupCompatibilityBodies(result,new Map()).length) {
+    importedSources.push(journalBody(result,undefined,false,true,true), journalBody(result,undefined,true,true,true));
+  }
+  const initialImported = importedSources.flatMap(source => {
+    const imported = initialDiffReadback(source);
+    return imported ? [imported] : [];
+  });
   let doc = await client.findReport(name, result.operationId,bodies,initialImported);
   if (publication.docId && doc !== publication.docId) throw Error('Сохранённый документ Juxt не подтверждён.');
   if (!doc) {
@@ -192,9 +220,10 @@ export async function publishSaved(dir: string, client: Publisher, guard?: (id: 
     }
   }
   const images = reportImages(dir, result);
-  if (images.size) {
+  const compatibility = cleanupCompatibilityBodies(result, images);
+  if (images.size || compatibility.length) {
     const illustrated = journalBody(result, images);
-    await client.completeReportImages(doc, result.operationId, journalBody(result), illustrated, journalDocument(illustrated), journalBody(result, undefined, true),initialImported);
+    await client.completeReportImages(doc, result.operationId, journalBody(result), illustrated, journalDocument(illustrated), journalBody(result, undefined, true),initialImported,compatibility);
   }
   if (guard) {
     if (await client.findReport(name,result.operationId,expectedReportBodies(dir,result,true))!==doc) throw Error('Журнал Runner не подтверждён при сверке.');

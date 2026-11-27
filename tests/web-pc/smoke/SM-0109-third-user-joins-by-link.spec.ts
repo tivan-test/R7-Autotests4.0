@@ -20,5 +20,5 @@ test('SM-0109 Вступить в группу как П3', {
       await expect(chatHeader(f.guest)).toHaveText(f.name);
       await expect(f.guest.getByTestId('messages-list').getByTestId('message-text').filter({ hasText:f.text })).toBeVisible();
     });
-  });
+  }, { verifyClipboard: true });
 });

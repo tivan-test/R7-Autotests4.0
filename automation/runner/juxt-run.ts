@@ -8,6 +8,10 @@ export class CurrentRowDeferred extends Error {
 }
 const reportSpacing=(value:string)=>value.replace(/\r\n?/g,'\n')
   .replace(/(?<![!\\])\[(https?:\/\/[^\s[\]()<>\\]+)\]\(\1\)/g,'$1').replace(/\s+/g,' ').trim();
+function matchesImported(actual: string, expected?: string | readonly string[]) {
+  return (typeof expected === 'string' ? [expected] : expected ?? [])
+    .some(body => reportSpacing(actual) === reportSpacing(body));
+}
 export function sameReport(actual: string, expected: string) {
   const literalDiff=/^\\- Expected {1,}- \d+\n\\\+ Received {1,}\+ \d+$/m.test(expected);
   const normalize=(value:string)=>reportSpacing(literalDiff ? value : value.replace(/^[*+] /gm,'- '));
@@ -57,7 +61,7 @@ export class RunJuxt extends Juxt {
     }
   }
 
-  async findReport(name: string, operationId: string, expectedBodies?: readonly string[], initialImported?:string): Promise<number | undefined> {
+  async findReport(name: string, operationId: string, expectedBodies?: readonly string[], initialImported?:string | readonly string[]): Promise<number | undefined> {
     const { nodes } = await this.requestTool<{ nodes: { parentId: number; type: string; id: number; name: string }[] }>(
       'doc_tree', { project: PROJECT, rootDocumentId: runsFolder, maxDepth: 1, types: ['document'] });
     const matches: number[] = [];
@@ -65,7 +69,7 @@ export class RunJuxt extends Juxt {
       if (node.parentId !== runsFolder || node.type !== 'document' || node.name !== name) continue;
       const { markdown } = await this.requestTool<{ markdown: string }>('doc_get_content', { documentId: node.id });
       if (!markdown.split(/\r?\n/).some(line => line.trim() === 'Operation ID: ' + operationId)) continue;
-      if (expectedBodies && !expectedBodies.some(body=>sameReport(markdown,body)) && (initialImported===undefined || reportSpacing(markdown)!==reportSpacing(initialImported))) throw Error('Изменилось содержимое журнала Runner '+operationId);
+      if (expectedBodies && !expectedBodies.some(body=>sameReport(markdown,body)) && !matchesImported(markdown,initialImported)) throw Error('Изменилось содержимое журнала Runner '+operationId);
       matches.push(node.id);
     }
     if (matches.length > 1) throw Error(`В папке прогонов найдено несколько отчётов операции ${operationId}.`);
@@ -80,7 +84,7 @@ export class RunJuxt extends Juxt {
     return documentId;
   }
 
-  async completeReportImages(documentId: number, operationId: string, text: string, illustrated: string, body: string, legacyText?: string, initialImported?:string) {
+  async completeReportImages(documentId: number, operationId: string, text: string, illustrated: string, body: string, legacyText?: string, initialImported?:string | readonly string[], previousBodies: readonly string[] = []) {
     const meta = await this.requestTool<{ parentId: number; type: string; isPublished: boolean; portalExposed: boolean; publicUrl: string | null }>(
       'doc_get', { documentId });
     if (meta.parentId !== runsFolder || meta.type !== 'document' || meta.isPublished !== false ||
@@ -90,14 +94,13 @@ export class RunJuxt extends Juxt {
     if (!current.split(/\r?\n/).some(line => line.trim() === 'Operation ID: ' + operationId)) throw Error('Документ принадлежит другому прогону.');
     const pngLinks = (s: string) => s.match(/!\[[^\]\n]*\]\(data:image\/png;base64,[A-Za-z0-9+/=]+\)/g) ?? [];
     const expected = pngLinks(illustrated);
-    if (!expected.length) throw Error('В отчёте не найдено ожидаемых вложений PNG.');
     const matches = (s: string) => {
       const actual = pngLinks(s);
       return actual.length === expected.length && expected.every((url, index) => url === actual[index]) && sameReport(s, illustrated);
     };
     if (matches(current)) return;
-    if (!sameReport(current, text) && (legacyText === undefined || !sameReport(current, legacyText)) &&
-        (initialImported===undefined || reportSpacing(current)!==reportSpacing(initialImported))) throw Error('Текст журнала изменился. Вложения сохранены локально.');
+    if (!sameReport(current, text) && !previousBodies.some(previous => sameReport(current, previous)) && (legacyText === undefined || !sameReport(current, legacyText)) &&
+        !matchesImported(current,initialImported)) throw Error('Текст журнала изменился. Вложения сохранены локально.');
     await this.requestTool('doc_upsert', { project: PROJECT, documentId, body, format: 'pmjson' });
     if (!matches(await read())) throw Error('Juxt не подтвердил изображения в журнале. Исходные PNG сохранены локально.');
   }

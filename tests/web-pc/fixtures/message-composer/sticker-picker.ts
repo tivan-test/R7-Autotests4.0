@@ -1,5 +1,6 @@
 import { expect, type Locator } from '@playwright/test';
 import { type PeerChat } from '../chat';
+import { imageFingerprints, type observeStickerCatalog } from './sticker-catalog';
 import { closePanel, visibleStickerSets } from './sticker-panel';
 
 export { closePanel, visibleStickerSets };
@@ -26,14 +27,15 @@ function footer(root: Locator) {
   return root.locator('li.item__yxM1H').filter({ visible: true });
 }
 
-async function thumbnailSources(root: Locator) {
-  return footer(root).evaluateAll(items => items.map(item => {
+async function thumbnailSources(root: Locator, ignoreUnloaded = false) {
+  return footer(root).evaluateAll((items, ignoreUnloaded) => items.flatMap(item => {
     const image = item.querySelector('img');
+    if (ignoreUnloaded && !image?.currentSrc) return [];
     if (item.parentElement?.tagName !== 'UL' || !image?.currentSrc || item.querySelector('button')) {
       throw Error('Миниатюра набора не опознана в нижней полосе.');
     }
-    return { src: image.currentSrc, selected: item.classList.contains('active__DMDTY') };
-  }));
+    return [{ src: image.currentSrc, selected: item.classList.contains('active__DMDTY') }];
+  }), ignoreUnloaded);
 }
 
 async function clickSource(root: Locator, src: string) {
@@ -107,5 +109,46 @@ export async function inspectPacks(picker: ReturnType<typeof stickerPicker>) {
       return selected.length === 1 && selected[0].src === sets.get(name);
     },
     current: () => topPack(tabs),
+  };
+}
+
+// The API describes each pack's cover and grid assets independently of the footer's click handlers.
+export async function inspectNamedPacks(picker: ReturnType<typeof stickerPicker>, catalog: ReturnType<typeof observeStickerCatalog>) {
+  const { root, tabs } = picker;
+  const packs = await catalog.packs();
+  function named(name: string) {
+    const matches = packs.filter(pack => pack.name === name);
+    if (matches.length !== 1) throw Error('В каталоге нет единственного набора ' + name + '.');
+    return matches[0];
+  }
+  async function thumbnail(name: string) {
+    const pack = named(name);
+    const expected = await catalog.fingerprint(pack.thumbnail);
+    if (!expected) return undefined;
+    const thumbnails = await thumbnailSources(root, true);
+    const actual = await imageFingerprints(root.page(), thumbnails.map(item => item.src));
+    const matches = thumbnails.filter((_, index) => actual[index] === expected);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  return {
+    async choose(name: string) {
+      let match: Awaited<ReturnType<typeof thumbnail>>;
+      await expect.poll(async () => Boolean(match = await thumbnail(name)), {
+        message: 'В нижней полосе есть уникальная миниатюра из набора ' + name,
+      }).toBe(true);
+      if (!match) throw Error('Миниатюра набора перестала быть доступна.');
+      await clickSource(root, match.src);
+    },
+    async selected(name: string) {
+      return Boolean((await thumbnail(name))?.selected);
+    },
+    async shown(name: string) {
+      const pack = named(name);
+      const [displayed] = await visibleStickerSets(tabs);
+      if (displayed?.name.toUpperCase() !== name || displayed.pictures < 2) return false;
+      const expected = new Set((await Promise.all(pack.pictures.map(src => catalog.fingerprint(src)))).filter(Boolean));
+      const actual = await imageFingerprints(root.page(), displayed.sources);
+      return new Set(actual).size >= 2 && actual.every(hash => hash && expected.has(hash));
+    },
   };
 }

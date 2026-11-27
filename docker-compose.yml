@@ -24,3 +24,7 @@ services:
     volumes:
       - ./private/auth:/app/private/auth
       - ./private/runs:/app/private/runs
+      - ${R7_EXPIRY_VOLUME:-r7-expiry}:/run/r7-expiry
+
+volumes:
+  r7-expiry:

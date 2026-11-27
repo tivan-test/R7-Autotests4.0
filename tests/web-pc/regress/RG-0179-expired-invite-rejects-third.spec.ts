@@ -1,8 +1,7 @@
 // Источник: Ввод ручных tests, строка 64612c63-6e2f-4b10-8223-67c952e117df
 // Редакция: d121f8536aef6f1b76124fb2beb0bc3032f37586627a3a7c73a335d50d253b3b
 import { expect, test } from '@playwright/test';
-import { timedInvitation, minuteFormats } from '../fixtures/group-links/revisions/5e2f0f3f2ad17695/link';
-import { withPreparedExpiration, hasPreparedExpiration } from '../fixtures/group-links/revisions/f5882206f04bc486/expiry-state';
+import { withPreparedExpiration } from '../fixtures/group-links/expiry-state';
 import type { Page } from '@playwright/test';
 import { groupTile, openGroup } from '../fixtures/conferences/group';
 import { participantName } from '../fixtures/calls-and-stickers/call';
@@ -11,7 +10,6 @@ import { members } from '../fixtures/group-search/revisions/9c8d8b539f18f332/mem
 test('RG-0179 Проверить доступ П3 по истёкшей ссылке', {
   tag: ['@regress', '@accounts-3'],
 }, async ({ page, browser }, testInfo) => {
-  test.setTimeout(135*60_000);
   async function check(guest: Page, name: string, url: string, deadline: number) {
     await test.step('1. На П1 открыть группу.', async () => {
       await openGroup(page, name);
@@ -39,19 +37,5 @@ test('RG-0179 Проверить доступ П3 по истёкшей ссыл
       await list.exact([participantName(1), participantName(2)]);
     });
   }
-  if (hasPreparedExpiration()) {
-    await withPreparedExpiration(browser, page, testInfo, f => check(f.third, f.name, f.url, f.deadline));
-    return;
-  }
-  await timedInvitation(browser, page, testInfo, true, async f => {
-    const guest = f.third!;
-    const invitation = (await f.invite.modal.innerText()).toLowerCase();
-    const deadline = f.createdAt + 120*60_000;
-    expect((await minuteFormats(page, deadline)).some(text => invitation.includes(text))).toBe(true);
-    await f.invite.close();
-    await expect(groupTile(guest, f.name)).toHaveCount(0);
-    // Дождаться конца показанной минуты реального истечения выданной ссылки.
-    await expect.poll(() => Date.now(), { timeout: 123*60_000, intervals: [60_000] }).toBeGreaterThan(deadline + 60_000);
-    await check(guest, f.name, f.url, deadline);
-  });
+  await withPreparedExpiration(browser, page, testInfo, f => check(f.third, f.name, f.url, f.deadline));
 });

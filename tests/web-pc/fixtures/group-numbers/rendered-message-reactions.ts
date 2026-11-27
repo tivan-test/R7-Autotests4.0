@@ -4,8 +4,11 @@ import { sendGroupText } from '../group-notifications/revisions/8f876a6d38188441
 
 export function reactions(page: Page, text: string) {
   const msg = page.getByTestId('message-bubble-wrapper').filter({ has: page.getByTestId('message-text').filter({hasText:text}) });
-  const menu = page.getByTestId('context-menu').filter({ visible: true });
-  const palette = page.getByRole('list').filter({ has: page.getByRole('listitem').getByRole('button', { name: '👍', exact: true }), visible: true });
+  // Техдолг: #context-menu-wrapper; проверен: уникален и работает; портал ContextMenuInner.
+  const overlay = page.locator('#context-menu-wrapper');
+  const menu = overlay.getByTestId('context-menu').filter({ visible: true });
+  // Техдолг: ul.reactions__qOU86; проверен: уникален и работает; список ReactionsPanel.
+  const palette = overlay.locator('ul.reactions__qOU86');
   // Техдолг: .ui-kit-icon__see-more-icon--double-color; проверен: уникален и работает; иконка разворачивания ReactionPalette.
   const expand = palette.getByRole('button').filter({ has: page.locator('.ui-kit-icon__see-more-icon--double-color') });
   const choice = (emoji: string) => palette.getByRole('button').filter({ has: page.getByText(emoji, { exact: true }) });
@@ -14,6 +17,10 @@ export function reactions(page: Page, text: string) {
     await msg.getByTestId('message-bubble').click({ button: 'right' });
     await expect(menu).toBeVisible();
     if (expanded) { await expand.click(); await expect(expand).toBeHidden(); }
+  }, async close() {
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(palette).toBeHidden();
   }, async select(emoji: string) {
     await this.open();
     if (!(await choice(emoji).isVisible())) await expand.click();

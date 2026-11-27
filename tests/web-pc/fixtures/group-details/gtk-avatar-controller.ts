@@ -24,6 +24,18 @@ assert display and os.environ.get('R7_NATIVE_DISPLAY') == os.environ['DISPLAY']
 root = bind(x, 'XDefaultRootWindow', word, ptr)(display)
 tree = bind(x, 'XQueryTree', integer, ptr, word, ref(word), ref(word), ref(ref(word)), ref(c.c_uint))
 title = bind(x, 'XFetchName', integer, ptr, word, ref(string))
+
+class WindowAttributes(c.Structure):
+    _fields_ = [(name, integer) for name in ('x', 'y', 'width', 'height', 'border_width', 'depth')] + [
+        ('visual', ptr), ('root', word), ('window_class', integer), ('bit_gravity', integer),
+        ('win_gravity', integer), ('backing_store', integer), ('backing_planes', word),
+        ('backing_pixel', word), ('save_under', integer), ('colormap', word), ('map_installed', integer),
+        ('map_state', integer), ('all_event_masks', c.c_long), ('your_event_mask', c.c_long),
+        ('do_not_propagate_mask', c.c_long), ('override_redirect', integer), ('screen', ptr),
+    ]
+
+attributes = bind(x, 'XGetWindowAttributes', integer, ptr, word, ref(WindowAttributes))
+IsViewable = 2
 free = bind(x, 'XFree', integer, ptr)
 sync = bind(x, 'XSync', integer, ptr, integer)
 focus = bind(x, 'XSetInputFocus', integer, ptr, word, integer, word)
@@ -50,7 +62,9 @@ def dialog():
             if title(display,win,c.byref(name)) and name:
                 try:
                     if name.value in (b'Open File',b'Open Files'):
-                        return win
+                        info = WindowAttributes()
+                        if attributes(display,win,c.byref(info)) and info.map_state == IsViewable:
+                            return win, name.value.decode()
                 finally: free(name)
     finally:
         if children: free(children)
@@ -89,7 +103,7 @@ def signature():
     finally: unref(pix)
 
 def select(which):
-    win=wait_dialog(True)
+    win,_=wait_dialog(True)
     raise_window(display,win);focus(display,win,2,0);sync(display,0);time.sleep(.25)
     motion(display,-1,300,83,0);button(display,1,1,0);button(display,1,0,0);sync(display,0)
     time.sleep(.12)
@@ -99,17 +113,24 @@ def select(which):
 command=sys.argv[1]
 if command=='first' or command=='last':
     print(select('Home' if command=='first' else 'End'))
+elif command=='visible':
+    _,name=wait_dialog(True)
+    print(name)
 elif command=='open' or command=='cancel':
-    assert dialog()
+    win,_=wait_dialog(True)
     if command=='open':
         geometry=bind(x,'XGetGeometry',integer,ptr,word,ref(word),ref(integer),ref(integer),ref(c.c_uint),ref(c.c_uint),ref(c.c_uint),ref(c.c_uint))
         returned=word(); left=integer(); top=integer(); width=c.c_uint(); height=c.c_uint(); border=c.c_uint(); depth=c.c_uint()
-        assert geometry(display,dialog(),c.byref(returned),c.byref(left),c.byref(top),c.byref(width),c.byref(height),c.byref(border),c.byref(depth))
+        assert geometry(display,win,c.byref(returned),c.byref(left),c.byref(top),c.byref(width),c.byref(height),c.byref(border),c.byref(depth))
         motion(display,-1,left.value+width.value-45,top.value+height.value-24,0);button(display,1,1,0);button(display,1,0,0);sync(display,0)
-    else: key('Escape')
+    else:
+        focus(display,win,2,0);sync(display,0)
+        key('Escape')
     wait_dialog(False)
 elif command=='dismiss':
-    if dialog():
+    current=dialog()
+    if current:
+        focus(display,current[0],2,0);sync(display,0)
         key('Escape')
         wait_dialog(False)
 else: raise ValueError('Unknown native dialog command')

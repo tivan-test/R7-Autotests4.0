@@ -23,8 +23,11 @@ test('SM-0123 Открыть раздел по ссылке из сообщен�
       try {
         // Ожидание 1: После шага 1 открыт раздел «Контакты» по отправленному адресу.
         await expect(destination).toHaveURL(address);
-        await expect(destination.getByTestId('users-search-input')).toBeVisible();
-        await expect(destination.getByText('Контакты', { exact: true }).filter({ visible: true })).not.toHaveCount(0);
+        // Техдолг: .contacts-list--address-book; проверен: уникален и работает; SM-0003, нужен testid списка контактов.
+        const contacts = destination.locator('.contacts-list--address-book');
+        await expect(contacts).toHaveCount(1);
+        await expect(contacts).toBeVisible();
+        await expect(contacts.getByRole('listitem').filter({ visible: true })).not.toHaveCount(0);
       } finally { if (separate) await destination.close(); }
     });
   });

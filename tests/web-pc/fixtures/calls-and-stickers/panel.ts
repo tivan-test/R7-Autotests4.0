@@ -1,7 +1,6 @@
 import { expect, type Locator } from '@playwright/test';
-import { diagnostic } from './diagnostic';
 import { assertSameChat, type PeerChat } from '../chat';
-import { inspectPacks, stickerPicker, visibleStickerSets } from '../message-composer/sticker-picker';
+import { stickerPicker } from '../message-composer/sticker-picker';
 
 export async function openStickers(chat: PeerChat) {
   const picker = stickerPicker(chat);
@@ -24,24 +23,6 @@ export function emojiGridVisible(tabs: Locator) {
         return hit && button.contains(hit) && button instanceof HTMLButtonElement && /\p{Extended_Pictographic}/u.test(button.innerText);
       }).length > 1);
   });
-}
-
-export function showsPack(tabs: Locator, name: 'MONSTER' | 'PANDA') {
-  return visibleStickerSets(tabs).then(sets => sets.some(pack =>
-    pack.name.toUpperCase() === name && pack.pictures >= 2));
-}
-
-export async function stickerNavigation(chat: PeerChat) {
-  const picker = stickerPicker(chat);
-  const packs = await inspectPacks(picker);
-  expect(packs.names).toEqual(expect.arrayContaining(['PANDA', 'MONSTER']));
-  await packs.restoreFirstPack();
-  return async (name: 'MONSTER' | 'PANDA') => {
-    await diagnostic(chat.page, 'before-' + name);
-    await packs.choose(name);
-    try { await expect.poll(() => showsPack(picker.tabs, name)).toBe(true); }
-    catch (error) { await diagnostic(chat.page, 'failed-' + name, error); throw error; }
-  };
 }
 
 export async function closePicker(chat: PeerChat, root: Locator) {

@@ -17,12 +17,13 @@ test('RG-0141 Увидеть реакцию П2 в звонке при запр�
     // Техдолг: .js-tools-reactions; проверен: уникален и работает; CallControlBlock, нужен testid реакций звонка.
     const action = second.view.locator('.js-tools-reactions');
     // Техдолг: .reactions-panel-container; проверен: уникален и работает; CallReactionsPanel, нужен testid панели.
-    const panel = second.view.locator('.reactions-panel-container');
+    const panel = group.peer.locator('.reactions-panel-container').filter({ visible: true });
     const sent = conference(page, group.name).view.getByTestId('reaction-nameplate').filter({ hasText: participantName(2) });
     await expect(sent).toBeHidden();
     let chosen = '';
     await test.step('1. На П2 выбрать реакцию в панели звонка.', async () => {
       await action.click();
+      await expect(panel).toHaveCount(1);
       await expect(panel).toBeVisible();
       const buttons = panel.getByRole('listitem').getByRole('button').filter({ hasText: /\p{Extended_Pictographic}/u });
       const controls = await buttons.all();

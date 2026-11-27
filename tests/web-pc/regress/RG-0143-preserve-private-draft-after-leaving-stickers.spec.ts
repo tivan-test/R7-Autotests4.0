@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { stickerPicker } from '../fixtures/message-composer/sticker-picker';
-import { readHistory, messageIds } from '../fixtures/chat-dialogs/empty-draft';
+import { readHistory } from '../fixtures/chat-dialogs/empty-draft';
 import { blankHistory } from '../fixtures/personal-messages/private-text';
 
 test('RG-0143 Сохранить текст черновика после выхода из стикеров', {
@@ -31,7 +31,9 @@ test('RG-0143 Сохранить текст черновика после вых
       // Ожидание 1: После шага 2 панель закрылась. В поле остался исходный текст TEST_Черновик, в историю не добавился стикер.
       await expect(picker.root).toBeHidden();
       await expect(chat.input).toHaveText(draft);
-      expect(await messageIds(chat)).toEqual(before);
+      const after = await readHistory(chat);
+      // Loading older history may prepend rows; the known latest sequence must remain unchanged.
+      expect(before.length ? after.slice(-before.length) : after).toEqual(before);
     });
   });
 });

@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, syml
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import manifest from '../catalog/web-pc.json';
-import { buildRunResult, parsePlaywrightReport } from '../runner/run-result';
+import { allSpecs, buildRunResult, parsePlaywrightReport } from '../runner/run-result';
 import { completedRows } from '../runner/publish-run';
 
 const revision = '1234567890abcdef1234567890abcdef12345678';
@@ -80,6 +80,7 @@ test('selected Runner operations retain setup, every attempt and their private d
           const shot = info.outputPath('fixture.png');
           writeFileSync(shot, Buffer.from('89504e470d0a1a0a', 'hex'));
           await info.attach('screenshot', { path: shot, contentType: 'image/png' });
+          await info.attach('inline screenshot', { body: Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc0000003010100c9fe92ef0000000049454e44ae426082', 'hex'), contentType: 'image/png' });
           await withTestCleanup({
             testInfo: info,
             page: { screenshot: async () => { throw Error('fixture has no browser'); } },
@@ -153,6 +154,10 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(failed.report).toContain('Всего проверок с подготовкой — 2. Прошли — 1. Упали — 1.');
     const html = readFileSync(join(failed.dir, 'report.html'), 'utf8');
     for (const attempt of failed.product.attempts) {
+      const images = attempt.artifacts.filter((path: string) => path.endsWith('.png'));
+      expect(images).toHaveLength(2);
+      expect(images.map((path: string) => readFileSync(join(failed.dir,path)).toString('hex')))
+        .toEqual(['89504e470d0a1a0a','89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc0000003010100c9fe92ef0000000049454e44ae426082']);
       const shot = attempt.artifacts.find((path: string) => path.endsWith('.png'));
       expect(shot).toBeDefined();
       expect(failed.report).toContain(`![Снимок экрана · SM-0001 · попытка ${attempt.number}](${shot})`);
@@ -171,6 +176,13 @@ test('selected Runner operations retain setup, every attempt and their private d
       const checkpoint=readFileSync(join(failed.dir,'phases',file),'utf8');
       expect(checkpoint).not.toContain('echo SM');expect(checkpoint).not.toContain(root);expect(checkpoint).not.toContain('SM-fixture');
     }
+    const checkpoint = JSON.parse(readFileSync(join(failed.dir,'phases/products-0001.json'),'utf8'));
+    const inline = allSpecs(checkpoint.report.suites)[0].tests[0].results[0].attachments
+      .find((item: {name:string}) => item.name === 'inline screenshot');
+    if (!inline?.path) throw Error('Inline PNG checkpoint lacks a saved path.');
+    expect(inline.path).toMatch(/^phases\/products-0001\/attachments\//);
+    expect(inline.body).toBeUndefined();
+    expect(readFileSync(join(failed.dir,inline.path)).toString('hex')).toBe('89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc0000003010100c9fe92ef0000000049454e44ae426082');
 
     const earlyFailure=run(3,1,true,revision,['SM-0001','SM-0003']);
     expect(earlyFailure.saved.playwrightExitCode).toBe(1);

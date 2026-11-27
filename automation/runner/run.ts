@@ -13,7 +13,7 @@ import { runPlaywrightProcess as playwright } from './process';
 import { RunJuxt } from './juxt-run';
 import { publishSaved, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
-import { allSpecs, buildRunResult, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
+import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
 import { browserNames, requiredAccountCount, selectProductIds, type CatalogItem, type SelectionOptions } from './selection';
 
 type BrowserProject = typeof browserNames[number];
@@ -185,6 +185,7 @@ async function main(args: string[]): Promise<number> {
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
     const partial = parsePlaywrightReport(reply.stdout);
+    diagnostics.push(...materializeInlinePngs(runDir, partial, phaseName));
     report = report ? mergePhaseReports(report, partial) : partial;
     const paths = new Map<string,string>();
     let pairNumber = 0;

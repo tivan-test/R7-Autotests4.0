@@ -116,6 +116,27 @@ async function registryLinks(ids: string[]): Promise<{ registry: RunResult['regi
 }
 
 // Links in the saved reports use generated names only. Source attachments may only come from this run.
+export function materializeInlinePngs(runDir: string, report: JSONReport, phase = 'final'): string[] {
+  if (!/^(final|setup|products-\d{4,})$/.test(phase)) throw Error('Некорректная фаза вложений.');
+  const errors: string[] = [];
+  let pair = 0;
+  for (const spec of allSpecs(report.suites)) for (const test of spec.tests) {
+    pair++;
+    for (const result of test.results) for (const [index, attachment] of result.attachments.entries()) {
+      if (attachment.path || attachment.contentType !== 'image/png' || !attachment.body) continue;
+      const file = join(runDir, 'artifacts', phase, 'inline-png', `${pair}-${result.retry + 1}-${index + 1}.png`);
+      try {
+        writeAtomic(file, Buffer.from(attachment.body, 'base64'));
+        attachment.path = file;
+        delete attachment.body;
+      } catch {
+        errors.push(`Фаза ${phase}: не удалось сохранить PNG-вложение ${pair}-${result.retry + 1}-${index + 1}.`);
+      }
+    }
+  }
+  return errors;
+}
+
 export function saveAttachment(runDir: string, pairNumber: number, retry: number, index: number, source: string, contentType: string, phase?: string) {
   if (!isAbsolute(source)) return undefined;
   if (phase !== undefined && !/^(setup|products-\d{4,})$/.test(phase)) return undefined;
@@ -188,6 +209,7 @@ type RunInput = {
 };
 
 export async function buildRunResult(input: RunInput): Promise<{ result: RunResult; attachments: Map<string, string> }> {
+  const inlineErrors = input.report ? materializeInlinePngs(input.runDir, input.report) : [];
   const { plan, runDir, operationId, startedAt, finished, stand, report, playwrightExitCode, signal, failures } = input;
   const actual = (report ? allSpecs(report.suites) : []).flatMap(spec => spec.tests.map(test => ({
     id: /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0] ?? null,
@@ -209,7 +231,7 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
   const { registry, links } = await registryLinks(registryIds);
   const tests: RunResult['tests'] = Object.create(null);
   const unmatchedTests: RunResult['unmatchedTests'] = [];
-  const diagnostics = [...input.diagnostics, ...(report?.errors.map(error => redact(error.message ?? error.value ?? 'Ошибка Playwright без сообщения.')) ?? [])];
+  const diagnostics = [...input.diagnostics, ...inlineErrors, ...(report?.errors.map(error => redact(error.message ?? error.value ?? 'Ошибка Playwright без сообщения.')) ?? [])];
   const attachments = new Map<string, string>();
   const executed = new Set<string>();
   let incomplete = !report || !finished || !!signal;
@@ -356,7 +378,7 @@ function reportMarkdown(result: RunResult): string {
 }
 
 // Same-directory temporary file and rename, as in the former publication-state writer.
-export function writeAtomic(file: string, content: string): void {
+export function writeAtomic(file: string, content: string | Uint8Array): void {
   mkdirSync(dirname(file), { recursive: true });
   const temp = file + '.' + randomUUID() + '.tmp';
   try {

@@ -76,7 +76,7 @@ export function confirmedMessage(chat: PeerChat, send: ReturnType<typeof observe
         const menu = chat.page.getByTestId('context-menu').filter({ visible:true });
         await menu.getByText('Удалить',{ exact:true }).click();
         const modal = chat.page.getByTestId('modal').filter({ hasText:/удалить это сообщение/i });
-        const both = modal.getByText('Удалить у всех',{ exact:true });
+        const both = modal.getByText('Удалить для всех',{ exact:true });
         if (await both.isVisible() && !(await modal.getByRole('checkbox',{ includeHidden:true }).isChecked())) await both.click();
         await modal.getByRole('button',{ name:/^да$/i }).click();
         await expect(sent).toHaveCount(0);

@@ -184,7 +184,7 @@ export async function withCollaborativeFile(page: Page, testInfo: TestInfo, kind
             try {
               await sent.getByTestId('message-bubble').click({ button: 'right' });
               await menu.getByText('Удалить', { exact: true }).click();
-              const both = modal.getByText('Удалить у всех', { exact: true });
+              const both = modal.getByText('Удалить для всех', { exact: true });
               const checkbox = modal.getByRole('checkbox', { includeHidden: true });
               await expect(both).toBeVisible();
               if (!(await checkbox.isChecked())) await both.click();

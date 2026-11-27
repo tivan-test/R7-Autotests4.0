@@ -21,7 +21,12 @@ export async function openCard(page: Page, row: Locator, filename: string, edit:
     return {
       async choose() {
         if (await dialog.isVisible()) {
-          await dialog.getByRole('button', { name: edit ? /^открыть$/i : /^только для чтения$/i }).click();
+          const label = dialog.getByText('Только для чтения', { exact: true });
+          const checkbox = dialog.getByRole('checkbox', { includeHidden: true });
+          await expect(label).toBeVisible();
+          if (await checkbox.isChecked() !== !edit) await label.click();
+          await expect(checkbox).toBeChecked({ checked: !edit });
+          await dialog.getByRole('button', { name: /^открыть$/i }).click();
         }
         await expect.poll(() => Boolean(opened)).toBe(true);
       },

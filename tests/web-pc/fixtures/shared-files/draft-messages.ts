@@ -97,7 +97,7 @@ export async function removeDraftMessage(chat: PeerChat, id: string, prior: stri
   try {
     await row.getByTestId('message-bubble').click({button:'right'});
     await menu.getByText('Удалить',{exact:true}).click();
-    const both = modal.getByText('Удалить у всех',{exact:true});
+    const both = modal.getByText('Удалить для всех',{exact:true});
     const checkbox = modal.getByRole('checkbox',{includeHidden:true});
     await expect(both).toBeVisible();
     if (!await checkbox.isChecked()) await both.click();

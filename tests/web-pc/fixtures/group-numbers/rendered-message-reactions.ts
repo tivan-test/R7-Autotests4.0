@@ -1,6 +1,7 @@
 import { expect, type Browser, type Page, type TestInfo } from '@playwright/test';
 import { withTestGroup } from '../group-notifications/group-management';
 import { sendGroupText } from '../group-notifications/revisions/8f876a6d38188441/rendered-group-search';
+import { blankHistory } from '../personal-messages/private-text';
 
 export function reactions(page: Page, text: string) {
   const msg = page.getByTestId('message-bubble-wrapper').filter({ has: page.getByTestId('message-text').filter({hasText:text}) });
@@ -18,9 +19,10 @@ export function reactions(page: Page, text: string) {
     await expect(menu).toBeVisible();
     if (expanded) { await expand.click(); await expect(expand).toBeHidden(); }
   }, async close() {
-    await page.keyboard.press('Escape');
+    await blankHistory(page.getByTestId('messages-list'));
     await expect(menu).toBeHidden();
     await expect(palette).toBeHidden();
+    await expect(msg).toBeVisible();
   }, async select(emoji: string) {
     await this.open();
     if (!(await choice(emoji).isVisible())) await expand.click();

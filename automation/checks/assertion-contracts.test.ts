@@ -73,17 +73,21 @@ test('a visible pointer-disabled call control allows its ordinary trusted input 
 }), 60_000);
 
 test('the same message palette is visible before permission changes and disappears when disabled', () => withPage(async page => {
-  await page.setContent(`<div data-testid="message-bubble-wrapper">
+  await page.setContent(`<div data-testid="messages-list" style="width:500px;height:300px;padding:40px"><div data-testid="message-bubble-wrapper">
     <div data-testid="message-bubble" oncontextmenu="event.preventDefault(); document.getElementById('context-menu-wrapper').hidden=false">
       <span data-testid="message-text">TEST_Реакции_точное</span>
     </div><button><span>🔥</span><span>2</span></button>
-  </div>
+  </div></div>
   <div id="context-menu-wrapper" hidden><div>
     <div><ul class="reactions__qOU86"><li><button>👍</button></li></ul></div>
     <ul data-testid="context-menu"><li>Ответить</li></ul>
   </div></div><script>
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') document.getElementById('context-menu-wrapper').hidden = true;
+    });
+    document.addEventListener('click', event => {
+      const menu = document.getElementById('context-menu-wrapper');
+      if (!menu.contains(event.target)) menu.hidden = true;
     });
   </script>`);
   const message = reactions(page, 'TEST_Реакции_точное');

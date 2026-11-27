@@ -35,4 +35,13 @@
 - [x] Runner: independent required-role preparation, bounded redacted role/step/HTTP diagnostics and PNG; retain original plan/blocked facts and execute setup. Behavioral tests for missing configuration and each failed role.
 - [x] Expiry: persist preparation under private mounted queue, stage healthy roles, exclude pending pair from worker execution with explicit reason; consume ready receipt and retain actual server-time check. Tests for receipt lifecycle and unaffected selections.
 - [x] Reporting: publish redacted cleanup failures, preserve historical resume bodies, intrinsic PNG size, preparation diagnostics; focused regression tests.
-- [ ] Integration: refresh catalog hashes, run full service checks/typecheck/lint, build Docker, run actual setup and affected selections when resources permit, verify report/readback/dates, independent final review, commit/publish authorized branch and record factual outcome.
+- [x] Integration: refresh catalog hashes, run full service checks/typecheck/lint, build Docker, run actual setup and affected selections when resources permit, verify report/readback/dates, independent final review, commit/publish authorized branch and record factual outcome.
+
+## Verified outcome · 27 November 2026
+
+- Independent review: GPT-6.2 Sol reviewed the original findings and corrective diffs, including receipt dispatch recovery and the deployed `/api/v2/Auth/login` endpoint.
+- Tested code: `8b5f55fde14a2d27274eff51491c3b64ca2a44c7`, published to `coverage/web-pc-campaign`; 16 registered spec fingerprints refreshed.
+- Clean Git-archive Docker image: 219 service checks passed, no failures or skips; TypeScript and ESLint passed inside that image. These are checks of the automation, not 219 successful product scenarios.
+- Actual Docker run `a677e12c-932b-45d5-b115-b545dd954a09`: SM-0000 made two real attempts; both received HTTP 500 from corporate POST `/api/v2/Auth/login`. SM-0001, RG-0122 and RG-0142 were blocked with zero attempts. Further product validation requires restored corporate login.
+- [Runner report 3505](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3505): publication/readback confirmed; four PNGs loaded. The 720×620 images render at 720×620; larger images shrink to fit their container.
+- Registry readback: only SM-0000 changed, last check `2026-11-27T10:03:01.006Z`; the other 356 rows retained their result fields. Local detailed evidence is in `private/campaigns/web-pc-01/review-fixes-20261127/`.

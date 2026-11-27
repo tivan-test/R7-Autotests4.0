@@ -17,7 +17,8 @@ export class PreparationError extends Error {
 type Operations = {
   configure(role: AccountNumber): Env;
   setup(env: Env): Promise<boolean>;
-  singleRole(pairs: Plan['expected'], env: Env): Promise<void>;
+  ensure(role: AccountNumber): Promise<void>;
+  ready(role: AccountNumber): boolean;
   login(role: AccountNumber): Promise<void>;
   expiry(): Promise<{ readyAfter?: string }>;
   products(pairs: Plan['expected'], env: Env): Promise<void>;
@@ -25,7 +26,7 @@ type Operations = {
 export function preparationState() {
   return { blocked: new Map<string,string>(), preparation: [] as PreparationFact[] };
 }
-export async function executePreparedPlan(plan: Plan, ops: Operations, state = preparationState()) {
+export async function executePreparedPlan(plan: Plan, ops: Operations, state = preparationState(), signal?: AbortSignal) {
   const { blocked, preparation } = state;
   const env: Env = {};
   const peerEnvironments = new Map<AccountNumber, Env>();
@@ -44,11 +45,6 @@ export async function executePreparedPlan(plan: Plan, ops: Operations, state = p
     for (const id of [plan.setupId, ...plan.expectedProductIds]) blocked.set(id, reason);
     return state;
   }
-  // With one role Playwright's own setup dependency can execute the whole selection.
-  if (!plan.additionalAccounts.length) {
-    await ops.singleRole(plan.expected, env);
-    return state;
-  }
   if (!await ops.setup(env)) {
     for (const id of plan.expectedProductIds) blocked.set(id, 'Подготовка SM-0000 не прошла.');
     return state;
@@ -61,6 +57,7 @@ export async function executePreparedPlan(plan: Plan, ops: Operations, state = p
       await ops.login(role);
       peerEnvironments.set(role, roleEnv);
     } catch (error) {
+      signal?.throwIfAborted();
       const reason = record(`П${role}`, step, error);
       for (const [id, count] of plan.accountCounts) {
         if (count >= role && !blocked.has(id)) blocked.set(id, reason);
@@ -76,15 +73,36 @@ export async function executePreparedPlan(plan: Plan, ops: Operations, state = p
         blocked.set(expiryId, message);
         preparation.push({ role:expiryId, step:'Срок приглашения', message, readyAfter });
       }
-    } catch (error) { blocked.set(expiryId,record(expiryId, 'Подготовка приглашения',error)); }
+    } catch (error) { signal?.throwIfAborted(); blocked.set(expiryId,record(expiryId, 'Подготовка приглашения',error)); }
   }
-  const eligible = plan.expected.filter(pair => !blocked.has(pair.id));
-  if (eligible.length) {
-    const required = Math.max(...eligible.map(pair => plan.accountCounts.get(pair.id)!));
+  for (const [index, pair] of plan.expected.entries()) {
+    signal?.throwIfAborted();
+    if (blocked.has(pair.id)) continue;
+    const required = plan.accountCounts.get(pair.id)!;
+    const roles = ([1, 2, 3] as const).filter(role => role <= required);
+    const block = (role: AccountNumber, error: unknown) => {
+        const reason = record(`П${role}`, 'Обновление сессии', error);
+        for (const future of plan.expected.slice(index)) {
+          if (plan.accountCounts.get(future.id)! >= role && !blocked.has(future.id)) blocked.set(future.id, reason);
+        }
+    };
+    // Renewals are serialized. A slow later login may consume an earlier role's reserve.
+    for (let round = 0; round < 3; round++) {
+      for (const role of roles) {
+        try { if (round === 0 || !ops.ready(role)) await ops.ensure(role); }
+        catch (error) { signal?.throwIfAborted(); block(role, error); break; }
+      }
+      if (blocked.has(pair.id) || roles.every(role => ops.ready(role))) break;
+    }
+    if (!blocked.has(pair.id)) {
+      const stale = roles.find(role => !ops.ready(role));
+      if (stale) block(stale, new PreparationError('Срок сессии', 'Не удалось обеспечить срок сессии для следующего теста.'));
+    }
+    if (blocked.has(pair.id)) continue;
     for (const [role, values] of peerEnvironments) {
       if (role <= required) Object.assign(env, values);
     }
-    await ops.products(eligible, env);
+    await ops.products([pair], env);
   }
   return state;
 }

@@ -116,8 +116,9 @@ async function registryLinks(ids: string[]): Promise<{ registry: RunResult['regi
 }
 
 // Links in the saved reports use generated names only. Source attachments may only come from this run.
-function saveAttachment(runDir: string, pairNumber: number, retry: number, index: number, source: string, contentType: string) {
+export function saveAttachment(runDir: string, pairNumber: number, retry: number, index: number, source: string, contentType: string, phase?: string) {
   if (!isAbsolute(source)) return undefined;
+  if (phase !== undefined && !/^(setup|products-\d{4,})$/.test(phase)) return undefined;
   try {
     const artifactRoot = realpathSync(join(runDir, 'artifacts'));
     const path = realpathSync(source);
@@ -125,8 +126,9 @@ function saveAttachment(runDir: string, pairNumber: number, retry: number, index
     if (!fromRoot || fromRoot === '..' || fromRoot.startsWith('../') || isAbsolute(fromRoot) || !statSync(path).isFile()) return undefined;
     const extension = contentType === 'image/png' ? '.png'
       : /^[.][a-z0-9]{1,8}$/.test(extname(path)) ? extname(path) : '';
-    const name = `attachments/${pairNumber}-${retry + 1}-${index + 1}${extension}`;
-    mkdirSync(join(runDir, 'attachments'), { recursive: true, mode: 0o700 });
+    const folder = phase ? `phases/${phase}/attachments` : 'attachments';
+    const name = `${folder}/${pairNumber}-${retry + 1}-${index + 1}${extension}`;
+    mkdirSync(join(runDir, folder), { recursive: true, mode: 0o700 });
     copyFileSync(path, join(runDir, name));
     return name;
   } catch {
@@ -182,6 +184,7 @@ type RunInput = {
   report?: JSONReport; finished: boolean; playwrightExitCode: number | null; signal: string | null;
   diagnostics: string[]; failures: FirstFailure[];
   blocked?: ReadonlyMap<string,string>; preparation?: PreparationFact[];
+  interruptedPairs?: ReadonlySet<string>;
 };
 
 export async function buildRunResult(input: RunInput): Promise<{ result: RunResult; attachments: Map<string, string> }> {
@@ -236,6 +239,10 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     });
     let status: PairStatus = final?.status ?? 'missing';
     let reason: string | undefined;
+    if (id && input.interruptedPairs?.has(`${id}:${project}`) && final && final.retry < 1 && ['failed','timedOut'].includes(status)) {
+      status = 'interrupted';
+      reason = 'Прогон прерван до предусмотренного повтора. Сохранена только первая неуспешная попытка.';
+    }
     if (duplicate) {
       reason = 'Playwright вернул несколько результатов для выбранной пары.';
     } else if (!final && id && input.blocked?.has(id)) {

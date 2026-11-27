@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import manifest from '../catalog/web-pc.json';
 import { buildRunResult, parsePlaywrightReport } from '../runner/run-result';
+import { completedRows } from '../runner/publish-run';
 
 const revision = '1234567890abcdef1234567890abcdef12345678';
 const project = join(import.meta.dir, '../..');
@@ -34,6 +35,8 @@ test('selected Runner operations retain setup, every attempt and their private d
         if (process.env.BASE_URL.endsWith(':11')) process.kill(process.ppid, 'SIGINT');
         const port = new URL(process.env.BASE_URL).port;
         if (!['12', '13', '14', '15'].includes(port)) return;
+        const setupOnly=process.argv.includes('--project=setup');
+        if(setupOnly){require('node:fs').mkdirSync('private/auth',{recursive:true});require('node:fs').writeFileSync('private/auth/user1.json',JSON.stringify({cookies:[{name:'team-at',value:'fixture',domain:'127.0.0.1',path:'/',secure:false,expires:Date.now()/1000+900}],origins:[]}));}
         const attempt = { workerIndex: 0, retry: 0, status: 'passed', duration: 1,
           startTime: '2026-11-24T08:00:00.000Z', annotations: [], attachments: [], errors: [] };
         const spec = (title, file, projectName, extra = {}) => ({ title, file,
@@ -51,7 +54,8 @@ test('selected Runner operations retain setup, every attempt and their private d
           spec('Invalid title echo SM', 'smoke/unknown.spec.ts', '__proto__'),
           spec('SM-0999 Unknown ID', 'smoke/SM-0999-unknown.spec.ts', 'chromium'),
         ] : [];
-        process.stdout.write(JSON.stringify({ errors: [], suites: [{ specs: [setup, product, ...extras] }] }));
+        process.stdout.write(JSON.stringify({ errors: [], suites: [{ specs: setupOnly?[setup]:[product,...extras] }],
+          stats:{startTime:'2026-11-24T08:00:00.000Z',duration:1,expected:1,unexpected:0,flaky:0,skipped:0} }));
         process.exit(0);
       };
     `);
@@ -63,6 +67,8 @@ test('selected Runner operations retain setup, every attempt and their private d
         if (process.env.BASE_URL.endsWith(':8')) {
           await test.step('Авторский шаг входа', () => { throw Error('fixture login failure'); });
         }
+        mkdirSync('private/auth',{recursive:true});
+        writeFileSync('private/auth/user1.json',JSON.stringify({cookies:[{name:'team-at',value:'fixture',domain:'127.0.0.1',path:'/',secure:false,expires:Date.now()/1000+900}],origins:[]}));
       ` : id === 'SM-0001' ? `
         if (process.env.BASE_URL.endsWith(':6')) test.skip(true, 'Fixture skip reason');
         if (process.env.BASE_URL.endsWith(':7')) test.skip(true);
@@ -124,6 +130,7 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(success.saved.executedProductIds).toEqual(['SM-0001']);
     expect(success.product.registryRowId).toMatch(/^[0-9a-f-]{36}$/);
     expect(success.report).toContain(revision);
+    expect(readdirSync(join(success.dir,'phases')).filter(name=>name.endsWith('.json')).sort()).toEqual(['products-0001.json','setup.json']);
 
     const mixed = run(2, 1, true, revision, ['SM-0001','SM-0002']);
     expect(mixed.setup.attempts).toHaveLength(1);
@@ -160,6 +167,20 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(raw).not.toContain('echo SM');
     expect(raw).not.toContain(root);
     expect(readFileSync(join(failed.dir, 'first-failure.jsonl'), 'utf8')).not.toContain('echo SM');
+    for(const file of readdirSync(join(failed.dir,'phases')).filter(name=>name.endsWith('.json'))){
+      const checkpoint=readFileSync(join(failed.dir,'phases',file),'utf8');
+      expect(checkpoint).not.toContain('echo SM');expect(checkpoint).not.toContain(root);expect(checkpoint).not.toContain('SM-fixture');
+    }
+
+    const earlyFailure=run(3,1,true,revision,['SM-0001','SM-0003']);
+    expect(earlyFailure.saved.playwrightExitCode).toBe(1);
+    expect(earlyFailure.saved.tests['SM-0001'].chromium.status).toBe('failed');
+    expect(earlyFailure.saved.tests['SM-0003'].chromium.status).toBe('passed');
+    expect(earlyFailure.saved.tests['SM-0000'].setup.attempts).toHaveLength(1);
+    for(const attachment of earlyFailure.saved.tests['SM-0001'].chromium.attempts[0].artifacts)
+      expect(readFileSync(join(earlyFailure.dir,attachment)).length).toBeGreaterThan(0);
+    expect(readdirSync(join(earlyFailure.dir,'phases')).filter(name=>name.endsWith('.json')).sort())
+      .toEqual(['products-0001.json','products-0002.json','setup.json']);
 
     const flaky = run(4, 0);
     expect(flaky.product).toMatchObject({ passed: true, flaky: true, retryCount: 1 });
@@ -244,4 +265,21 @@ test('a successful setup and mismatching Playwright records leave planned pairs 
   expect(result.tests['SM-0001'].chromium).toMatchObject({ status: 'missing', attempts: [] });
   expect(result.tests['SM-0001'].firefox.status).toBe('passed');
   expect(result.unmatchedTests).toMatchObject([{ id: 'SM-0001', project: 'chromium', test: { file: 'smoke/wrong.spec.ts', status: 'passed' } }]);
+});
+
+test('an interruption before the configured retry does not publish a final failure',async()=>{
+  const file='smoke/SM-0001-chats-section.spec.ts';
+  const report=parsePlaywrightReport(JSON.stringify({errors:[],suites:[{specs:[{file,title:'SM-0001 Fixture',tests:[{
+    projectName:'chromium',annotations:[],expectedStatus:'passed',results:[{workerIndex:0,retry:0,status:'failed',
+      duration:10,startTime:'2026-11-24T08:00:00.000Z',annotations:[],attachments:[],errors:[{message:'first attempt failed'}]}],
+  }]}]}]}));
+  const {result}=await buildRunResult({
+    plan:{setupId:'SM-0000',setupFile:'setup/SM-0000-login.setup.ts',expectedProductIds:['SM-0001'],browsers:['chromium'],expected:[{id:'SM-0001',project:'chromium',file}]},
+    runDir:tmpdir(),operationId:'fixture',startedAt:new Date(),stand:null,report,finished:false,playwrightExitCode:130,
+    signal:'SIGINT',diagnostics:[],failures:[],interruptedPairs:new Set(['SM-0001:chromium']),
+  });
+  expect(result.tests['SM-0001'].chromium.status).toBe('interrupted');
+  expect(result.tests['SM-0001'].chromium.attempts[0].status).toBe('failed');
+  expect(result.executedProductIds).toEqual(['SM-0001']);
+  expect(completedRows(result)).toEqual([]);
 });

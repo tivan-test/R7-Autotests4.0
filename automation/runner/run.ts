@@ -1,17 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { JSONReport } from '@playwright/test/reporter';
 import { verifyProductFiles, webPcTests } from '../catalog/entries';
-import { prepareAccounts, type AccountNumber } from './accounts';
+import { accountStatePath, prepareAccounts, type AccountNumber } from './accounts';
 import { baseUrl, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
-import { executePreparedPlan, preparationState } from './preparation';
+import { executePreparedPlan, PreparationError, preparationState } from './preparation';
+import { ensureSessionLifetime, PRODUCT_PHASE_MS, SESSION_RESERVE_MS, sessionRemainingMs } from './session-lifetime';
+import { runPlaywrightProcess as playwright } from './process';
 import { RunJuxt } from './juxt-run';
 import { publishSaved, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
-import { allSpecs, buildRunResult, parsePlaywrightReport, saveRunResult, writeAtomic } from './run-result';
+import { allSpecs, buildRunResult, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
 import { browserNames, requiredAccountCount, selectProductIds, type CatalogItem, type SelectionOptions } from './selection';
 
 type BrowserProject = typeof browserNames[number];
@@ -20,31 +22,6 @@ type RunOptions = SelectionOptions & { browsers: BrowserProject[] };
 const setupId = 'SM-0000';
 const testDirectory = 'tests/web-pc/';
 const requiredSetup = webPcTests.find(test => test.id === setupId && test.role === 'setup');
-
-async function playwright(args: string[], env: Record<string, string>, signal?: AbortSignal) {
-  signal?.throwIfAborted();
-  const child = Bun.spawn([process.execPath, '--no-env-file', join(ROOT, 'node_modules/@playwright/test/cli.js'), 'test', ...args], {
-    cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe',
-  });
-  const stop = () => child.kill('SIGTERM');
-  if (signal) signal.addEventListener('abort', stop, { once: true });
-  else {
-    process.once('SIGINT', stop);
-    process.once('SIGTERM', stop);
-  }
-  try {
-    const [code, stdout, stderr] = await Promise.all([
-      child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
-    ]);
-    return { code, stdout, stderr, signal: child.signalCode === null ? null : String(child.signalCode) };
-  } finally {
-    if (signal) signal.removeEventListener('abort', stop);
-    else {
-      process.off('SIGINT', stop);
-      process.off('SIGTERM', stop);
-    }
-  }
-}
 
 export async function loadProductCatalog(): Promise<ProductTest[]> {
   verifyProductFiles(ROOT);
@@ -177,19 +154,52 @@ async function main(args: string[]): Promise<number> {
   const controller = new AbortController();
   const interrupt = () => controller.abort('SIGINT');
   const terminate = () => controller.abort('SIGTERM');
-  process.once('SIGINT', interrupt);
-  process.once('SIGTERM', terminate);
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', terminate);
   const diagnostics: string[] = [];
   let stand: string | null = null;
   let reply: Awaited<ReturnType<typeof runSelectedPlaywright>> | undefined;
   let report: JSONReport | undefined;
+  let aggregateExitCode: number | null = null;
+  let childSignal: string | null = null;
+  let productPhase = 0;
+  const interruptedPairs = new Set<string>();
   let finished = false;
-  async function runPhase(pairs: typeof plan.expected, env: Record<string,string>, phase: 'setup'|'products'|'combined') {
+  const readState = (role: AccountNumber): unknown => {
+    try { return JSON.parse(readFileSync(accountStatePath(role), 'utf8')); }
+    catch { return null; }
+  };
+  writeAtomic(join(runDir,'plan.json'),JSON.stringify({operationId,startedAt,codeRevision:process.env.R7_BUILD_REVISION ?? null,
+    setupId:plan.setupId,expected:plan.expected,browsers:plan.browsers},null,2)+'\n');
+  async function runPhase(pairs: typeof plan.expected, env: Record<string,string>, phase: 'setup'|'products') {
     const selected = { ...plan, expected:pairs, browsers:[...new Set(pairs.map(pair => pair.project))] };
-    reply = await runSelectedPlaywright(selected, runDir, env, false, controller.signal, phase);
+    const phaseName = phase === 'products' ? `products-${String(++productPhase).padStart(4,'0')}` : phase;
+    reply = await runSelectedPlaywright(selected, runDir, env, false, controller.signal, phase, phaseName);
+    aggregateExitCode = aggregateExitCode || reply.code;
+    childSignal ??= reply.signal;
+    const interrupted = controller.signal.aborted || reply.timedOut || !!reply.signal || reply.code === 130 || reply.code === 143;
+    if (interrupted) {
+      for (const pair of pairs) interruptedPairs.add(`${pair.id}:${pair.project}`);
+      if (phase === 'setup') interruptedPairs.add(`${plan.setupId}:setup`);
+    }
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
+    if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
     const partial = parsePlaywrightReport(reply.stdout);
     report = report ? mergePhaseReports(report, partial) : partial;
+    const paths = new Map<string,string>();
+    let pairNumber = 0;
+    for (const spec of allSpecs(partial.suites)) for (const test of spec.tests) {
+      pairNumber++;
+      for (const result of test.results) for (const [index,attachment] of result.attachments.entries()) {
+        if (!attachment.path) continue;
+        const saved=saveAttachment(runDir,pairNumber,result.retry,index,attachment.path,attachment.contentType,phaseName);
+        if (saved) paths.set(attachment.path,saved);
+      }
+    }
+    writeAtomic(join(runDir,'phases',phaseName+'.json'),JSON.stringify({operationId,phase:phaseName,
+      codeRevision:process.env.R7_BUILD_REVISION ?? null,exitCode:reply.code,signal:reply.signal,interrupted,
+      report:JSON.parse(redactPlaywrightReport(partial,paths))},null,2)+'\n');
+    if (interrupted) throw Error(`Фаза ${phaseName} прервана; последующие тесты не запускаются.`);
     return partial;
   }
   try {
@@ -201,7 +211,6 @@ async function main(args: string[]): Promise<number> {
           try { stand = redact(baseUrl()); } catch { /* Invalid configuration is recorded as a preparation failure. */ }
         }
       },
-      async singleRole(pairs, env) { await runPhase(pairs, env, 'combined'); },
       async setup(env) {
         const setup = await runPhase([], env, 'setup');
         const entries = allSpecs(setup.suites).filter(spec => spec.file === plan.setupFile && spec.title.startsWith(setupId+' '))
@@ -210,24 +219,43 @@ async function main(args: string[]): Promise<number> {
           entries[0].results.filter(attempt => attempt.workerIndex >= 0).at(-1)?.status === 'passed';
       },
       login: role => prepareAccounts([role],undefined,{freshLogin:true,signal:controller.signal,runDir}),
+      async ensure(role) {
+        controller.signal.throwIfAborted();
+        try {
+          const renewed = await ensureSessionLifetime(baseUrl(),{read:()=>readState(role),
+            renew:()=>prepareAccounts([role],undefined,{freshLogin:true,signal:controller.signal,runDir})});
+          if (renewed) console.log(`Сессия П${role} обновлена перед следующим тестом.`);
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          if (error instanceof PreparationError) throw error;
+          throw new PreparationError('Срок сессии',`П${role} · не подтверждён достаточный срок новой сессии.`);
+        }
+      },
+      ready: role => sessionRemainingMs(readState(role),baseUrl()) > SESSION_RESERVE_MS,
       async expiry() {
         const { prepareExpiration } = await import('./expiry');
         return prepareExpiration(controller.signal);
       },
       async products(pairs, env) {
+        // Keep the existing redaction context; product fixtures cannot perform trusted preparation.
+        const child: Record<string,string> = { ...env, R7_NO_DOTENV:'1' };
         if (pairs.some(pair => pair.id === 'RG-0179') && process.env.R7_W19_EXPIRY_STATE) {
-          env.R7_W19_EXPIRY_STATE = process.env.R7_W19_EXPIRY_STATE;
+          child.R7_W19_EXPIRY_STATE = process.env.R7_W19_EXPIRY_STATE;
         }
-        await runPhase(pairs,env,'products');
+        const pair = pairs[0];
+        console.log(`[${plan.expected.indexOf(pair)+1}/${plan.expected.length}] ${pair.id} · ${pair.project}: запуск.`);
+        const phase = await runPhase(pairs,child,'products');
+        const attempts=allSpecs(phase.suites).flatMap(spec=>spec.tests).flatMap(test=>test.results.filter(result=>result.workerIndex>=0));
+        console.log(`${pair.id} · ${pair.project}: ${attempts.at(-1)?.status ?? 'нет результата'}, попыток ${attempts.length}.`);
       },
-    },preparation);
+    },preparation,controller.signal);
     finished = !!reply;
   } catch (error) {
     diagnostics.push(redact(error instanceof Error ? error.message : String(error)));
   }
 
   try {
-    const signal = (controller.signal.reason as string | undefined) ?? reply?.signal ?? null;
+    const signal = (controller.signal.reason as string | undefined) ?? childSignal;
     if (signal) diagnostics.push(`Прогон прерван сигналом ${signal}.`);
     const failures = firstFailures(join(runDir, 'first-failure.jsonl'));
     if (!report) for (const failure of failures) {
@@ -235,7 +263,7 @@ async function main(args: string[]): Promise<number> {
     }
     const { result, attachments } = await buildRunResult({
       plan, runDir, operationId, startedAt, stand, report, ...preparation, finished: finished && !signal,
-      playwrightExitCode: reply?.code ?? null, signal, diagnostics, failures,
+      playwrightExitCode: aggregateExitCode, signal, diagnostics, failures, interruptedPairs,
     });
     saveRunResult(runDir, result);
     if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments) + '\n');
@@ -250,6 +278,12 @@ async function main(args: string[]): Promise<number> {
       }
     }
     console.log(`Материалы прогона: ${runDir}`);
+    // A cancellation received during local finalization must not start publication.
+    // After local files are durable, normal process signals interrupt publication;
+    // its existing receipt supports --resume-publication without rerunning tests.
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', terminate);
+    if (controller.signal.aborted) return controller.signal.reason === 'SIGTERM' ? 143 : 130;
     if (publisher && !signal) {
       try {
         await publish(runDir, publisher);
@@ -304,9 +338,9 @@ function mergePhaseReports(setup: JSONReport, products: JSONReport): JSONReport 
 }
 
 async function runSelectedPlaywright(
-  plan: ReturnType<typeof makeRunPlan>, directory: string, env: Record<string, string>, list = false, signal?: AbortSignal, phase?: 'setup'|'products'|'combined',
+  plan: ReturnType<typeof makeRunPlan>, directory: string, env: Record<string, string>, list = false, signal?: AbortSignal, phase?: 'setup'|'products', phaseName: string | undefined = phase,
 ) {
-  const testList = join(directory, phase === 'setup' ? 'playwright-setup.txt' : 'playwright-tests.txt');
+  const testList = join(directory, phaseName ? `playwright-${phaseName}.txt` : 'playwright-tests.txt');
   const setupOnly = !plan.expected.length;
   writeFileSync(testList, setupOnly ? `[setup] › ${plan.setupFile}\n` :
     plan.expected.map(({ project, file }) => `[${project}] › ${file}`).join('\n') + '\n');
@@ -314,14 +348,14 @@ async function runSelectedPlaywright(
   return playwright([
     ...(setupOnly ? ['setup'] : plan.browsers).map(project => `--project=${project}`),
     `--test-list=${testList}`,
-    `--output=${join(directory, 'artifacts', phase ?? '')}`,
+    `--output=${join(directory, 'artifacts', phaseName ?? '')}`,
     ...(phase === 'products' ? ['--no-deps'] : []),
     '--workers=1', '--retries=1',
     ...(list ? ['--list', '--reporter=list'] : [`--reporter=json,${reporter}`]),
   ], {
     ...env,
     R7_FAILURE_DIAGNOSTICS_FILE: join(directory, 'first-failure.jsonl'),
-  }, signal);
+  }, signal, { timeoutMs: phase === 'products' ? PRODUCT_PHASE_MS : undefined });
 }
 
 if (import.meta.main) {

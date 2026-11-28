@@ -355,8 +355,70 @@ test('resume adds a saved PNG to its failed attempt and verifies it without dupl
     const markdown = f.client.docs[0].markdown;
     expect(markdown).toContain('Received: hidden');
     expect(markdown).toContain('![SM-0002 · chromium · попытка 1](data:image/png;base64,' + tinyPng + ')');
-    expect(markdown).toContain('![SM-0002 · chromium · попытка 2](data:image/png;base64,' + tinyPng + ')');
+    expect(markdown.match(/data:image\/png;base64,/g)).toHaveLength(1);
+    expect(markdown).toContain('Повтор снимка №1 (SM-0002 · chromium · попытка 1): байты PNG совпадают.');
     expect(f.read().published).toBe(true);
+  } finally { f.cleanup(); }
+});
+
+test('journal deduplicates exact PNGs across artifacts, retries, cases and preparation without losing context', () => {
+  const f = fixture();
+  try {
+    const result = f.read() as RunResult;
+    const failed = result.tests['SM-0002'].chromium;
+    failed.attempts[0].artifacts = ['a', 'b', 'different'];
+    failed.attempts.push({ ...failed.attempts[0], number: 2, artifacts: ['c'] });
+    result.tests['SM-0003'].chromium = { ...failed, title: 'SM-0003 Fixture', attempts: [{ ...failed.attempts[0], artifacts: ['d'] }] };
+    result.preparation = [{ role: 'П2', step: 'Войти', message: 'Ошибка', screenshot: 'prep' }];
+    const image = 'data:image/png;base64,' + tinyPng;
+    const images = new Map(['a', 'b', 'c', 'd', 'prep'].map(file => [file, image]));
+    images.set('different', image + 'AA');
+    const body = journalBody(result, images);
+    expect(body.match(/!\[/g)).toHaveLength(2);
+    expect(body.match(/Повтор снимка №1/g)).toHaveLength(4);
+    expect(body).toContain('**Попытка 2:**');
+    expect(body).toContain('### SM-0003 Fixture');
+    expect(body).toContain('### Подготовка П2');
+    expect(body).toContain('Received: hidden');
+    expect(body).toContain(image + 'AA');
+  } finally { f.cleanup(); }
+});
+
+for (const guarded of [false, true]) test(`resume migrates an exact old repeated-PNG journal once, rejects edits, preserves saved facts (guarded=${guarded})`, async () => {
+  const f = fixture();
+  try {
+    addScreenshot(f.dir);
+    const result = f.read() as RunResult;
+    const original = 'attachments/3-1-1.png', copy = 'attachments/3-1-2.png';
+    writeFileSync(join(f.dir, copy), Buffer.from(tinyPng, 'base64'));
+    const failed = result.tests['SM-0002'].chromium;
+    failed.shots.push(copy); failed.attempts[0].artifacts.push(copy);
+    writeFileSync(join(f.dir, 'result.json'), JSON.stringify(result));
+    const images = new Map([original, copy].map(file => [file, 'data:image/png;base64,' + tinyPng]));
+    const old = journalBody(result, images, false, false, false, true);
+    // Published historical runs remain valid for the campaign's read-only audit.
+    expect(expectedReportBodies(f.dir, result, true)).toContain(old);
+    expect(expectedReportBodies(f.dir, result, true)).not.toContain(journalBody(result));
+    await publishSaved(f.dir, f.client);
+    const doc = f.client.docs[0];
+    const saved = ['result.json', 'report.md', 'report.html', original, copy].map(file => readFileSync(join(f.dir, file)));
+    const run = () => publishSaved(f.dir, f.client, guarded ? async () => {} : undefined);
+    for (const changed of [old.replace('Received: hidden', 'Received: visible'), old.replace(tinyPng, tinyPng + 'AA')]) {
+      doc.markdown = changed;
+      const writes = f.client.imageWrites;
+      let error: unknown; try { await run(); } catch (e) { error = e; }
+      expect(error).toBeInstanceOf(Error);
+      expect(f.client.imageWrites).toBe(writes);
+      expect(doc.markdown).toBe(changed);
+    }
+    doc.markdown = old;
+    const writes = f.client.imageWrites;
+    await run(); await run();
+    expect(f.client.imageWrites).toBe(writes + 1);
+    expect(doc.markdown.match(/data:image\/png;base64,/g)).toHaveLength(1);
+    expect(doc.markdown).toContain('Повтор снимка №1');
+    expect(f.client.docs).toHaveLength(1);
+    expect(['result.json', 'report.md', 'report.html', original, copy].map(file => readFileSync(join(f.dir, file)))).toEqual(saved);
   } finally { f.cleanup(); }
 });
 

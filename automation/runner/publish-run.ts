@@ -25,13 +25,27 @@ const nameOf = (date: string) => new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short',
 }).format(new Date(date)).replace(',', '');
 
-export function journalBody(result: RunResult, images?: Map<string, string>, legacy = false, importedDiff = false, omitCleanup = false): string {
+export function journalBody(result: RunResult, images?: Map<string, string>, legacy = false, importedDiff = false, omitCleanup = false, repeatImages = false): string {
   const entries = Object.entries(result.tests).flatMap(([id, projects]) =>
     Object.entries(projects).filter(([, test]) => !test.outsidePlan).map(([project, test]) => ({ id, project, test })));
   const passed = entries.filter(({ test }) => test.status === 'passed').length;
   const failed = entries.filter(({ test }) => ['failed', 'timedOut'].includes(test.status)).length;
   const lines = [`**Всего проверок с подготовкой:** ${entries.length} · **Прошли:** ${passed} · **Упали:** ${failed} · **Остальные:** ${entries.length - passed - failed}`,
     '', `Дата: ${nameOf(result.startedAt)} МСК · Браузеры: ${result.browsers.join(', ')} · Итог: ${{ passed: 'пройден', failed: 'с ошибками', incomplete: 'неполный' }[result.outcome]}.`];
+  // Keep every attachment in result.json; collapse only byte-identical report images.
+  // A reference remains in each original attempt so repeated evidence is not lost.
+  const shown = new Map<string, { number: number; label: string }>();
+  const appendImage = (image: string, label: string) => {
+    if (repeatImages) { lines.push('', `![${label}](${image})`); return; }
+    const previous = shown.get(image);
+    if (previous) {
+      lines.push('', `Повтор снимка №${previous.number} (${previous.label}): байты PNG совпадают.`);
+      return;
+    }
+    const number = shown.size + 1;
+    shown.set(image, { number, label });
+    lines.push('', `Снимок №${number}: ${label}.`, '', `![${label}](${image})`);
+  };
   if (!legacy) {
     lines.push('', 'Запрошенные ID: ' + (result.expectedProductIds.join(', ') || 'нет') + '.',
       'Исполненные ID: ' + (result.executedProductIds.join(', ') || 'нет') + '.',
@@ -60,7 +74,7 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
       if (!omitCleanup) for (const error of attempt.cleanupErrors ?? []) lines.push('', 'Ошибка очистки: ' + clean(error));
       for (const file of attempt.artifacts) {
         const image = images?.get(file);
-        if (image) lines.push('', `![${clean(id)} · ${clean(project)} · попытка ${attempt.number}](${image})`);
+        if (image) appendImage(image, `${clean(id)} · ${clean(project)} · попытка ${attempt.number}`);
       }
     }
     const local = test.shots.filter(file => !images?.has(file)).length;
@@ -70,7 +84,7 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
     lines.push('', `### Подготовка ${clean(prep.role)}`, '', `Шаг: ${clean(prep.step)}`, '', clean(prep.message));
     if (prep.readyAfter) lines.push('', 'Готовность ресурса не ранее: ' + clean(prep.readyAfter));
     const image = prep.screenshot && images?.get(prep.screenshot);
-    if (image) lines.push('', `![Подготовка ${clean(prep.role)}](${image})`);
+    if (image) appendImage(image, `Подготовка ${clean(prep.role)}`);
     else if (prep.screenshot) lines.push('', 'Скриншот подготовки сохранён в локальном отчёте.');
   }
   for (const diagnostic of result.diagnostics) lines.push('', 'Диагностика: ' + clean(diagnostic.split('\n')[0]).slice(0, 500));
@@ -134,13 +148,21 @@ export function expectedReportBodies(dir: string, result: RunResult, complete = 
   const images=reportImages(dir,result);
   const plain=journalBody(result);
   const illustrated=journalBody(result,images);
-  return complete ? [illustrated] : [...new Set([plain,illustrated,...cleanupCompatibilityBodies(result,images)])];
+  // Read-only campaign audits must still recognize complete historical journals.
+  return complete ? [...new Set([illustrated, journalBody(result, images, false, false, false, true)])]
+    : [...new Set([plain,illustrated,...imageCompatibilityBodies(result,images)])];
+}
+
+function imageCompatibilityBodies(result: RunResult, images: Map<string, string>): string[] {
+  // Upgrade only an exact replay of our old report; never accept arbitrary edits.
+  return [...(images.size ? [journalBody(result, images, false, false, false, true)] : []), ...cleanupCompatibilityBodies(result, images)];
 }
 
 function cleanupCompatibilityBodies(result: RunResult, images: Map<string, string>): string[] {
   if (!Object.values(result.tests).some(projects => Object.values(projects).some(test =>
     test.attempts.some(attempt => attempt.cleanupErrors?.length)))) return [];
   return [journalBody(result, undefined, false, false, true), journalBody(result, images, false, false, true),
+    journalBody(result, images, false, false, true, true),
     journalBody(result, undefined, true, false, true)];
 }
 type Publisher = Pick<RunJuxt, 'checkRegistry' | 'findReport' | 'createReport' | 'completeReportImages' | 'record'>;
@@ -220,13 +242,13 @@ export async function publishSaved(dir: string, client: Publisher, guard?: (id: 
     }
   }
   const images = reportImages(dir, result);
-  const compatibility = cleanupCompatibilityBodies(result, images);
+  const compatibility = imageCompatibilityBodies(result, images);
   if (images.size || compatibility.length) {
     const illustrated = journalBody(result, images);
     await client.completeReportImages(doc, result.operationId, journalBody(result), illustrated, journalDocument(illustrated), journalBody(result, undefined, true),initialImported,compatibility);
   }
   if (guard) {
-    if (await client.findReport(name,result.operationId,expectedReportBodies(dir,result,true))!==doc) throw Error('Журнал Runner не подтверждён при сверке.');
+    if (await client.findReport(name,result.operationId,[journalBody(result,images)])!==doc) throw Error('Журнал Runner не подтверждён при сверке.');
   }
   Object.assign(publication,{confirmedIds,newer,superseded,deferred});
   savePublication(doc,Object.keys(deferred).length===0);

@@ -1,6 +1,7 @@
 // Источник: Ввод ручных tests, строка 5e5ee97e-fe6b-445b-a24d-33e727757d8b
 // Редакция: 7717bbd57907944ccf112cdf635d82b322f196292d84552b52d58da9a8c1f761
 import { expect, test } from '@playwright/test';
+import { isGeneratedName } from '../fixtures/generated-name';
 import { confirmedAutoWordName, withAutomaticWord } from '../fixtures/shared-files/automatic-word';
 
 test('RG-0295 Создать документ с автоматическим именем, оставив название пустым', {
@@ -12,7 +13,7 @@ test('RG-0295 Создать документ с автоматическим и
     await test.step('3. Нажать «Закрыть».', async () => {
       await f.closeNotice();
       // Ожидание 1: После шага 3 приложение присвоило имя с префиксом «Документ_», датой и временем.
-      expect(title).toMatch(/^Документ_\d{2}\.\d{2}\.\d{4}_\d{2}:\d{2}:\d{2}$/);
+      expect(isGeneratedName(title, 'Документ', 'seconds'), 'Корректная дата и время в названии «' + title + '»').toBe(true);
     });
     await test.step('4. Посмотреть название документа у поля ввода.', async () => {
       // Ожидание 2: После шага 4 у подготовленного вложения указано то же имя.

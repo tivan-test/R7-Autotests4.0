@@ -4,12 +4,30 @@ import { channelWizard } from '../../../chat-dialogs/channel-wizard';
 import { callModal, callView, participantName, withPair } from '../../../calls-and-stickers/call';
 import { conference, confirmDevices, connectGroup } from '../../../calls-and-stickers/revisions/27cdda669d13b44b/group-call';
 import { groupTile, infoPanel, openGroup, setOption } from '../../../conferences/group';
+import { groupSettings } from '../../../group-notifications/group-management';
 import { sendGroupText } from '../../../group-notifications/revisions/8f876a6d38188441/rendered-group-search';
 import { choosePerson, members } from '../../../group-search/revisions/9c8d8b539f18f332/members';
 import { reactions } from '../../../group-numbers/rendered-message-reactions';
 
 type ClosedGroup = { name: string; peer: Page; create(): Promise<void>; start(): Promise<void>; confirmRemoval(): Promise<void> };
 type Options = { staged?: boolean; chatReactions?: boolean; requireMedia?: boolean };
+
+export async function assertSavedReactionPermissions(page: Page, name: string, chatReactions: boolean) {
+  await page.reload();
+  const { form, cancel } = await groupSettings(page, name);
+  await form.getByText('Разрешения', { exact: true }).click();
+  await expect(form.getByLabel('Реакции', { exact: true }), 'Сохранённое разрешение «Реакции»')
+    .toBeChecked({ checked: chatReactions });
+  await expect(form.getByLabel('Реакции в звонке', { exact: true }), 'Сохранённое разрешение «Реакции в звонке»')
+    .toBeChecked({ checked: !chatReactions });
+  await cancel.click();
+  await expect(form).toBeHidden();
+  const panel = page.getByTestId('chat-info-panel');
+  if (await panel.isVisible()) await panel.getByTestId('action-button-close-info-panel').click();
+  await expect(panel).toBeHidden();
+  await expect(groupTile(page, name)).toHaveAttribute('data-state', 'active');
+}
+
 export async function withClosedGroup(browser: Browser, page: Page, testInfo: TestInfo, options: Options,
   body: (group: ClosedGroup) => Promise<void>) {
   await withPair(browser, page, async peer => {
@@ -87,6 +105,7 @@ export async function withClosedGroup(browser: Browser, page: Page, testInfo: Te
         await list.exact([participantName(1), participantName(2)]);
         await peer.goto('/chats');
         await openGroup(peer, name);
+        if (options.chatReactions !== undefined) await assertSavedReactionPermissions(page, name, options.chatReactions);
       }, async start() {
         callAttempted = true;
         await connectGroup(page, peer, name);

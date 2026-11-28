@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { attachmentTray } from '../fixtures/chat-dialogs/empty-draft';
+import { isGeneratedName } from '../fixtures/generated-name';
 import { collaborativeForm } from '../fixtures/chat-events/revisions/e79c3f102ba6a204/word-file';
 
 test('RG-0237 Название документа по кнопке «Заполнить по умолчанию»', {
@@ -17,7 +18,9 @@ test('RG-0237 Название документа по кнопке «Запол
     await test.step('1. В пустом поле нажать «Заполнить по умолчанию».', async () => {
       await dialog.getByText('Заполнить по умолчанию', { exact: true }).click();
       // Ожидание 1: После шага 1 в поле появилось название с префиксом «Документ_» и датой и временем в формате ДД.ММ.ГГГГ_чч:мм:сс.
-      await expect(field).toHaveValue(/^Документ_\d{2}\.\d{2}\.\d{4}_\d{2}:\d{2}:\d{2}$/);
+      await expect.poll(async () => isGeneratedName(await field.inputValue(), 'Документ', 'seconds'), {
+        message: 'Название «Документ_ДД.ММ.ГГГГ_чч:мм:сс» с корректной датой и временем',
+      }).toBe(true);
     });
   });
 });

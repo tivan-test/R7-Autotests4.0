@@ -10,7 +10,10 @@ test('SM-0122 Перейти к выбранному сообщению из п�
 }, async ({ page, browser }, testInfo) => {
   await withTestGroup(browser, page, testInfo, async () => {
     const first = 'TEST_Первое_' + crypto.randomUUID();
-    const second = 'TEST_Второе_' + crypto.randomUUID();
+    // Keep the two-message precondition, but make the later message tall enough
+    // that highlighting an already visible first message cannot pass as a jump.
+    const second = 'TEST_Второе_' + crypto.randomUUID() + '\n' +
+      Array.from({ length: 40 }, (_, i) => `Строка второго сообщения ${i + 1}`).join('\n');
     await sendGroupText(page, first);
     await sendGroupText(page, second);
     const search = messageSearch(page);
@@ -19,6 +22,7 @@ test('SM-0122 Перейти к выбранному сообщению из п�
     const hit = search.rows.filter({ has: page.getByText(first, { exact: true }) });
     await expect(hit).toHaveCount(1);
     const target = groupMessage(page, first).row;
+    await expect(target, 'До перехода найденное сообщение вне видимой истории').not.toBeInViewport();
     await test.step('1. Нажать найденное сообщение.', async () => {
       await hit.click();
       // Ожидание 1: После шага 1 история открывается на выбранном сообщении, оно временно выделяется.

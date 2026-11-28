@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { attachmentTray } from '../fixtures/chat-dialogs/empty-draft';
+import { isGeneratedName } from '../fixtures/generated-name';
 import { collaborativeForm } from '../fixtures/collaborative-documents/collaborative-file';
 
 test('RG-0243 Название таблицы по кнопке «Заполнить по умолчанию»', {
@@ -17,7 +18,9 @@ test('RG-0243 Название таблицы по кнопке «Заполни
     await test.step('1. В пустом поле нажать «Заполнить по умолчанию».', async () => {
       await dialog.getByText('Заполнить по умолчанию', { exact: true }).click();
       // Ожидание 1: После шага 1 в поле появилось название с префиксом «Таблица_» и датой и временем в формате ДД.ММ.ГГГГ_чч:мм:сс.
-      await expect(field).toHaveValue(/^Таблица_\d{2}\.\d{2}\.\d{4}_\d{2}:\d{2}:\d{2}$/);
+      await expect.poll(async () => isGeneratedName(await field.inputValue(), 'Таблица', 'seconds'), {
+        message: 'Название «Таблица_ДД.ММ.ГГГГ_чч:мм:сс» с корректной датой и временем',
+      }).toBe(true);
     });
   });
 });

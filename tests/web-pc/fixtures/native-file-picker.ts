@@ -1,4 +1,4 @@
-import { chromium, expect, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test';
+import { chromium, expect, type Browser, type CDPSession, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
+import { BEFORE_CLEANUP_SCREENSHOT } from '../../../automation/runner/test-cleanup';
 import { gtkController } from './group-details/gtk-avatar-controller';
 
 const command = promisify(execFile);
@@ -74,13 +75,36 @@ export async function withNativeFileBrowser(channel: string | undefined,
   }
 }
 
-export async function withNativeFilePicker(options: { source?: Page; baseURL?: string; channel?: string },
+type NativePickerOptions = {
+  source?: Page;
+  baseURL?: string;
+  channel?: string;
+  testInfo?: Pick<TestInfo, 'attach' | 'attachments'>;
+};
+
+export async function withNativeFilePicker(options: NativePickerOptions,
   body: (page: Page, picker: ReturnType<typeof nativePicker>) => Promise<void>) {
-  const { source, baseURL, channel } = options;
+  const { source, baseURL, channel, testInfo } = options;
   await withNativeFileBrowser(channel, async (browser, native) => {
     const context = await browser.newContext({ storageState: await source?.context().storageState(), baseURL, locale: 'ru-RU' });
+    let page: Page | undefined;
     try {
-      await body(await context.newPage(), nativePicker(native));
+      page = await context.newPage();
+      await body(page, nativePicker(native));
+    } catch (error) {
+      if (page && testInfo && !testInfo.attachments.some(({ name }) => name === BEFORE_CLEANUP_SCREENSHOT)) {
+        try {
+          // A fresh headed page can have no capture surface until the first frame has been painted.
+          await bounded(page.evaluate(() => new Promise<void>(resolve => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          })), 1_000, 'Страница не успела отрисоваться перед снимком.');
+          const screenshot = await page.screenshot({ timeout: 3_000 });
+          await testInfo.attach(BEFORE_CLEANUP_SCREENSHOT, { body: screenshot, contentType: 'image/png' });
+        } catch {
+          console.warn('Диагностика: не удалось сохранить PNG страницы с нативным выбором файла.');
+        }
+      }
+      throw error;
     } finally { await context.close(); }
   });
 }
@@ -120,7 +144,11 @@ async function watchFileInput(session: CDPSession, backendNodeId: number) {
 
 function nativePicker(native: NativeAction) {
   return {
-    async verifyAndCancel(trigger: Locator, whileOpen: (title: string) => void | Promise<void>) {
+    async verifyAndCancel(
+      trigger: Locator,
+      whileOpen: (title: string) => void | Promise<void>,
+      runCancel: (cancel: () => Promise<void>) => Promise<void> = cancel => cancel(),
+    ) {
       const page = trigger.page();
       const session = await page.context().newCDPSession(page);
       let input: Awaited<ReturnType<typeof watchFileInput>> | undefined;
@@ -135,11 +163,14 @@ function nativePicker(native: NativeAction) {
           native('visible'), bounded(chooser, 8000, 'Chromium не сообщил об открытии выбора файла.'),
         ]);
         if (!backendNodeId) throw Error('Chromium не указал поле выбора файла.');
-        input = await watchFileInput(session, backendNodeId);
+        const observed = await watchFileInput(session, backendNodeId);
+        input = observed;
         await whileOpen(title);
-        await native('cancel');
-        await expect.poll(input.events, { message: 'Нативная отмена вернула пустой выбор без вложения' })
-          .toEqual({ cancel: 1, change: 0, input: 0, trusted: true, files: 0 });
+        await runCancel(async () => {
+          await native('cancel');
+          await expect.poll(observed.events, { message: 'Нативная отмена вернула пустой выбор без вложения' })
+            .toEqual({ cancel: 1, change: 0, input: 0, trusted: true, files: 0 });
+        });
       } finally {
         try { await native('dismiss'); } finally {
           try { await input?.stop(); } finally { await session.detach(); }

@@ -1,5 +1,7 @@
 // Источник: Ввод ручных tests, строка c93f9435-ce95-453d-a36d-f7a4b8c03ffb
 import { test, expect } from '@playwright/test';
+import { participantName } from '../fixtures/calls-and-stickers/call';
+import { expectCurrentUserProfile } from '../fixtures/profile-settings/current-user-profile';
 
 test('SM-0010 Информация о пользователе', { tag: ['@smoke', '@accounts-1'] }, async ({ page }) => {
   await page.goto('/');
@@ -19,5 +21,6 @@ test('SM-0010 Информация о пользователе', { tag: ['@smoke
     const userInfo = panel.locator('.user-profile__user-info');
     await expect(userInfo).toHaveCount(1);
     await expect(userInfo).toBeVisible();
+    await expectCurrentUserProfile(userInfo, participantName(1));
   });
 });

@@ -8,14 +8,16 @@ import { participantName, withPair } from '../calls-and-stickers/call';
 import { groupTile, infoPanel, openGroup } from '../conferences/group';
 import { members } from '../group-search/revisions/9c8d8b539f18f332/members';
 import { withThree } from '../group-permissions/group-access';
+import { groupMessage } from '../group-messages/rendered-group-message';
 import { accessPanel, fullAddress, invitationDetails } from '../group-invitations/invited-group';
 import { linkSettings, minuteFormats, prepareTimedGroup } from './revisions/5e2f0f3f2ad17695/link';
 
 const sourceUuid = '64612c63-6e2f-4b10-8223-67c952e117df';
 const ttl = 120 * 60_000;
+type HistoryMarker = { text: string; confirmedAt: number };
 type Phase = 'reserved' | 'creating' | 'ready' | 'cleaning' | 'cleaned';
 interface Receipt { sourceUuid: string; operationId: string; phase: Phase; stand: string; name: string;
-  submitted?: number; createDispatch?: 'armed' | 'possible'; roomId?: string; url?: string; deadline?: number; label?: string }
+  submitted?: number; createDispatch?: 'armed' | 'possible'; roomId?: string; url?: string; deadline?: number; label?: string; history?: HistoryMarker }
 
 const mountedReceipt = '/run/r7-expiry/w19.json';
 export function receiptPath() {
@@ -56,8 +58,30 @@ function read(): Receipt {
     const url = new URL(s.url);
     if (!['http:', 'https:'].includes(url.protocol) || url.hostname !== new URL(s.stand).hostname || url.username || url.password) throw Error('Адрес квитанции находится вне штатного хоста.');
   }
+  if (s.history !== undefined && (!s.history || s.history.text !== markerFor(s) ||
+      !Number.isSafeInteger(s.deadline) || !Number.isSafeInteger(s.history.confirmedAt) ||
+      s.history.confirmedAt <= 0 || s.history.confirmedAt >= s.deadline!)) {
+    throw Error('Не подтверждена привязка контрольного сообщения к операции и сроку ссылки.');
+  }
   return s;
 }
+
+function markerFor(s: Pick<Receipt, 'operationId'>) {
+  return 'TEST_История_' + s.operationId;
+}
+
+function readyReceipt(state = read()) {
+  if (state.phase !== 'ready' || !state.url || !Number.isSafeInteger(state.deadline) || state.deadline! <= 0) {
+    throw Error('Нет подтверждённого адреса или срока приглашения.');
+  }
+  return { ...state, url: state.url, deadline: state.deadline! };
+}
+
+function requireUnexpired(now: number, deadline: number) {
+  if (!Number.isFinite(now)) throw Error('Стенд не подтвердил текущее время.');
+  if (now >= deadline) throw Error('Срок ссылки истёк до подтверждения контрольного сообщения в истории.');
+}
+
 async function ownerPanel(page: Page, s: Receipt) {
   await page.goto('/chats');
   await openGroup(page, s.name);
@@ -118,9 +142,28 @@ type ExpiryOperations = { lookup(name:string):Promise<string|null>; stage(): Pro
 export async function prepareExpiryReceipt(ops: ExpiryOperations): Promise<{readyAfter?: string}> {
   const path = receiptPath();
   if (!existsSync(path)) reserve();
-  if (read().phase === 'cleaning') await ops.cleanup();
-  if (read().phase === 'cleaned') reserve();
-  const current = read();
+  let current = read();
+  let now: number | undefined;
+  let expiredWithoutHistory = false;
+  if (current.phase === 'ready' && !current.history) {
+    const { deadline } = readyReceipt(current);
+    now = await ops.serverTime();
+    if (!Number.isFinite(now)) throw Error('Стенд не подтвердил текущее время.');
+    expiredWithoutHistory = now >= deadline;
+  }
+  if (current.phase === 'cleaning' || expiredWithoutHistory) {
+    await ops.cleanup();
+    const cleaned = read();
+    if (cleaned.phase !== 'cleaned' || cleaned.operationId !== current.operationId) {
+      throw Error('Не подтверждено завершение очистки прежней операции.');
+    }
+    current = cleaned;
+    now = undefined;
+  }
+  if (current.phase === 'cleaned') {
+    reserve();
+    current = read();
+  }
   if (current.phase === 'creating') {
     const found = await ops.lookup(current.name);
     if (found && current.roomId && current.roomId !== found) throw Error('Изменился идентификатор своей группы.');
@@ -139,13 +182,22 @@ export async function prepareExpiryReceipt(ops: ExpiryOperations): Promise<{read
     }
   }
   if (current.phase === 'reserved' || current.phase === 'creating') await ops.stage();
-  const state = read();
-  if (state.phase !== 'ready' || !state.url || !Number.isSafeInteger(state.deadline) || state.deadline! <= 0) {
-    throw Error('Нет подтверждённого адреса или срока приглашения.');
+  let state = readyReceipt();
+  now ??= await ops.serverTime();
+  if (!state.history && current.phase === 'ready') {
+    requireUnexpired(now, state.deadline);
+    const previous = state;
+    await ops.stage();
+    state = readyReceipt();
+    if (state.operationId !== previous.operationId || state.roomId !== previous.roomId ||
+        state.url !== previous.url || state.deadline !== previous.deadline) {
+      throw Error('При подтверждении контрольного сообщения изменились реквизиты готовой операции.');
+    }
+    now = await ops.serverTime();
   }
-  const now = await ops.serverTime();
+  if (!state.history) throw Error('В квитанции отсутствует подтверждение контрольного сообщения в истории.');
   if (!Number.isFinite(now)) throw Error('Стенд не подтвердил текущее время.');
-  const readyAt = state.deadline! + 60_000;
+  const readyAt = state.deadline + 60_000;
   return now >= readyAt ? {} : {readyAfter:new Date(readyAt).toISOString()};
 }
 
@@ -168,6 +220,46 @@ export async function beforeRoomDispatch(page: Page, record: () => void) {
     // Preserve the original UI request, including method, headers and body.
     await route.fallback();
   });
+}
+
+async function verifyHistoricalMessage(first: Page, peer: Page, name: string, text: string) {
+  for (const actor of [first, peer]) {
+    await actor.goto('/chats');
+    await openGroup(actor, name);
+    await groupMessage(actor, text).assertText();
+  }
+}
+
+async function seedHistoricalMessage(first: Page, peer: Page, s: Receipt) {
+  const { deadline } = readyReceipt();
+  const text = markerFor(s);
+  const sampledAt = performance.now();
+  const serverNow = await standTime(first);
+  requireUnexpired(serverNow, deadline);
+  await openGroup(first, s.name);
+  const history = first.getByTestId('chat-main').getByTestId('messages-list');
+  await expect(history).toBeVisible();
+  await expect(history).not.toHaveClass(/\bloading__/);
+  const message = groupMessage(first, text);
+  // If the previous process sent the message but lost the receipt write, reopen
+  // the same history and recover the deterministic marker instead of sending it again.
+  const lastMessage = groupTile(first, s.name).getByTestId('message-preview-text').filter({ hasText: text });
+  if (await lastMessage.count()) await message.assertText();
+  if (!await message.row.count()) {
+    await expect(message.editor).toBeEditable();
+    await message.editor.fill(text);
+    // The server Date header has one-second resolution. Request time and local
+    // elapsed time reduce the remaining time available for dispatch.
+    const conservativeNow = serverNow + Math.ceil(performance.now() - sampledAt) + 1000;
+    requireUnexpired(conservativeNow, deadline);
+    await message.editor.press('Enter', { timeout: Math.min(deadline - conservativeNow, 10_000) });
+    await message.assertText();
+  }
+  await verifyHistoricalMessage(first, peer, s.name, text);
+  const confirmedAt = await standTime(first);
+  requireUnexpired(confirmedAt, deadline);
+  s.history = { text, confirmedAt };
+  save(s);
 }
 
 export type DeadlineProjection = { shownNumeric: number[]; timeZone: 'Europe/Moscow'; expectedEpoch: number; expectedMoscow: string };
@@ -197,7 +289,13 @@ export async function stageExpiration(browser: Browser, first: Page, mark: (step
     const info = await ownerPanel(first, s);
     mark('confirm-members');
     await verifyPair(peer, s);
-    if (s.phase === 'ready') return;
+    if (s.phase === 'ready') {
+      if (!s.history) {
+        mark('confirm-history-before-expiry');
+        await seedHistoricalMessage(first, peer, s);
+      }
+      return;
+    }
     mark('confirm-link-and-deadline');
     const ui = accessPanel(info);
     const address = await fullAddress(ui.url);
@@ -228,6 +326,8 @@ export async function stageExpiration(browser: Browser, first: Page, mark: (step
       if (!await identifyDeadline(stored)) throw Error('Время из настроек не соответствует времени команды создания ссылки.');
     }
     s.url = address; s.phase = 'ready'; save(s);
+    mark('confirm-history-before-expiry');
+    await seedHistoricalMessage(first, peer, s);
   });
   return { sourceUuid, operationId: s.operationId, phase: s.phase, readyAfter: new Date(s.deadline!+60_000).toISOString() };
 }
@@ -265,12 +365,12 @@ export async function cleanupExpiration(browser: Browser, owner: Page) {
 }
 
 export async function withPreparedExpiration(browser: Browser, first: Page, testInfo: TestInfo,
-  body: (f: { name: string; third: Page; deadline: number; url: string }) => Promise<void>) {
+  body: (f: { name: string; third: Page; deadline: number; url: string; controlText: string }) => Promise<void>) {
   return withReceiptLock(async () => {
-  const s = read();
-  if (s.phase !== 'ready' || !s.deadline || !s.url) throw Error('Для этого UUID отсутствует подтверждённая подготовленная ссылка.');
+  const s = readyReceipt();
+  if (!s.history) throw Error('В квитанции отсутствует подтверждение контрольного сообщения в истории.');
   if (await standTime(first) < s.deadline+60_000) throw Error('Окно истечения ещё не наступило. Группа сохранена для назначенного прогона.');
-  const ready = { name: s.name, deadline: s.deadline, url: s.url };
+  const ready = { name: s.name, deadline: s.deadline, url: s.url, controlText: s.history.text };
   await withThree(browser, first, async (peer, third) => {
     let failed = false;
     await withTestCleanup({ page: first, testInfo, cleanup: async () => {
@@ -279,6 +379,7 @@ export async function withPreparedExpiration(browser: Browser, first: Page, test
       try {
         await ownerPanel(first, s);
         await verifyPair(peer, s);
+        await verifyHistoricalMessage(first, peer, ready.name, ready.controlText);
         await expect(groupTile(third, s.name)).toHaveCount(0);
         await body({ ...ready, third });
       }

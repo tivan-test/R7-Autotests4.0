@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка a6864268-9fc9-4094-a2e4-2f4ae68cea3e
 // Редакция: 33aeb1365e6367e1adf4c3bcf99089dee20eb696403d2d76eddf5c87b76eda11
 import { expect, test } from '@playwright/test';
-import { withEmojiDraft } from '../fixtures/chat-map/emoji-draft';
+import { closePanel, withEmojiDraft } from '../fixtures/chat-map/emoji-draft';
 
 test('RG-0236 Вернуться к смайликам категории лиц и эмоций', {
   tag: ['@regress', '@accounts-1'],
@@ -19,7 +19,7 @@ test('RG-0236 Вернуться к смайликам категории лиц
       await expect(f.picker.root.getByRole('button',{ name:'😀',exact:true })).toBeInViewport();
       await expect(f.chat.input).toHaveText('');
     });
-    await f.chat.input.click();
-    await expect(f.picker.tabs).toBeHidden();
+    await test.step('Постусловие. Закрыть панель нажатием на свободное место в переписке.', () =>
+      closePanel(f.chat, f.picker.root));
   });
 });

@@ -6,11 +6,12 @@ import type { Page } from '@playwright/test';
 import { groupTile, openGroup } from '../fixtures/conferences/group';
 import { participantName } from '../fixtures/calls-and-stickers/call';
 import { members } from '../fixtures/group-search/revisions/9c8d8b539f18f332/members';
+import { expectPrivateHistoryHidden } from '../fixtures/group-links/expired-access';
 
 test('RG-0179 Проверить доступ П3 по истёкшей ссылке', {
   tag: ['@regress', '@accounts-3'],
 }, async ({ page, browser }, testInfo) => {
-  async function check(guest: Page, name: string, url: string, deadline: number) {
+  async function check(guest: Page, name: string, url: string, deadline: number, controlText: string) {
     await test.step('1. На П1 открыть группу.', async () => {
       await openGroup(page, name);
       await expect(groupTile(page, name)).toHaveAttribute('data-state', 'active');
@@ -26,16 +27,27 @@ test('RG-0179 Проверить доступ П3 по истёкшей ссыл
     });
     await test.step('4. На П3 посмотреть, доступен ли чат, затем на П1 открыть список участников.', async () => {
       // Ожидание 1: После шага 4 истёкшая ссылка не открывает переписку П3 и не добавляет его в группу. В составе остаются П1 и П2.
-      await expect(guest.getByText(/Ссылка не найдена|Срок действия ссылки ист[её]к/i)).toBeVisible();
-      await expect(guest.getByRole('button', { name: /^вступить$/i })).toBeHidden();
-      await expect(groupTile(guest, name)).toHaveCount(0);
-      const chat = guest.getByTestId('chat-main').filter({ has: guest.getByText(name, { exact: true }) });
-      await expect(chat).toBeHidden();
-      await expect(guest.getByTestId('messages-list').getByText(name, { exact: true })).toBeHidden();
-      const list = members(page);
-      await list.open(name);
-      await list.exact([participantName(1), participantName(2)]);
+      try {
+        await expect(guest.getByText(/Ссылка не найдена|Срок действия ссылки ист[её]к/i)).toBeVisible();
+        await expect(guest.getByRole('button', { name: /^вступить$/i })).toBeHidden();
+        await expect(groupTile(guest, name)).toHaveCount(0);
+        const chat = guest.getByTestId('chat-main').filter({ has: guest.getByText(name, { exact: true }) });
+        await expect(chat).toBeHidden();
+        await expectPrivateHistoryHidden(guest, controlText);
+        const list = members(page);
+        await list.open(name);
+        await list.exact([participantName(1), participantName(2)]);
+        await expectPrivateHistoryHidden(guest, controlText);
+      } catch (error) {
+        try {
+          await testInfo.attach('expired-invite-P3-before-cleanup', {
+            body: await guest.screenshot({ timeout: 2000 }), contentType: 'image/png',
+          });
+        } catch { /* Preserve the access assertion if image capture is unavailable. */ }
+        throw error;
+      }
     });
   }
-  await withPreparedExpiration(browser, page, testInfo, f => check(f.third, f.name, f.url, f.deadline));
+  await withPreparedExpiration(browser, page, testInfo, f =>
+    check(f.third, f.name, f.url, f.deadline, f.controlText));
 });

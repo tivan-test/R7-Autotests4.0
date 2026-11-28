@@ -37,7 +37,12 @@ export async function prepareExpiration(signal: AbortSignal) {
       error.message.startsWith('Отправка запроса создания возможна') ||
       error.message.startsWith('Приватная квитанция не соответствует') ||
       error.message.startsWith('Квитанция уже используется') || error.message.startsWith('Квитанции нужен отдельный') ||
-      error.message.startsWith('В ответе стенда отсутствует') || error.message.startsWith('Стенд не подтвердил')
+      error.message.startsWith('В ответе стенда отсутствует') || error.message.startsWith('Стенд не подтвердил') ||
+      error.message.startsWith('Не подтверждено завершение очистки прежней операции') ||
+      error.message.startsWith('Не подтверждена собственная группа перед удалением') ||
+      error.message.startsWith('Срок ссылки истёк до подтверждения контрольного сообщения') ||
+      error.message.startsWith('Не подтверждена привязка контрольного сообщения') ||
+      error.message.startsWith('В квитанции отсутствует подтверждение контрольного сообщения')
     ) ? error.message : 'Не удалось подтвердить ресурс группы. Состояние сохранено для повторной подготовки.';
     throw new PreparationError(step,message);
   }

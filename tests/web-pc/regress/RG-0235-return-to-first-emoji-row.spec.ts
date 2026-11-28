@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка c4d109bc-afb1-4468-9f21-71d0e5d8a59e
 // Редакция: b8da76a322b0bbee85448d823cad92f8e2677b865e3d0d8413db87bb7f20e78b
 import { expect, test } from '@playwright/test';
-import { withEmojiDraft, visibleRow } from '../fixtures/chat-map/emoji-draft';
+import { closePanel, withEmojiDraft, visibleRow } from '../fixtures/chat-map/emoji-draft';
 
 test('RG-0235 Вернуться к первоначальному ряду смайликов прокруткой', {
   tag: ['@regress', '@accounts-1'],
@@ -17,7 +17,7 @@ test('RG-0235 Вернуться к первоначальному ряду см
       // Ожидание 1: После шага 1 снова виден первоначальный ряд.
       await expect.poll(async () => { const v = await visibleRow(f.picker.tabs); return v.scrollTop === 0 && v.row === start.row; }).toBe(true);
     });
-    await f.chat.input.click();
-    await expect(f.picker.tabs).toBeHidden();
+    await test.step('Постусловие. Закрыть панель нажатием на свободное место в переписке.', () =>
+      closePanel(f.chat, f.picker.root));
   });
 });

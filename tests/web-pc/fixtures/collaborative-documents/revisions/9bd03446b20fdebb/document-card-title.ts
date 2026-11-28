@@ -1,4 +1,5 @@
 import { expect, type Locator } from '@playwright/test';
+import { readVisibleTexts } from '../../../rendered-text';
 import type { FileKind } from '../../collaborative-file';
 
 export async function cardTitle(row: Locator, filename: string, kind: FileKind | 'doc') {
@@ -27,10 +28,6 @@ export async function cardTitle(row: Locator, filename: string, kind: FileKind |
 export async function expectOfficeCaption(row: Locator, text: string) {
   const caption = row.getByTestId('message-text');
   await expect(caption).toBeVisible();
-  await expect.poll(() => caption.evaluate(element => {
-    const body = element.cloneNode(true) as HTMLElement;
-    for (const data of body.querySelectorAll('[class*="metadataFragment__"], [class*="dataContainer__"]')) data.remove();
-    for (const br of body.querySelectorAll('br')) br.replaceWith('\n');
-    return body.textContent;
-  })).toBe(text);
+  const metadata = '[class*="metadataFragment__"], [class*="dataContainer__"]';
+  await expect.poll(() => caption.evaluateAll(readVisibleTexts, metadata)).toEqual([text]);
 }

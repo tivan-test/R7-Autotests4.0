@@ -118,14 +118,15 @@ elif command=='visible':
     print(name)
 elif command=='open' or command=='cancel':
     win,_=wait_dialog(True)
-    if command=='open':
-        geometry=bind(x,'XGetGeometry',integer,ptr,word,ref(word),ref(integer),ref(integer),ref(c.c_uint),ref(c.c_uint),ref(c.c_uint),ref(c.c_uint))
-        returned=word(); left=integer(); top=integer(); width=c.c_uint(); height=c.c_uint(); border=c.c_uint(); depth=c.c_uint()
-        assert geometry(display,win,c.byref(returned),c.byref(left),c.byref(top),c.byref(width),c.byref(height),c.byref(border),c.byref(depth))
-        motion(display,-1,left.value+width.value-45,top.value+height.value-24,0);button(display,1,1,0);button(display,1,0,0);sync(display,0)
-    else:
-        focus(display,win,2,0);sync(display,0)
-        key('Escape')
+    bounds = WindowAttributes()
+    assert attributes(display,win,c.byref(bounds)) and bounds.map_state == IsViewable
+    # Adwaita at scale 1 places Cancel immediately to the left of Open in the bottom action area.
+    from_right = 45 if command=='open' else 138
+    raise_window(display,win)
+    motion(display,-1,bounds.x+bounds.width-from_right,bounds.y+bounds.height-24,0)
+    button(display,1,1,0)
+    button(display,1,0,0)
+    sync(display,0)
     wait_dialog(False)
 elif command=='dismiss':
     current=dialog()

@@ -1,7 +1,7 @@
 // Источник: Ввод ручных tests, строка c788b04d-9410-4ad6-8b35-578132b9be66
 // Редакция: 9850d23069578a99a550ea33d764002cc712395727abfc14b115caa324d147a5
 import { expect, test } from '@playwright/test';
-import { withEmojiDraft } from '../fixtures/chat-map/emoji-draft';
+import { closePanel, withEmojiDraft } from '../fixtures/chat-map/emoji-draft';
 
 test('RG-0226 Перейти к категории смайликов с животными', {
   tag: ['@regress', '@accounts-1'],
@@ -17,7 +17,7 @@ test('RG-0226 Перейти к категории смайликов с жив�
       await expect(f.picker.root.getByText('Animals & Nature', { exact: true })).toBeInViewport();
       await expect(f.picker.root.getByRole('button', { name: '🐶', exact: true })).toBeInViewport();
     });
-    await f.chat.input.click();
-    await expect(f.picker.tabs).toBeHidden();
+    await test.step('Постусловие. Закрыть панель нажатием на свободное место в переписке.', () =>
+      closePanel(f.chat, f.picker.root));
   });
 });

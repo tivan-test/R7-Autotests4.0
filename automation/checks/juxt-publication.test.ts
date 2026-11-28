@@ -224,6 +224,48 @@ test('native journal keeps each paragraph of a Playwright diff list item', () =>
   expect(sameReport(readNativeMarkdown(doc), diff)).toBe(true);
 });
 
+test('PNG completion accepts Juxt serialization of a literal HTML locator error', async () => {
+  const client = new Fixture();
+  const url = 'https://stand.invalid/contacts';
+  const text = [
+    '- RG-0116 · chromium — упал.',
+    '',
+    'Received: hidden',
+    '',
+    'Ошибка очистки: strict mode violation',
+    '1) &lt;a href="' + url + '"&gt;' + url + '&lt;/a&gt; aka `locatorA()`',
+    '',
+    'Call log:',
+    '  - Expect button to be visible',
+    '  - waiting for button',
+    '',
+    'Operation ID: ' + operationId,
+  ].join('\n');
+  const image = '![Попытка](data:image/png;base64,' + tinyPng + ')';
+  const illustrated = text.replace('Operation ID:', image + '\n\nOperation ID:');
+  const body = journalDocument(illustrated);
+  const native = readNativeMarkdown(JSON.parse(journalDocument(text)));
+  expect(native).toContain('<a href="' + url + '">' + url + '</a>');
+  const doc = { id: 11, name: 'fixture', parentId: 3300, type: 'document', markdown: native };
+  client.docs.push(doc);
+  const complete = () => client.completeReportImages(11, operationId, text, illustrated, body);
+  for (const [from, to] of [
+    ['упал', 'прошёл'], ['RG-0116', 'RG-0118'], ['waiting for button', 'waiting for form'],
+    [url, url + '/other'], ['locatorA()', 'locatorB()'],
+  ]) {
+    expect(native).toContain(from);
+    doc.markdown = native.replace(from, to);
+    await expect(complete()).rejects.toThrow('Текст журнала изменился');
+  }
+  expect(client.imageWrites).toBe(0);
+  doc.markdown = native;
+  await complete();
+  expect(doc.markdown).toContain(image);
+  doc.markdown = doc.markdown.replace(tinyPng, 'AAAA');
+  await expect(complete()).rejects.toThrow('Текст журнала изменился');
+  expect(client.imageWrites).toBe(1);
+});
+
 test('attachment completion accepts the Juxt Markdown round trip and verifies the entire illustrated report', async () => {
   const url = 'https://example.test';
   const text = `Контур: ${url}.\n\n- Expected: visible\n+ Received: hidden\n\nСкриншоты: 2.\n\nOperation ID: ${operationId}`;

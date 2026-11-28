@@ -1,6 +1,7 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type TestInfo } from '@playwright/test';
+import { retainEditorFailure } from '../editor-evidence';
 
-export async function wordEditor(page: Page, filename: string) {
+export async function wordEditor(page: Page, filename: string, info?: Pick<TestInfo, 'attach'>) {
   async function locate() {
     for (const frame of page.frames()) {
       const path = new URL(frame.url() || 'about:blank').pathname;
@@ -21,7 +22,12 @@ export async function wordEditor(page: Page, filename: string) {
       return { frame, canvas, surface };
     }
   }
-  await expect.poll(async () => !!await locate(), { message: 'В рамке текстового редактора видны рабочая область и точное имя файла' }).toBe(true);
+  try {
+    await expect.poll(async () => !!await locate(), { message: 'В рамке текстового редактора видны рабочая область и точное имя файла' }).toBe(true);
+  } catch (error) {
+    await retainEditorFailure(page, info).catch(() => {});
+    throw error;
+  }
   const found = await locate();
   if (!found) throw Error('Рабочая область текстового редактора закрылась.');
   return found;
@@ -31,8 +37,8 @@ export function paragraphsFromClipboard(text: string) {
   return text.split(/\r\n|\r|\n/);
 }
 
-export async function copyParagraphsFromWord(page: Page, filename: string) {
-  const { surface, frame } = await wordEditor(page, filename);
+export async function copyParagraphsFromWord(page: Page, filename: string, info?: Pick<TestInfo, 'attach'>) {
+  const { surface, frame } = await wordEditor(page, filename, info);
   const origin = new URL(frame.url()).origin;
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   const sentinel = 'TEST_Контроль_' + crypto.randomUUID();

@@ -1363,7 +1363,7 @@
       "id": "RG-0141",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0141-call-reaction-when-chat-disabled.spec.ts",
-      "sourceSha256": "848df28619fd2fe73e01bf283dcc4ac475838c7e6c5e929a3fea94cbffdc9141",
+      "sourceSha256": "88b144dea60bee779ab0df6dcf4d34ce04ebcc63642852f703fba7af701b2a58",
       "sourceUuid": "1967995d-6f3f-4596-b525-27a232846431",
       "registryRowId": "915601ce-44f0-4dab-af85-c9ee73feea9d"
     },
@@ -2803,7 +2803,7 @@
       "id": "RG-0241",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0241-subscriber-opens-word.spec.ts",
-      "sourceSha256": "6d7f1e67401b9e05d545cae54948911aff7eb521e7e9fee40aeded4f6b1dd7c1",
+      "sourceSha256": "bf4414dcc96b79a8e4baac54b3f4e57c2d3381c3edb5e43c27501b6923797cf6",
       "sourceUuid": "b453237e-fc01-4617-a6b7-d5dceb906952",
       "registryRowId": "b5d9c6be-4d96-4946-8e1b-f6c016a2bec5"
     },
@@ -2811,7 +2811,7 @@
       "id": "RG-0242",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0242-word-paragraph-persists-for-owner.spec.ts",
-      "sourceSha256": "68abee92d88f670921aeae97d1255c1d4a9613a6dc813bf86a160f5291e96f02",
+      "sourceSha256": "7008f655247af070fa8d2ceb1afaff897a3835ce3309d5e85141950263ff96f1",
       "sourceUuid": "4907b3f3-4076-4371-8b75-01c6e2869acd",
       "registryRowId": "7804f905-bf28-4752-a1b2-3da3449f3c83"
     },

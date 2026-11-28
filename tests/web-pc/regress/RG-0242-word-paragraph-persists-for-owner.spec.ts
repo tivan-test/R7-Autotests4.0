@@ -14,7 +14,7 @@ test('RG-0242 Правка документа от П2 видна П1', {
     const editing = await openCard(f.guest!, incoming, f.filename, true);
     try {
       await editing.choose();
-      const editor = editing.editor(), word = await wordEditor(editor, f.filename);
+      const editor = editing.editor(), word = await wordEditor(editor, f.filename, testInfo);
       const paragraph = 'TEST_Абзац_' + crypto.randomUUID();
       await test.step('1. На П2 ввести в отдельный абзац уникальный текст TEST_Абзац.', async () => {
         await word.surface.click();
@@ -31,7 +31,7 @@ test('RG-0242 Правка документа от П2 видна П1', {
         await reader.choose();
         await test.step('4. Проверить изменённое место.', async () => {
           // Ожидание 1: После шага 4 в документе виден добавленный абзац с точным текстом П2.
-          expect(await copyParagraphsFromWord(reader.editor(), f.filename)).toContain(paragraph);
+          expect(await copyParagraphsFromWord(reader.editor(), f.filename, testInfo)).toContain(paragraph);
         });
       } finally { await reader.close(); }
     } finally { await editing.close(); }

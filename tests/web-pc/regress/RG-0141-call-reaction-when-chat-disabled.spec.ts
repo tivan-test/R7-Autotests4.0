@@ -26,6 +26,7 @@ test('RG-0141 Увидеть реакцию П2 в звонке при запр�
       await expect(panel).toHaveCount(1);
       await expect(panel).toBeVisible();
       const buttons = panel.getByRole('listitem').getByRole('button').filter({ hasText: /\p{Extended_Pictographic}/u });
+      await expect.poll(() => buttons.count(), { message: 'В панели завершилась загрузка реакций' }).toBeGreaterThan(0);
       const controls = await buttons.all();
       expect(controls.length).toBeGreaterThan(0);
       chosen = (await controls[0].innerText()).trim();

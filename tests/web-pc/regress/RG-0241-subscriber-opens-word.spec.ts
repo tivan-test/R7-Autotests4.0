@@ -20,7 +20,7 @@ test('RG-0241 Открытие документа получателем', {
     const opened = await test.step('2. Нажать её.', () => openCard(f.guest!, incoming, f.filename, false));
     try {
       await test.step('3. Если появилось окно выбора режима, подтвердить открытие для просмотра.', () => opened.choose());
-      const view = await test.step('4. Сверить название открытого файла с карточкой.', () => wordEditor(opened.editor(), f.filename));
+      const view = await test.step('4. Сверить название открытого файла с карточкой.', () => wordEditor(opened.editor(), f.filename, testInfo));
       await test.step('5. Посмотреть рабочую область.', async () => {
         // Ожидание 1: После шага 5 открыт файл с названием из чата. Видно рабочую область текстового документа.
         await expect(view.canvas).toBeVisible();

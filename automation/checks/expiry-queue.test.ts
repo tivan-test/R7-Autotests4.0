@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from '@playwright/test';
-import { beforeRoomDispatch, prepareExpiryReceipt, searchRoom } from '../../tests/web-pc/fixtures/group-links/expiry-state';
+import { chromium, type Page } from '@playwright/test';
+import { beforeRoomDispatch, dispatchHistoricalMessage, prepareExpiryReceipt, searchRoom } from '../../tests/web-pc/fixtures/group-links/expiry-state';
 
 test('private expiry queue stages once, uses server time for eligibility and rotates only a cleaned operation',async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(),'r7-expiry-')));
@@ -249,3 +249,56 @@ test('the private dispatch record precedes the unmodified UI create request',asy
     expect(observed).toEqual([[true,'original-form']]);
   } finally { await browser.close(); }
 }, 15_000);
+
+
+const testMarker = 'TEST_История_пример';
+
+test.each([
+  ['ready keyboard', false],
+  ['keyboard that becomes editable after loading', true],
+] as const)('historical message is dispatched through the %s', (_case, pending) => withHistoricalComposer(pending, async page => {
+  await dispatchHistoricalMessage(page, testMarker, () => 2000);
+  expect(await page.getByTestId('messages-list').innerText()).toBe(testMarker);
+}), 15_000);
+
+test('an expired dispatch window prevents Enter after the keyboard becomes editable', () => withHistoricalComposer(true, async page => {
+  await expect(dispatchHistoricalMessage(page, testMarker, () => {
+    throw Error('Срок ссылки истёк');
+  })).rejects.toThrow('Срок ссылки истёк');
+  expect(await page.getByTestId('chat-keyboard-input').innerText()).toBe(testMarker);
+  expect(await page.getByTestId('messages-list').getByTestId('message-bubble-wrapper').count()).toBe(0);
+}), 15_000);
+
+async function withHistoricalComposer(pending: boolean, body: (page: Page) => Promise<void>) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<main data-testid="chat-main">
+      <div data-testid="chat-keyboard-input" contenteditable="${!pending}" aria-disabled="${pending}" tabindex="${pending ? -1 : 0}" style="min-height:20px"></div>
+      <section data-testid="messages-list"></section></main>
+      <script>
+        document.querySelector('[data-testid="chat-keyboard-input"]').addEventListener('keydown', event => {
+          if (!event.isTrusted || event.key !== 'Enter' || !event.target.isContentEditable ||
+              event.target.getAttribute('aria-disabled') !== 'false') return;
+          const row = document.createElement('article');
+          row.dataset.testid = 'message-bubble-wrapper';
+          const payload = document.createElement('div');
+          payload.dataset.testid = 'message-text';
+          payload.textContent = event.target.textContent;
+          row.append(payload);
+          document.querySelector('[data-testid="messages-list"]').append(row);
+          event.preventDefault();
+        });
+      </script>`);
+    if (pending) {
+      await page.getByTestId('chat-keyboard-input').evaluate(editor => {
+        setTimeout(() => {
+          editor.setAttribute('contenteditable','true');
+          editor.setAttribute('aria-disabled','false');
+          editor.setAttribute('tabindex','0');
+        }, 1000);
+      });
+    }
+    await body(page);
+  } finally { await browser.close(); }
+}

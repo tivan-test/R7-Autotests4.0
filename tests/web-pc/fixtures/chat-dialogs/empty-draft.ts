@@ -19,6 +19,12 @@ export async function messageIds(chat: PeerChat) {
   return chat.history.getByTestId('message-bubble-wrapper').evaluateAll(rows => rows.map(row => row.id));
 }
 
+export function historyTail(ids: readonly string[], baselineLength: number) {
+  if (new Set(ids).size !== ids.length || ids.some(id => !id.trim())) return null;
+  // Virtual history can prepend older rows, while the entire known latest sequence must remain intact.
+  return baselineLength ? ids.slice(-baselineLength) : ids;
+}
+
 export async function readHistory(chat: PeerChat) {
   await expect(chat.history).toBeVisible();
   await expect(chat.history).not.toHaveClass(/\bloading__/);

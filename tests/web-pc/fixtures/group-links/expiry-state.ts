@@ -230,6 +230,16 @@ async function verifyHistoricalMessage(first: Page, peer: Page, name: string, te
   }
 }
 
+export async function dispatchHistoricalMessage(page: Page, text: string, dispatchTimeout: () => number) {
+  const message = groupMessage(page, text);
+  // ChatKeyboardInput is visible with contenteditable=false while room data loads.
+  await expect(message.editor).toHaveAttribute('contenteditable', 'true');
+  await expect(message.editor).toBeEditable();
+  await message.editor.fill(text);
+  await message.editor.press('Enter', { timeout: dispatchTimeout() });
+  await message.assertText();
+}
+
 async function seedHistoricalMessage(first: Page, peer: Page, s: Receipt) {
   const { deadline } = readyReceipt();
   const text = markerFor(s);
@@ -246,14 +256,13 @@ async function seedHistoricalMessage(first: Page, peer: Page, s: Receipt) {
   const lastMessage = groupTile(first, s.name).getByTestId('message-preview-text').filter({ hasText: text });
   if (await lastMessage.count()) await message.assertText();
   if (!await message.row.count()) {
-    await expect(message.editor).toBeEditable();
-    await message.editor.fill(text);
-    // The server Date header has one-second resolution. Request time and local
-    // elapsed time reduce the remaining time available for dispatch.
-    const conservativeNow = serverNow + Math.ceil(performance.now() - sampledAt) + 1000;
-    requireUnexpired(conservativeNow, deadline);
-    await message.editor.press('Enter', { timeout: Math.min(deadline - conservativeNow, 10_000) });
-    await message.assertText();
+    await dispatchHistoricalMessage(first, text, () => {
+      // The Date header has one-second resolution. Include the request and
+      // local elapsed time when calculating the remaining dispatch window.
+      const conservativeNow = serverNow + Math.ceil(performance.now() - sampledAt) + 1000;
+      requireUnexpired(conservativeNow, deadline);
+      return Math.min(deadline - conservativeNow, 10_000);
+    });
   }
   await verifyHistoricalMessage(first, peer, s.name, text);
   const confirmedAt = await standTime(first);

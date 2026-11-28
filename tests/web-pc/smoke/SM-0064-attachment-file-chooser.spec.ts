@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { assertSameChat, openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { assertClosedMenus, dismissOpenMenus, menuOptionIn, openAttachmentMenu } from '../fixtures/attachment-ui';
-import { expectEmptyDraft, messageIds, readHistory } from '../fixtures/chat-dialogs/empty-draft';
+import { expectEmptyDraft, historyTail, messageIds, readHistory } from '../fixtures/chat-dialogs/empty-draft';
 import { withNativeFilePicker } from '../fixtures/native-file-picker';
 
 // eslint-disable-next-line playwright/no-skipped-test -- Поле выбора файла наблюдается через Chromium CDP.
@@ -32,7 +32,7 @@ test('SM-0064 Открыть выбор файла с устройства', {
         await assertClosedMenus(chat);
         await assertSameChat(chat);
         await expectEmptyDraft(chat);
-        await expect.poll(() => messageIds(chat)).toEqual(history);
+        await expect.poll(async () => historyTail(await messageIds(chat), history.length)).toEqual(history);
       });
     });
   });

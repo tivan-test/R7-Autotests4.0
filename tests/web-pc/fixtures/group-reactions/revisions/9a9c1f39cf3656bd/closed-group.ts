@@ -14,12 +14,15 @@ type Options = { staged?: boolean; chatReactions?: boolean; requireMedia?: boole
 
 export async function assertSavedReactionPermissions(page: Page, name: string, chatReactions: boolean) {
   await page.reload();
-  const { form, cancel } = await groupSettings(page, name);
+  const { form, field, cancel } = await groupSettings(page, name);
   await form.getByText('Разрешения', { exact: true }).click();
   await expect(form.getByLabel('Реакции', { exact: true }), 'Сохранённое разрешение «Реакции»')
     .toBeChecked({ checked: chatReactions });
   await expect(form.getByLabel('Реакции в звонке', { exact: true }), 'Сохранённое разрешение «Реакции в звонке»')
     .toBeChecked({ checked: !chatReactions });
+  // Settings Cancel returns from Permissions to the parent editor before closing it.
+  await cancel.click();
+  await expect(field.filter({ visible: true })).toHaveValue(name);
   await cancel.click();
   await expect(form).toBeHidden();
   const panel = page.getByTestId('chat-info-panel');
@@ -78,7 +81,9 @@ export async function withClosedGroup(browser: Browser, page: Page, testInfo: Te
       await wizard.name.fill(name);
       await wizard.next.click();
       await setOption(wizard.form, 'Внешняя ссылка', false);
-      await setOption(wizard.form, 'Добавочный номер', false);
+      if (await wizard.form.getByTestId('extension-number-switch-wrapper').isVisible()) {
+        await setOption(wizard.form, 'Добавочный номер', false);
+      }
       await wizard.next.click();
       if (options.chatReactions !== undefined) {
         await setOption(wizard.form, 'Реакции', options.chatReactions);

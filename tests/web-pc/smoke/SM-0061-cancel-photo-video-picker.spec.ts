@@ -3,8 +3,9 @@
 import { expect, test } from '@playwright/test';
 import { assertSameChat, openPeerChat, withTestCleanup } from '../fixtures/chat';
 import { assertClosedMenus, dismissOpenMenus, menuOptionIn, openAttachmentMenu } from '../fixtures/attachment-ui';
-import { expectEmptyDraft, messageIds, readHistory } from '../fixtures/chat-dialogs/empty-draft';
+import { expectEmptyDraft, historyTail, messageIds, readHistory } from '../fixtures/chat-dialogs/empty-draft';
 import { withNativeFilePicker } from '../fixtures/native-file-picker';
+import { observeMessageCount } from '../fixtures/personal-messages/observe-message-count';
 
 // eslint-disable-next-line playwright/no-skipped-test -- Поле выбора файла наблюдается через Chromium CDP.
 test.skip(({ browserName }) => browserName !== 'chromium', 'Проверка системного выбора в Runner требует браузер Chromium');
@@ -13,11 +14,14 @@ test('SM-0061 Закрыть выбор фото или видео без вло
   tag: ['@smoke', '@accounts-1'],
 }, async ({ page, baseURL, channel }, testInfo) => {
   await withNativeFilePicker({ source: page, baseURL, channel, testInfo }, async (product, picker) => {
+    const socket = observeMessageCount(product);
     const chat = await openPeerChat(product);
     await withTestCleanup({ page: product, testInfo, cleanup: () => dismissOpenMenus(chat) }, async () => {
+      await expect.poll(socket.live).toBe(true);
       await assertClosedMenus(chat);
       await expectEmptyDraft(chat);
       const original = await readHistory(chat);
+      const initialSent = socket.sent();
       const option = await test.step('Предусловие. В пустом черновике чата П1 с П2 найти команду «Фото или видео».', async () => {
         const menu = await openAttachmentMenu(chat);
         const command = menuOptionIn(menu, 'Фото или видео');
@@ -32,7 +36,8 @@ test('SM-0061 Закрыть выбор фото или видео без вло
         await expect(chat.history).toBeVisible();
         await assertSameChat(chat);
         await expectEmptyDraft(chat);
-        await expect.poll(() => messageIds(chat)).toEqual(original);
+        await expect.poll(async () => historyTail(await messageIds(chat), original.length)).toEqual(original);
+        expect(socket.sent()).toBe(initialSent);
       }));
     });
   });

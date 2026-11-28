@@ -9,7 +9,8 @@ afterAll(async () => { await browser?.close(); });
 
 const name = 'TEST_Сохранённые_реакции';
 
-async function withSettings(chatChecked: boolean, callChecked: boolean, check: (page: Page) => Promise<void>) {
+async function withSettings(chatChecked: boolean, callChecked: boolean, check: (page: Page) => Promise<void>,
+  parentCanClose = true) {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -29,15 +30,26 @@ async function withSettings(chatChecked: boolean, callChecked: boolean, check: (
         <button data-testid="action-button-close-info-panel" onclick="this.parentElement.hidden=true">Закрыть</button>
       </aside>
       <section class="popup--group-settings" id="settings" hidden>
-        <input data-testid="create-group-name-input" value="${name}">
-        <button onclick="document.getElementById('permissions').hidden=false">Разрешения</button>
+        <p id="settings-title">Редактирование группы</p>
+        <div id="settings-main">
+          <input data-testid="create-group-name-input" value="${name}">
+          <button onclick="showPermissions(true)">Разрешения</button>
+        </div>
         <div id="permissions" hidden>
           <label><input type="checkbox" ${chatChecked ? 'checked' : ''}>Реакции</label>
           <label><input type="checkbox" ${callChecked ? 'checked' : ''}>Реакции в звонке</label>
         </div>
-        <button onclick="this.parentElement.hidden=true">Отменить</button>
+        <button onclick="if (document.getElementById('settings-main').hidden) showPermissions(false);
+          else if (${parentCanClose}) this.parentElement.hidden=true">Отменить</button>
         <button onclick="this.parentElement.dataset.saved='true'; this.parentElement.hidden=true">Сохранить</button>
       </section>
+      <script>
+        function showPermissions(open) {
+          document.getElementById('settings-main').hidden = open;
+          document.getElementById('permissions').hidden = !open;
+          document.getElementById('settings-title').textContent = open ? 'Разрешения' : 'Редактирование группы';
+        }
+      </script>
     ` }));
     await page.goto(url);
     await check(page);
@@ -47,7 +59,7 @@ async function withSettings(chatChecked: boolean, callChecked: boolean, check: (
 test.each([
   ['chat enabled and call disabled', true, false],
   ['chat disabled and call enabled', false, true],
-] as const)('saved reaction permissions are read without editing with %s', (_description, chatChecked, callChecked) =>
+] as const)('saved reaction permissions are read and both settings screens close without editing with %s', (_description, chatChecked, callChecked) =>
   withSettings(chatChecked, callChecked, async page => {
     await page.locator('#permissions input').evaluateAll(inputs => {
       for (const input of inputs as HTMLInputElement[]) input.checked = !input.checked;
@@ -66,3 +78,9 @@ test('an incorrect saved call permission is rejected even when the chat permissi
 test('an incorrect saved chat permission is rejected even when the call permission matches', () => withSettings(false, false, async page => {
   await rejects(() => assertSavedReactionPermissions(page, name, true), /«Реакции»/);
 }), 60_000);
+
+test('returning from Permissions does not count as closing the settings dialog', () => withSettings(true, false, async page => {
+  await rejects(() => assertSavedReactionPermissions(page, name, true), /toBeHidden/);
+  expect(await page.getByText('Редактирование группы', { exact: true }).isVisible()).toBe(true);
+  expect(await page.locator('#settings').getAttribute('data-saved')).toBeNull();
+}, false), 60_000);

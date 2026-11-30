@@ -12,7 +12,7 @@ import type { BrowserAvailability, BrowserEvidence } from '../runner/browser-evi
 import type { YandexCompatibility } from '../runner/browsers';
 import { normalizeBrowsers } from '../runner/browsers';
 import type { RunPlan } from '../runner/planning';
-import { publishSaved } from '../runner/publish-run';
+import { artifactHashes, publishSaved } from '../runner/publish-run';
 import type { RunResult } from '../runner/run-result';
 import { readSavedResult } from '../runner/saved-run-result';
 
@@ -327,22 +327,32 @@ test('a later Yandex package drift preserves both outcomes and drops only the ac
   expect(products.chrome.classification.outcome).toBe('passed');
 }));
 
-for (const args of [[], ['--publish']]) test(`v2 ${args.length ? 'explicit' : 'default'} publication saves locally before loading the Bun token`, () => temporary(root => {
+for (const args of [[], ['--publish']]) test(`v2 ${args.length ? 'explicit' : 'default'} publication admits saved bytes under lock before loading the token`, () => temporary(root => {
   const fixture = runnerFixture(root);
   const run = fixture.run(['--browsers=chrome', '--ids=SM-0001', ...args]);
   expect(run.code, run.output).toBe(1);
-  expect(run.output).toMatch(/Публикация.*v2/);
-  expect(run.events.map(event => event.name)).not.toContain('token');
+  expect(run.output).toContain('Fixture token read');
+  expect(run.output).toContain('код выхода тестов — 0');
   const dir = join(fixture.runs, readdirSync(fixture.runs)[0]);
   const { result } = readSavedResult(readFileSync(join(dir, 'result.json')));
+  const hashes = artifactHashes(dir);
+  const tokenAccess = { name:'token', operationId:result.operationId, ...hashes, locked:true };
+  expect(run.events.at(-1)).toEqual(tokenAccess);
   expect(result).toMatchObject({ schemaVersion: 2, publicationState: 'deferred', exitCode: 0, published: false });
   expect(run.output).toContain(result.operationId);
   const resumed = fixture.run(['--resume-publication', result.operationId]);
   expect(resumed.code, resumed.output).toBe(1);
-  expect(resumed.output).toMatch(/Публикация.*v2/);
-  expect(resumed.events).toEqual([]);
+  expect(resumed.output).toContain('Fixture token read');
+  expect(resumed.output).toContain('код выхода тестов — 0');
+  expect(resumed.events).toEqual([tokenAccess]);
+  expect(artifactHashes(dir)).toEqual(hashes);
   expect(readdirSync(dir)).not.toContain('publication.json');
   expect(readdirSync(dir)).not.toContain('juxt-create.pending');
+  writeFileSync(join(dir, 'publication.json'), '{fixture broken receipt');
+  const malformed = fixture.run(['--resume-publication', result.operationId]);
+  expect(malformed.code).toBe(1);
+  expect(malformed.output).toContain('publication.json');
+  expect(malformed.events).toEqual([]);
 }));
 
 test('setup-only v2 retains the requested setup and an empty product plan', () => temporary(root => {

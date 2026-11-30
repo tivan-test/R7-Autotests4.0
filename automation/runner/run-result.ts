@@ -416,7 +416,7 @@ function reportMarkdown(result: RunResult | RunResultV2): string {
   ];
   if (isVersion2(result)) lines.push(
     `Код выхода Playwright — ${result.playwrightExitCode ?? 'недоступен'}. Сигнал — ${markdown(result.signal ?? 'нет')}.`,
-    result.publicationState === 'local' ? 'Публикация — локальный прогон.' : 'Публикация отложена до поддержки формата v2 в Juxt.');
+    result.publicationState === 'local' ? 'Режим сохранения — локальный прогон.' : 'Режим сохранения — с последующей публикацией.');
   if (result.journal) lines.push('', `[Документ прогона в Juxt](${result.journal}) · ${result.published ? 'публикация подтверждена' : 'обновление реестра не завершено'}.`);
   if (result.registry.uncheckedIds.length) lines.push(
     `UUID не проверены для ${result.registry.uncheckedIds.join(', ')}. ${markdown(result.registry.reason ?? '')}`);

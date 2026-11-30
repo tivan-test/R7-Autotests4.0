@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import manifest from '../catalog/web-pc.json';
 import { allSpecs, buildRunResult, parsePlaywrightReport } from '../runner/run-result';
-import { completedRows, journalBody } from '../runner/publish-run';
+import { historicalCompletedRows, journalBody } from '../runner/publish-run';
 import { readSavedResult } from '../runner/saved-run-result';
 
 const revision = '1234567890abcdef1234567890abcdef12345678';
@@ -459,6 +459,70 @@ test('selected Runner operations retain setup, every attempt and their private d
       browserId: 'chromium', role: 'П1', step: 'Конфигурация', message: 'Не задан R7_USER1_FULL_NAME.',
     });
 
+    const publicationPreload = join(home, 'publication-preload.ts');
+    const fixtureDocs = join(home, 'reports.json');
+    writeFileSync(publicationPreload, `
+      import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+      import { journalDocumentMarkdown } from '../automation/runner/journal-document';
+      const file = ${JSON.stringify(fixtureDocs)};
+      const docs = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
+      const response = (id, result) => new Response(JSON.stringify({jsonrpc:'2.0', id, result}), {
+        headers: {'Content-Type':'application/json'},
+      });
+      globalThis.fetch = async (url, init) => {
+        if (url !== 'https://juxtaboard.com/api/mcp') throw Error('Forbidden fixture network');
+        const request = JSON.parse(String(init.body));
+        if (request.method === 'initialize') return response(request.id, {});
+        if (request.method === 'notifications/initialized') return new Response(null, {status:202});
+        const {name, arguments: args} = request.params;
+        const finish = value => response(request.id, {content:[{type:'text',text:JSON.stringify(value)}]});
+        if (name === 'doc_tree') return finish({nodes:docs});
+        if (name === 'doc_get_content') {
+          const doc = docs.find(item => item.id === args.documentId);
+          return finish({markdown: doc.markdown + (process.env.FIXTURE_CHANGED_JOURNAL ? '\\nForeign edit' : '')});
+        }
+        if (name === 'doc_upsert') {
+          if (args.documentId) throw Error('Unexpected document update');
+          const id = 3400 + docs.length;
+          docs.push({id, parentId:args.parentId, type:'document', name:args.name, markdown:journalDocumentMarkdown(args.body)});
+          writeFileSync(file, JSON.stringify(docs));
+          return finish({documentId:id});
+        }
+        throw Error('Unexpected fixture RPC ' + name);
+      };
+    `);
+    const publishEnv = { ...system, R7_NO_DOTENV: '1', BASE_URL: 'http://127.0.0.1:2', CORP_LOGIN_HOST: '127.0.0.1',
+      R7_USER1_LOGIN: 'fixture-user', R7_USER1_PASSWORD: 'SM', R7_USER1_FULL_NAME: 'Fixture Person', JUXT_TOKEN_CODEX: 'synthetic-juxt-token' };
+    const invoke = (file: string, args: string[], env = publishEnv) => {
+      const proc = Bun.spawnSync([process.execPath, '--no-env-file', '--preload', publicationPreload, file, ...args],
+        { cwd: root, env, timeout: 20_000 });
+      return { exit: proc.exitCode, output: proc.stdout.toString() + proc.stderr.toString() };
+    };
+    const normal = invoke('fixture-run.ts', ['--browsers', 'chromium', '--ids', 'SM-0001']);
+    expect(normal.exit, normal.output).toBe(1);
+    expect(normal.output).toContain('код выхода тестов — 0');
+    expect(normal.output).toContain('SM-0001 · chromium — отложено');
+    const published = readdirSync(runs).filter(name => !operations.has(name));
+    expect(published).toHaveLength(1);
+    operations.add(published[0]);
+    const publishDir = join(runs, published[0]);
+    const original = ['result.json', 'report.md'].map(name => readFileSync(join(publishDir, name)));
+    const originalResult = readSavedResult(original[0]).result;
+    expect(originalResult).toMatchObject({ publicationState:'deferred', docId:0, published:false, exitCode:0 });
+    const args = ['--resume-publication', originalResult.operationId];
+    const resumed = invoke('automation/runner/run.ts', args);
+    expect(resumed.exit, resumed.output).toBe(1);
+    expect(resumed.output).toContain(originalResult.startedAt);
+    expect(resumed.output).toContain('код выхода тестов — 0');
+    expect(resumed.output).toContain('SM-0001 · chromium — отложено');
+    const edited = invoke('automation/runner/run.ts', args, { ...publishEnv, FIXTURE_CHANGED_JOURNAL:'1' } as typeof publishEnv);
+    expect(edited.exit, edited.output).toBe(1);
+    expect(edited.output).toContain('код выхода тестов — 0');
+    expect(edited.output).toContain('Изменилось содержимое журнала');
+    expect(JSON.parse(readFileSync(fixtureDocs, 'utf8'))).toHaveLength(1);
+    expect(['result.json', 'report.md'].map(name => readFileSync(join(publishDir, name)))).toEqual(original);
+    expect(readdirSync(runs)).toHaveLength(operations.size);
+
     rmSync(join(root, 'automation/snapshots'));
     const noSnapshot = run(2, 0, true, '');
     expect(noSnapshot.report).toContain('Кандидат редакции — не определён');
@@ -509,7 +573,7 @@ test('an interruption before the configured retry does not publish a final failu
   expect(result.tests['SM-0001'].chromium.status).toBe('interrupted');
   expect(result.tests['SM-0001'].chromium.attempts[0].status).toBe('failed');
   expect(result.executedProductIds).toEqual(['SM-0001']);
-  expect(completedRows(result)).toEqual([]);
+  expect(historicalCompletedRows(result)).toEqual([]);
 });
 
 test('observed setup projects outside the plan keep their setup role and retry evidence', async () => {

@@ -8,8 +8,8 @@ import { readCurrentSnapshot } from '../runner/backup';
 import { redact } from '../runner/env';
 import { redactor } from '../runner/export-redaction';
 import { DOC, isRowId, JuxtAccessDenied, juxtToken, type Row } from '../runner/juxt';
-import { CurrentRowDeferred, journalUrl, type Browser, type RunUpdate } from '../runner/juxt-run';
-import { completedRows, expectedReportBodies, publishSaved, readPublication } from '../runner/publish-run';
+import { CurrentRowDeferred, journalUrl, type HistoricalBrowser, type HistoricalRunUpdate } from '../runner/juxt-run';
+import { findCompletedRunReport, historicalCompletedRows, publishSaved, readPublication } from '../runner/publish-run';
 import { writeAtomic, type RunResult } from '../runner/run-result';
 import { referenceLinks } from '../runner/safe-export';
 import { authors, CampaignJuxt, field, fields } from './juxt';
@@ -587,15 +587,13 @@ async function reopenTerminal(c:Work,r:Item,row:Row,status:string,block:string,r
 }
 
 
-const runName = (r: RunResult) => new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'})
-  .format(new Date(r.startedAt)).replace(',','');
 function lastAttempt(result: RunResult,id: string) {
   return Math.max(-Infinity,...Object.values(result.tests[id] ?? {}).flatMap(t=>{
     const a=t.attempts.at(-1);
     return a && ['passed','failed','timedOut'].includes(t.status) ? [Date.parse(a.startTime)+a.ms] : [];
   }));
 }
-async function gitLink(c: Work,w: Wave,r: Item,run: RunEvidence,result: RunResult,verify=false,browsers?:RunUpdate['browsers']) {
+async function gitLink(c: Work,w: Wave,r: Item,run: RunEvidence,result: RunResult,verify=false,browsers?:HistoricalRunUpdate['browsers']) {
   if (!r.testId || !r.registryUuid || !r.file || !r.fileSha256 || !r.kind) throw Error('Нет привязки для Git code.');
   bindCatalog(c.ctx.root,{id:r.testId,role:r.kind,file:r.file,sourceSha256:r.fileSha256,registryRowId:r.registryUuid,sourceUuid:r.sourceUuid},true);
   const check = c.ctx.gitFile ?? ((sha,file,digest,proof)=>publishedFile(c.ctx.root,sha,file,digest,proof));
@@ -604,8 +602,8 @@ async function gitLink(c: Work,w: Wave,r: Item,run: RunEvidence,result: RunResul
   const read = async () => {
     const row=await c.getClient().readRow(c.baseline.tables.webPc,r.registryUuid!);
     if (row.data[fields.id]!==r.testId) throw Error('UUID указывает на другой ID.');
-    const expected=completedRows(result).find(update=>update.id===r.testId);
-    if (!expected || await c.getClient().inspectResult(expected,browsers)!=='confirmed') throw Error('Расходятся фактический исход, браузер или дата '+r.testId);
+    const expected=historicalCompletedRows(result).find(update=>update.id===r.testId);
+    if (!expected || await c.getClient().inspectHistoricalResult(expected,browsers)!=='confirmed') throw Error('Расходятся фактический исход, браузер или дата '+r.testId);
     const at = row.data[fields.at];
     if (typeof at!=='string' || Date.parse(at)!==lastAttempt(result,r.testId!)) throw Error('Реестр содержит другой результат или более свежую версию ' + r.testId);
     return row.data[fields.git];
@@ -645,17 +643,21 @@ function proofFor(path: string,id: string) {
   return doc.files ? resolve(dirname(path), doc.files[id] ?? wait('В пакете доказательств отсутствует ' + id)) : path;
 }
 async function advanceHistoricalRun(c: Work, wave: Wave, run: RunEvidence) {
-  const { result, dir } = execution(c.ctx.root, wave, run);
+  const { result, dir, record } = execution(c.ctx.root, wave, run);
   const client = c.getClient();
   if (run.published) {
-    const receipt = readPublication(dir, result);
+    const receipt = readPublication(dir, result, record.resultSha256);
     if (!receipt.published || receipt.docId !== run.docId ||
-        await client.findReport(runName(result), run.operationId, expectedReportBodies(dir, result, true)) !== run.docId)
+        receipt.reportSha256 !== record.reportSha256 ||
+        await findCompletedRunReport(client, dir, result) !== run.docId)
       throw Error('Не подтверждён исторический журнал Runner.');
     return;
   }
-  const published = await publishSaved(dir, client);
-  const receipt = readPublication(dir, execution(c.ctx.root, wave, run).result);
+  const published = await publishSaved(dir, client, undefined, { binding: { kind:'legacy', operationId: record.operationId,
+    resultSha256: record.resultSha256, reportSha256: record.reportSha256 } });
+  const current = execution(c.ctx.root, wave, run);
+  const receipt = readPublication(dir, current.result, record.resultSha256);
+  if (receipt.reportSha256 !== record.reportSha256) throw Error('Сохранённое исполнение Runner изменилось.');
   if (!receipt.docId || receipt.journal !== published.url) throw Error('Runner не подтвердил исторический журнал.');
   if (run.docId !== receipt.docId || run.published !== receipt.published) {
     run.docId = receipt.docId;
@@ -688,7 +690,7 @@ function validateReview(c: Work,w: Wave) {
 }
 function classify(c: Work,w: Wave,review: Review,r: Item) {
   const runs=new Set<RunEvidence>();
-  const browsers:RunUpdate['browsers']={};
+  const browsers:HistoricalRunUpdate['browsers']={};
   if (r.blockedReason) return { status:'Ошибка', text:r.blockedReason, runs, browsers };
   const id=r.testId!;
   const all=w.rows.filter(r=>r.testId).map(r=>r.testId!);
@@ -732,7 +734,7 @@ function classify(c: Work,w: Wave,review: Review,r: Item) {
   runs.add(official); runs.add(current);
   evidenceByProject.forEach(run=>runs.add(run));
   const outcome=projects.map(([browser,t])=>{
-    browsers[browser as Browser]=t.status==='passed';
+    browsers[browser as HistoricalBrowser]=t.status==='passed';
     if (t.status==='passed') return browser + ' — прошёл с первой попытки.';
     const a=t.attempts.at(-1)!;
     if (!a.step || !(a.expectation || t.expectation) || !a.error) throw Error('Нет шага, ожидания или факта для ' + id);
@@ -762,7 +764,7 @@ async function verifyDecision(c:Work,w:Wave,r:Item,decision:ReturnType<typeof cl
   }
   for (const run of decision.runs) {
     const {result,dir}=execution(c.ctx.root,w,run);
-    if (!publishedFor(run,r.testId) || await c.getClient().findReport(runName(result),run.operationId,expectedReportBodies(dir,result,true))!==run.docId)
+    if (!publishedFor(run,r.testId) || await findCompletedRunReport(c.getClient(),dir,result)!==run.docId)
       throw Error('Не подтверждён документ Runner '+run.operationId);
   }
   const current=w.runs.find(run=>run.operationId===r.operationId)!;
@@ -863,11 +865,11 @@ async function auditWave(c: Work,w: Wave) {
       if (!published.published || published.docId!==run.docId || published.journal!==journalUrl(run.docId!))
         throw Error('Локальная публикация Runner расходится с ведомостью '+run.operationId);
     }
-    if (run.docId && !run.historical) for (const update of completedRows(result)) {
+    if (run.docId && !run.historical) for (const update of historicalCompletedRows(result)) {
       if (run.deferred?.[update.id] || run.superseded?.includes(update.id)) continue;
-      if (await client.inspectResult(update)==='pending') throw Error('Расхождение с фактическим результатом '+update.id);
+      if (await client.inspectHistoricalResult(update)==='pending') throw Error('Расхождение с фактическим результатом '+update.id);
     }
-    if (run.docId && await client.findReport(runName(result),run.operationId,expectedReportBodies(dir,result,true))!==run.docId) throw Error('Расходится документ Runner '+run.operationId);
+    if (run.docId && await findCompletedRunReport(client,dir,result)!==run.docId) throw Error('Расходится документ Runner '+run.operationId);
   }
   for (const r of w.rows) {
     const {row,revision}=await manual(c,r);

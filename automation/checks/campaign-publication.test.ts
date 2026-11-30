@@ -11,7 +11,8 @@ import { captureBaseline, compareCampaignInput, initializeCampaign } from '../ca
 import { CampaignJuxt, fields } from '../campaign/juxt';
 import type { Request } from '../campaign/coordinator';
 import manifest from '../catalog/web-pc.json';
-import { artifactHashes, journalBody } from '../runner/publish-run';
+import { artifactHashes, journalBody, publishSaved } from '../runner/publish-run';
+import { initialDiffReadback } from '../runner/journal-document';
 import { buildRunResult, saveRunResult, type RunResult } from '../runner/run-result';
 
 // Резервирование импортирует каталог при загрузке модуля. Этот checkout моделирует
@@ -41,6 +42,7 @@ class LocalJuxt extends CampaignJuxt {
   lose = '';
   omit = '';
   beforeUpdate?: (uuid: string, data: Record<string, unknown>) => void;
+  beforeReadReport?: (report: LocalJuxt['docs'][number]) => void;
   constructor() { super('fixture'); }
   protected override async requestTool<T>(tool: string, args: Record<string, unknown>): Promise<T> {
     const doc = Number(args.documentId) as DocumentId;
@@ -63,7 +65,11 @@ class LocalJuxt extends CampaignJuxt {
       if (this.lose === 'registry') { this.lose = ''; throw Error('lost reply'); }
       return { rowIds: [table.rows.at(-1)!.id] } as T;
     } else if (tool === 'doc_tree') return { nodes: this.docs.filter(d => d.parentId === args.rootDocumentId) } as T;
-    else if (tool === 'doc_get_content') return this.docs.find(d => d.id === doc) as T;
+    else if (tool === 'doc_get_content') {
+      const report = this.docs.find(d => d.id === doc);
+      if (report) this.beforeReadReport?.(report);
+      return report as T;
+    }
     else if (tool === 'doc_upsert') {
       const id = this.docs.length + 6000;
       this.docs.push({ id, parentId: Number(args.parentId), name: String(args.name), type: 'document',
@@ -306,6 +312,57 @@ test('one v2 candidate blocks mixed campaign replay, close and verify before the
   expect(cli.stderr).toMatch(/Публикация.*v2/);
   expect(readFileSync(ledgerPath)).toEqual(mixed);
 });
+
+for (const replacement of ['report', 'valid v2'] as const) {
+  test(`historical dispatch checks the exact archive after a ${replacement} substitution`, async () => {
+    const f = await ready();
+    const dir = dirname(f.run.path);
+    const operationId = f.run.result.operationId;
+    const file = f.file.replace('tests/web-pc/', '');
+    const { result } = await buildRunResult({
+      plan: { setupId: 'SM-0000', setupFile: 'setup/SM-0000-login.setup.ts', setupProjects: ['setup-chrome'],
+        expected: [{ id: f.id, project: 'chrome', file }], expectedProductIds: [f.id], browsers: ['chrome'] },
+      runDir: dir, operationId, startedAt: new Date(), finished: false, stand: null,
+      diagnostics: [], failures: [], signal: null, playwrightExitCode: null,
+    });
+    const script = join(checkout, 'historical-dispatch.ts');
+    writeFileSync(script, `
+      import { mock } from 'bun:test';
+      import { writeFileSync } from 'node:fs';
+      const path = './automation/runner/publish-run';
+      const original = {...await import(path)};
+      let dispatched = 0, calls = 0;
+      mock.module(path, () => ({ ...original, publishSaved(dir,...args) {
+        dispatched++;
+        if (${replacement === 'valid v2'}) writeFileSync(dir+'/result.json', ${JSON.stringify(JSON.stringify(result))});
+        writeFileSync(dir+'/report.md', '# Replacement report');
+        return original.publishSaved(dir,...args);
+      }}));
+      const {coordinate} = await import('./automation/campaign/coordinator');
+      const forbidden = async () => { calls++; throw Error('publisher RPC reached'); };
+      const client = {async checkTables() {},findReport:forbidden,createReport:forbidden,
+        completeReportImages:forbidden,checkRegistry:forbidden,record:forbidden};
+      const result = await coordinate({root:${JSON.stringify(f.root)},directory:${JSON.stringify(f.directory)},
+        campaignId:'fixture',client}, {action:'attach-run',wave:1,result:${JSON.stringify(f.run.path)}});
+      console.log(JSON.stringify({code:result.code,problems:result.problems,dispatched,calls}));
+    `);
+    const proc = Bun.spawnSync([process.execPath, '--no-env-file', script], {
+      cwd: checkout, env: { PATH: process.env.PATH, R7_NO_DOTENV: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' },
+    });
+    expect(proc.exitCode, proc.stderr.toString()).toBe(0);
+    const response = JSON.parse(proc.stdout.toString());
+    expect(response).toMatchObject({ code:2, dispatched:1, calls:0 });
+    expect(response.problems[0]).toContain('изменилось перед публикацией');
+    expect(existsSync(join(dir, 'juxt-create.pending'))).toBe(false);
+    expect(existsSync(join(dir, 'publication.json'))).toBe(false);
+    const wave = f.state().waves[0];
+    expect(wave.runs).toHaveLength(1);
+    expect(wave.runs[0]).toMatchObject({ operationId, historical:true });
+    expect(wave.runs[0].published).toBeUndefined();
+    expect(wave.closeRequested).toBeUndefined();
+    expect(wave.pushes).toBeUndefined();
+  });
+}
 test('потерянные ответы Runner и агента восстанавливаются по разным операциям и папкам', async () => {
   const archived = await ready();
   archived.client.lose = '3300';
@@ -739,18 +796,17 @@ for (const phase of ['open','claim'] as const) for (const lost of [false,true]) 
   });
 }
 
-test('Runner повторно читает дату и сохраняет результат, который обновился во время проверки владельца', async()=>{
+test('историческая сверка Runner распознаёт более свежий результат и оставляет его на месте', async()=>{
   const f=await ready();
   const epoch='2030-01-01T10:00:00Z';
-  let checks=0;
-  const result=await f.client.record({id:f.id,uuid:f.registry().id,at:'2026-11-25T03:00:00.000Z',browsers:{chromium:true}}, async()=>{
-    if(checks++===0){
-      f.registry().data[fields.at]=epoch;
-      f.registry().data.qa94f4huiq8mw9toztj='Упал';
-      f.registry().data.h9fp9cgh4vemwic8ta0=false;
-    }
-  });
-  expect(result).toBe('newer');
+  const update={id:f.id,uuid:f.registry().id,at:'2026-11-25T03:00:00.000Z',browsers:{chromium:true}};
+  const writes = f.client.writes.length;
+  expect(await f.client.inspectHistoricalResult(update)).toBe('pending');
+  f.registry().data[fields.at]=epoch;
+  f.registry().data.qa94f4huiq8mw9toztj='Упал';
+  f.registry().data.h9fp9cgh4vemwic8ta0=false;
+  expect(await f.client.inspectHistoricalResult(update)).toBe('newer');
+  expect(f.client.writes).toHaveLength(writes);
   expect(f.registry().data[fields.at]).toBe(epoch);
   expect(f.registry().data.h9fp9cgh4vemwic8ta0).toBe(false);
 });
@@ -866,6 +922,44 @@ test('сверка истории обнаруживает изменённый 
   expect(f.input().data[fields.status]).toBe('В работе');
   expect(f.client.docs.map(doc=>doc.parentId)).toEqual([3300,3300]);
 });
+
+for (const [literal, edit] of [['value \\_flag','value _flag'],['value &lt;','value <']]) {
+  test(`exact imported report rejects a literal edit in publication and campaign audit (${literal})`, async () => {
+    const f = await ready();
+    const run = localRun(f, 'failed');
+    const dir = dirname(run.path);
+    run.result.tests[f.id].chromium.attempts[0].error = 'Fixture comparison\n- Expected  - 1\n+ Received  + 3\n\n' + literal;
+    saveRunResult(dir, run.result);
+    const markdown = initialDiffReadback(journalBody(run.result, undefined, false, true))!;
+    expect(markdown).toContain(literal);
+    const edited = markdown.replace(literal, edit);
+    const name = new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'})
+      .format(new Date(run.result.startedAt)).replace(',','');
+    const doc = {id:6000,name,parentId:3300,type:'document',markdown};
+    f.client.docs.push(doc);
+    let reads = 0;
+    f.client.beforeReadReport = report => {
+      if (report.id === doc.id && ++reads === 2) report.markdown = edited;
+    };
+    const error = await publishSaved(dir,f.client).then(() => '', (cause: Error) => cause.message);
+    const firstReceipt = JSON.parse(readFileSync(join(dir,'publication.json'),'utf8'));
+    f.client.beforeReadReport = undefined;
+    doc.markdown = markdown;
+    expect(await publishSaved(dir,f.client)).toMatchObject({historical:true,confirmed:0});
+    expect((await f.execute({action:'attach-run',wave:1,result:run.path})).code).toBe(0);
+    const ledgerFile = join(f.directory,'waves.json');
+    const ledger = readFileSync(ledgerFile);
+    expect((await f.execute({action:'verify'})).problems).toEqual([]);
+    doc.markdown = edited;
+    const audit = await f.execute({action:'verify'});
+    expect({error,published:firstReceipt.published,audit:audit.problems.join(' ')}).toMatchObject({
+      error:expect.stringMatching(/Изменилось содержимое/),published:false,audit:expect.stringMatching(/Изменилось содержимое/),
+    });
+    expect(readFileSync(ledgerFile)).toEqual(ledger);
+    expect(f.client.docs).toHaveLength(1);
+    expect(doc.markdown).toBe(edited);
+  });
+}
 
 test('правка отчёта агента во время терминального PATCH восстанавливает только собственный статус',async()=>{
   const f=await blockedWave();

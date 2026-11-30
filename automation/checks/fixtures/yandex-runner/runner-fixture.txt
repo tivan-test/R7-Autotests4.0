@@ -1,4 +1,6 @@
-import { appendFileSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { mock } from 'bun:test';
 import manifest from '../catalog/web-pc.json';
 import type { BrowserEvidence } from './browser-evidence';
@@ -24,7 +26,18 @@ const originalEnv = { ...await import('./env') };
 mock.module('./env', () => {
   return {
     ...originalEnv,
-    loadNativeJuxtToken() { record('token'); throw Error('Fixture token read'); },
+    loadNativeJuxtToken() {
+      const { RUN_RUNS } = originalEnv;
+      const selection = readdirSync(RUN_RUNS);
+      if (selection.length !== 1) throw Error('Fixture token access without a single saved run');
+      const directory = join(RUN_RUNS, selection[0]);
+      const result = readFileSync(join(directory, 'result.json'));
+      const report = readFileSync(join(directory, 'report.md'));
+      const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+      record('token', { operationId: JSON.parse(result.toString('utf8')).operationId, resultSha256: digest(result),
+        reportSha256: digest(report), locked: existsSync(join(dirname(RUN_RUNS), '.runner-active')) });
+      throw Error('Fixture token read');
+    },
     loadRunnerEnv(accounts) { record('configure', { accounts }); return {}; },
   };
 });

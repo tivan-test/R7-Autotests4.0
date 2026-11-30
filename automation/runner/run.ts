@@ -11,7 +11,7 @@ import { executePreparedPlan, PreparationError, preparationState } from './prepa
 import { ensureSessionLifetime, PRODUCT_PHASE_MS, SESSION_RESERVE_MS, sessionRemainingMs } from './session-lifetime';
 import { runPlaywrightProcess as playwright } from './process';
 import { RunJuxt } from './juxt-run';
-import { publishSaved, readPublishableResult, savedRunDirectory } from './publish-run';
+import { publishSaved, readPublishableArchive, readYandexCompatibility, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
 import { collectPhaseAttemptFacts, phaseEvidenceKey, type PhaseAttemptFact } from './phase-attempt-evidence';
 import { capturePhaseSource, phaseSourceDiskSha256 } from './attempt-source-evidence';
@@ -19,7 +19,7 @@ import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport,
 import { observedAttemptKey } from './saved-run-result';
 import { normalizeBrowsers, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from './browsers';
 import {
-  checkYandexCompatibility, isYandexBrowserEvidence, parseYandexCompatibility, probeBrowsers, type ProbeOptions,
+  checkYandexCompatibility, isYandexBrowserEvidence, probeBrowsers, type ProbeOptions,
 } from './browser-environment';
 import { browserRuntime, phaseCodeRevision, type BrowserAvailability, type BrowserRuntime } from './browser-evidence';
 import { acquireRunLock, RunLockBusy } from './run-lock';
@@ -27,16 +27,6 @@ import { makeRunPlan, setupId, verifyRequiredDiscovery, verifySetupDiscovery, ty
 import { isKnownProjectName, normalizeOnly, setupProjectName } from './selection';
 
 export { makeRunPlan } from './planning';
-
-function readYandexCompatibility() {
-  let value: unknown;
-  try {
-    value = JSON.parse(readFileSync(join(ROOT, 'automation/catalog/yandex-compatibility.json'), 'utf8'));
-  } catch {
-    return [];
-  }
-  return parseYandexCompatibility(value);
-}
 
 export async function loadProductCatalog(signal?: AbortSignal): Promise<ProductTest[]> {
   signal?.throwIfAborted();
@@ -209,13 +199,16 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
     }
     if (options.resume) {
       const dir = savedRunDirectory(options.resume);
-      readPublishableResult(dir);
+      const before = archiveBinding(readPublishableArchive(dir));
       lock();
-      readPublishableResult(dir);
+      const archive = readPublishableArchive(dir);
+      const current = archiveBinding(archive);
+      if (before.kind !== current.kind || before.operationId !== current.operationId || before.resultSha256 !== current.resultSha256 ||
+          before.reportSha256 !== current.reportSha256) throw Error('Исходные файлы Runner изменились во время проверки.');
+      printTestOutcome(archive.result);
       loadNativeJuxtToken();
       publishing();
-      await publish(dir, new RunJuxt());
-      return 0;
+      return await publish(dir, archive, new RunJuxt());
     }
     const plan = makeRunPlan(await loadProductCatalog(signal), options);
     signal.throwIfAborted();
@@ -466,10 +459,12 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   if (runSignal.aborted) return signalExitCode(runSignal);
   if (!local && !signal) {
     try {
-      readPublishableResult(runDir);
+      const archive = readPublishableArchive(runDir);
+      printTestOutcome(archive.result);
       loadNativeJuxtToken();
       publishing();
-      await publish(runDir, new RunJuxt());
+      const publicationExit = await publish(runDir, archive, new RunJuxt());
+      return result.exitCode || publicationExit;
     } catch (error) {
       console.error('Публикация Juxt не завершена:', redact(error instanceof Error ? error.message : String(error)));
       console.error(`Сохранённая операция — ${operationId}.`);
@@ -479,10 +474,29 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   return result.exitCode;
 }
 
-async function publish(dir: string, client: RunJuxt) {
-  const { url, confirmed, newer } = await publishSaved(dir, client);
-  console.log(`Отчёт в Juxt: ${url}. Проверено записей реестра: ${confirmed}.`);
+type PublishableArchive = ReturnType<typeof readPublishableArchive>;
+
+function archiveBinding(archive: PublishableArchive) {
+  const { operationId, resultSha256, reportSha256 } = archive.publication;
+  return { kind: archive.kind, operationId, resultSha256, reportSha256 };
+}
+
+function printTestOutcome(result: PublishableArchive['result']) {
+  const outcome = { passed: 'пройден', failed: 'с ошибками', incomplete: 'неполный' }[result.outcome];
+  console.log(`Прогон ${result.startedAt}. Исход — ${outcome}, код выхода тестов — ${result.exitCode}.`);
+}
+
+async function publish(dir: string, archive: PublishableArchive, client: RunJuxt) {
+  const { url, confirmed, newer, deferred, pairs } = await publishSaved(dir, client, undefined, {
+    runnerLockHeld: true, binding: archiveBinding(archive),
+  });
+  console.log(`Отчёт в Juxt: ${url}. Подтверждено пар реестра: ${confirmed}.`);
   if (newer.length) console.log(`В реестре сохранены более свежие результаты: ${newer.join(', ')}.`);
+  for (const pair of pairs ?? []) {
+    if (pair.state === 'conflict' || pair.state === 'deferred')
+      console.error(`${pair.id} · ${pair.browser} — ${pair.state === 'conflict' ? 'конфликт' : 'отложено'}. ${pair.outcome}${pair.endedAt ? ' · ' + pair.endedAt : ''}. ${redact(pair.reason)}`);
+  }
+  return Number(Object.keys(deferred).length > 0);
 }
 
 export function redactPlaywrightReport(report: JSONReport, artifacts = new Map<string, string>(),

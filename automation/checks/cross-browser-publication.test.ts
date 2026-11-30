@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { artifactHashes, publishSaved } from '../runner/publish-run';
+import { artifactHashes, expectedReportBodies, publishSaved } from '../runner/publish-run';
 import { buildRunResult, type RunResult } from '../runner/run-result';
 import { browserCheckbox, classifyPair, readSavedResult, type AttemptV2 } from '../runner/saved-run-result';
 import { journalUrl } from '../runner/juxt-run';
+import { webPcTests } from '../catalog/entries';
 
 const operationId = 'c0d0d24e-3246-4d35-9b1d-bfc2219f87d2';
 const start = '2026-11-30T10:00:00.000Z';
@@ -71,7 +72,7 @@ test('direct publisher refuses an unsupported result before its client or guard'
   });
 });
 
-test('direct publisher leaves v2 receipt and create claim untouched without calling Juxt', async () => {
+test('direct publisher refuses an invalid v2 receipt without touching the client or claim', async () => {
   await savedFixture(await blockedResult(), async dir => {
     const calls: string[] = [];
     const rpc = async () => { calls.push('rpc'); throw Error('publisher client reached'); };
@@ -79,10 +80,39 @@ test('direct publisher leaves v2 receipt and create claim untouched without call
     const client = { checkRegistry: rpc, findReport: rpc, createReport: rpc, completeReportImages: rpc, record: rpc };
     writeFileSync(join(dir, 'publication.json'), 'prior receipt');
     writeFileSync(join(dir, 'juxt-create.pending'), 'prior create claim');
-    await expect(publishSaved(dir, client, guard)).rejects.toThrow(/v2/);
+    await expect(publishSaved(dir, client, guard)).rejects.toThrow(/publication\.json/);
     expect(calls).toEqual([]);
     expect(readFileSync(join(dir, 'publication.json'), 'utf8')).toBe('prior receipt');
     expect(readFileSync(join(dir, 'juxt-create.pending'), 'utf8')).toBe('prior create claim');
+  });
+});
+
+test('standalone v2 journals blocked planned pairs once and leaves both raw files intact', async () => {
+  await savedFixture(await blockedResult(), async dir => {
+    let created = 0;
+    let body: string | undefined;
+    const fail = async () => { throw Error('A blocked pair reached the registry'); };
+    const client = {
+      async findReport(_name: string, _operationId: string, expected?: readonly string[]) {
+        if (body && !expected?.includes(body)) throw Error('Wrong journal content');
+        return body ? 81 : undefined;
+      },
+      async createReport(_name: string, text: string) { created++; body = text; return 81; },
+      checkRegistry: fail, completeReportImages: fail, record: fail,
+    };
+    const original = artifactHashes(dir);
+    const first = await publishSaved(dir, client);
+    const replay = await publishSaved(dir, client);
+    expect(first).toMatchObject({ url: journalUrl(81), confirmed: 0 });
+    expect(replay).toEqual(first);
+    expect(created).toBe(1);
+    expect(body).toContain('Продуктовые пары');
+    expect(body).toContain('Подготовка');
+    expect(body).toContain('Browser unavailable');
+    expect(body).not.toContain('до поддержки формата v2');
+    expect(artifactHashes(dir)).toEqual(original);
+    expect(JSON.parse(readFileSync(join(dir, 'publication.json'), 'utf8')))
+      .toMatchObject({ schemaVersion: 2, operationId, ...original, docId: 81, published: true });
   });
 });
 
@@ -112,8 +142,8 @@ test('replaying an archive creates one historical document without changing regi
       async findReport() { return journal ? 81 : undefined; },
       async createReport(_name: string, body: string) { created++; journal = body; return 81; },
       async completeReportImages() { throw Error('no fixture PNG'); },
-      async checkRegistry() { writes.push('schema'); },
-      async record() { writes.push('record'); return 'confirmed' as const; },
+      async checkRegistry() { writes.push('schema'); throw Error('Unexpected schema access'); },
+      async record() { writes.push('record'); throw Error('Unexpected registry write'); },
     };
     const guard = async () => { writes.push('guard'); };
     await publishSaved(dir, client);
@@ -216,6 +246,505 @@ async function classifierResult(attempts = [classifierAttempt()]) {
   result.tests['SM-0001'] = { chrome: { ...pair, flaky: classification.outcome === 'flaky', classification } };
   return result;
 }
+
+test('v2 journal selects only real numbered PNG bytes belonging to the failed attempt phase', async () => {
+  const attempt = classifierAttempt('failed');
+  attempt.artifacts = ['phases/products-0001/attachments/1-1-1.png', 'phases/products-0002/attachments/1-1-2.png',
+    'phases/products-0001/attachments/1-1-3.png', 'phases/products-0001/attachments/1-1-4.png',
+    'phases/products-0001/attachments/1-2-1.png'];
+  attempt.cleanupErrors = ['Fixture cleanup failed'];
+  const result = await classifierResult([attempt]);
+  result.tests['SM-0001'].chrome.shots = attempt.artifacts;
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/cWQAAAAASUVORK5CYII=';
+  await savedFixture(result, async dir => {
+    const [valid, foreign, symlink, invalid, retry] = attempt.artifacts.map(file => join(dir, file));
+    for (const phase of ['products-0001','products-0002']) mkdirSync(join(dir,'phases',phase,'attachments'),{recursive:true});
+    writeFileSync(valid, Buffer.from(png,'base64'));
+    writeFileSync(foreign, Buffer.from(png,'base64'));
+    symlinkSync(valid, symlink);
+    writeFileSync(invalid, 'non-PNG');
+    writeFileSync(retry, Buffer.from(png,'base64'));
+    const bodies = expectedReportBodies(dir, result, true);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].match(/data:image\/png;base64,/g)).toHaveLength(1);
+    expect(bodies[0]).toContain(png);
+    expect(bodies[0]).toContain('Fixture cleanup failed');
+    expect(bodies[0]).toContain('Скриншоты в локальном HTML-отчёте: 4.');
+  });
+});
+
+test('v2 journal attributes each flat or phased PNG to its own retry', async () => {
+  const first = classifierAttempt('failed'), retry = classifierAttempt('failed',1);
+  const phased = 'phases/products-0001/attachments/1-1-1.png';
+  const otherRetry = 'attachments/1-99-9.png';
+  const ownFlat = 'attachments/1-2-2.png';
+  first.artifacts = [phased, otherRetry];
+  retry.artifacts = [phased, ownFlat];
+  const result = await classifierResult([first, retry]);
+  result.tests['SM-0001'].chrome.shots = [...first.artifacts, ...retry.artifacts];
+  const onePixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/cWQAAAAASUVORK5CYII=', 'base64');
+  await savedFixture(result, async dir => {
+    mkdirSync(join(dir,'phases/products-0001/attachments'),{recursive:true});
+    mkdirSync(join(dir,'attachments'));
+    writeFileSync(join(dir, phased), onePixel);
+    writeFileSync(join(dir, ownFlat), onePixel);
+    writeFileSync(join(dir, otherRetry), Buffer.concat([onePixel, Buffer.of(1)]));
+    const [journal] = expectedReportBodies(dir, result, true);
+    expect(journal.match(/data:image\/png;base64,/g)).toHaveLength(1);
+    expect(journal.match(/Повтор снимка №1/g)).toHaveLength(1);
+    expect(journal).toContain('Скриншоты в локальном HTML-отчёте: 2.');
+  });
+});
+
+test('a pinned first-pass archive patches Chrome and replays without a second write', async () => {
+  const entry = webPcTests.find(test => test.id === 'SM-0001')!;
+  const setupEntry = webPcTests.find(test => test.id === 'SM-0000')!;
+  const result = await classifierResult();
+  const pair = result.tests['SM-0001'].chrome;
+  pair.registryRowId = entry.registryRowId;
+  pair.attempts[0].evidence!.source = { status: 'verified', observedSha256: entry.sourceSha256, expectedSha256: entry.sourceSha256 };
+  pair.classification = classifyPair(pair);
+  result.registry = { snapshot: 'fixture', exportedAt: '2026-11-29T10:00:00.000Z', uncheckedIds: [] };
+  await savedFixture(result, async dir => {
+    mkdirSync(join(dir, 'fixture'));
+    const script = join(dir, 'mock-publication.ts');
+    const browserEvidence = new URL('../runner/browser-evidence.ts', import.meta.url).pathname;
+    const backup = new URL('../runner/backup.ts', import.meta.url).pathname;
+    const module = new URL('../runner/publish-run.ts', import.meta.url).pathname;
+    const juxt = new URL('../runner/juxt-run.ts', import.meta.url).pathname;
+    writeFileSync(script, `
+      import { mock } from 'bun:test';
+      import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+      import { randomUUID } from 'node:crypto';
+      import { dirname, join } from 'node:path';
+      let yandexCatalog = null;
+      const fs = {...await import('node:fs')};
+      mock.module('node:fs', () => ({ ...fs, readFileSync(path, ...args) {
+        if (yandexCatalog && typeof path === 'string' && path.endsWith('/catalog/yandex-compatibility.json'))
+          return JSON.stringify(yandexCatalog);
+        return fs.readFileSync(path, ...args);
+      }}));
+      const evidencePath = ${JSON.stringify(browserEvidence)};
+      const evidence = { ...await import(evidencePath) };
+      mock.module(evidencePath, () => ({ ...evidence, phaseCodeRevision: () => ${JSON.stringify(classifierRevision)} }));
+      const backupPath = ${JSON.stringify(backup)};
+      const backup = { ...await import(backupPath) };
+      const id = 'fy4l1j3kzmmw9tn5l8', at = 'bs7lyrjmz0mmw9tpbvj', status = 'qa94f4huiq8mw9toztj';
+      const browserColumns = [['Chrome','h9fp9cgh4vemwic8ta0'],['Edge','or803vmrspmwic9023'],['Firefox','l80kuax8h4nmwic99l4'],
+        ['WebKit','fixture-webkit'],['Yandex','yy3148d64krmwica4ul'],['Chromium','fixture-chromium']];
+      const columns = [{ id, name:'ID', type:'text' },{ id:at,name:'Последняя проверка',type:'datetime' },
+        { id:status,name:'Фактический прогон',type:'select',options:['Работает','Упал'] },
+        { id:'zbh9mbaoyskmwic9xhn',name:'Safari',type:'boolean' },
+        { id:'mo5gkvrwgsgmw9tq2sj',name:'Git code',type:'url' },
+        ...browserColumns.map(([name,id])=>({name,id,type:'boolean'}))];
+      const row = { id: ${JSON.stringify(entry.registryRowId)}, data: { [id]:'SM-0001',[at]:null,[status]:null,
+        ...Object.fromEntries(browserColumns.map(([,id])=>[id,null])) } };
+      const snapshot = { documentId:3282, exportedAt:'2026-11-29T10:00:00.000Z', schema:{columns},rows:[structuredClone(row)] };
+      mock.module(backupPath, () => ({...backup, SNAPSHOT_ROOT:${JSON.stringify(dir)}, readVerifiedPair: async () => ({webPc:snapshot}) }));
+      const { publishSaved } = await import(${JSON.stringify(module)});
+      const { RunJuxt } = await import(${JSON.stringify(juxt)});
+      const { classifyPair } = await import(${JSON.stringify(new URL('../runner/saved-run-result.ts', import.meta.url).pathname)});
+      const directory = ${JSON.stringify(dir)};
+      let runParent = dirname(directory);
+      function isolateArchives() {
+        runParent = join(dirname(directory), 'fixture-' + randomUUID());
+        mkdirSync(runParent);
+      }
+      class TestJuxt extends RunJuxt {
+        patches = [];
+        docs = [];
+        losePatch = false;
+        ignorePatch = false;
+        editJournalOnPatch = false;
+        watchReport;
+        checkSchema;
+        async findReport(name, operation, ...args) {
+          this.watchReport?.(operation);
+          return super.findReport(name, operation, ...args);
+        }
+        async requestTool(tool,args) {
+          if (tool === 'doc_tree') return {nodes:this.docs};
+          if (tool === 'doc_get_content') return this.docs.find(d=>d.id===args.documentId);
+          if (tool === 'doc_upsert') {
+            const {journalDocumentMarkdown} = await import(${JSON.stringify(new URL('../runner/journal-document.ts', import.meta.url).pathname)});
+            const id = 81 + this.docs.length;
+            this.docs.push({ id,parentId:3300,type:'document',name:args.name,markdown:journalDocumentMarkdown(args.body) });
+            return {documentId:id};
+          }
+          if (tool === 'datatable_get_schema') {
+            this.checkSchema?.();
+            return {documentId:3282,columns};
+          }
+          if (tool === 'datatable_get_rows') return {documentId:3282,offset:0,limit:args.limit,hasMore:false,rows:[structuredClone(row)]};
+          if (tool === 'datatable_update_row') {
+            this.patches.push(args.data);
+            if (!this.ignorePatch) Object.assign(row.data,args.data);
+            if (this.editJournalOnPatch) this.docs.at(-1).markdown += '\\nForeign journal edit';
+            if (this.losePatch) { this.losePatch = false; throw Error('fixture lost PATCH response'); }
+            return {ok:true};
+          }
+          throw Error(tool);
+        }
+      }
+      const client=new TestJuxt('fixture');
+      const first=await publishSaved(directory,client);
+      const replay=await publishSaved(directory,client);
+      const initial = {first,replay,patches:client.patches.slice(),docs:client.docs.length,
+        receipt:JSON.parse(readFileSync(directory+'/publication.json','utf8'))};
+      const source = JSON.parse(readFileSync(join(directory, 'result.json'), 'utf8'));
+      const firefoxWorker = {status:'verified',ordinal:1,role:'worker',actualBrowser:'firefox',
+        browserVersion:'148.0',engineVersion:'148.0',engine:'firefox',product:'Playwright Firefox',image:'firefox/firefox',
+        build:'firefox-1555',versionSource:'protocol',browserPid:20,launchPid:20};
+      const edgeWorker = {status:'verified',ordinal:1,role:'worker',actualBrowser:'edge', browserVersion:'124.0',
+        engineVersion:'124.0',engine:'chromium',product:'Microsoft Edge',image:'msedge',channel:'msedge',
+        versionSource:'package',browserPid:30,launchPid:30};
+      function addBrowser(run, pair, browser, status, process, offset=0) {
+        const peer = structuredClone(pair);
+        const attempt = peer.attempts[0];
+        attempt.phase = attempt.evidence.key.phase = 'products-000' + (run.browsers.length + 1);
+        attempt.evidence.key.project = attempt.evidence.requestedBrowser = peer.requestedBrowser = browser;
+        attempt.evidence.processes = [process];
+        attempt.status = peer.status = status;
+        attempt.startTime = attempt.evidence.observedAt = new Date(Date.parse(attempt.startTime) + offset).toISOString();
+        peer.passed = status === 'passed';
+        peer.classification = classifyPair(peer);
+        run.browsers.push(browser);
+        run.expected.push({...run.expected[0],project:browser});
+        run.expectedSetup.push({...run.expectedSetup[0],project:'setup-'+browser});
+        run.tests['SM-0000']['setup-'+browser]={...run.tests['SM-0000']['setup-chrome'],requestedBrowser:browser};
+        run.tests['SM-0001'][browser]=peer;
+        return peer;
+      }
+      function another(browser, milliseconds, status, configure=()=>{}) {
+        const run = structuredClone(source);
+        run.operationId = randomUUID();
+        const target = run.tests['SM-0001'].chrome;
+        const attempt = target.attempts[0];
+        const start = new Date(Date.parse(run.startedAt) + milliseconds).toISOString();
+        Object.assign(attempt, {startTime:start,status});
+        Object.assign(attempt.evidence, {requestedBrowser:browser, observedAt:start});
+        Object.assign(attempt.evidence.key, {operationId:run.operationId,project:browser});
+        if (browser === 'firefox') attempt.evidence.processes = [firefoxWorker];
+        Object.assign(target, {requestedBrowser:browser,status,passed:status==='passed'});
+        target.classification=classifyPair(target);
+        run.browsers=[browser];
+        run.expected[0].project=browser;
+        run.expectedSetup[0].project='setup-'+browser;
+        run.tests['SM-0000']={[run.expectedSetup[0].project]:{...run.tests['SM-0000']['setup-chrome'],requestedBrowser:browser}};
+        run.tests['SM-0001']={[browser]:target};
+        configure(run, target, attempt);
+        const path=join(runParent,'run_'+run.operationId);
+        mkdirSync(path);
+        writeFileSync(join(path,'result.json'),JSON.stringify(run));
+        writeFileSync(join(path,'report.md'),'Fixture raw report');
+        return path;
+      }
+      const secondPath=another('firefox',100,'passed');
+      const second=await publishSaved(secondPath,client);
+      const partialPath=another('chrome',50,'failed');
+      const partial=await publishSaved(partialPath,client);
+      const newer=await publishSaved(directory,client);
+      const equal=await publishSaved(another('chrome',50,'passed'),client);
+      const lostPath=another('chrome',200,'passed');
+      client.losePatch=true;
+      const lost=await publishSaved(lostPath,client);
+      const recovered=await publishSaved(lostPath,client);
+      row.data['h9fp9cgh4vemwic8ta0']=false;
+      const foreign=await publishSaved(lostPath,client);
+      const illegal=JSON.parse(readFileSync(join(lostPath,'publication.json'),'utf8'));
+      illegal.writes[0].after['fixture-webkit']=true;
+      writeFileSync(join(lostPath,'publication.json'),JSON.stringify(illegal));
+      let bindingError='';
+      try { await publishSaved(lostPath,client); }
+      catch(error) { bindingError=error.message; }
+      const chronology = {second,partial,newer,equal,lost,recovered,foreign,
+        patches:client.patches.slice(),row:structuredClone(row.data),bindingError};
+      isolateArchives();
+      const next = new TestJuxt('fixture');
+      Object.assign(row.data,snapshot.rows[0].data,{ 'zbh9mbaoyskmwic9xhn':true, 'mo5gkvrwgsgmw9tq2sj':'fixture old Git link' });
+      const mixed = await publishSaved(another('chrome',220,'passed',(run,pair,attempt)=>{
+        const yandex = structuredClone(pair);
+        const extra = yandex.attempts[0];
+        extra.phase = extra.evidence.key.phase = 'products-0002';
+        extra.evidence.key.project = extra.evidence.requestedBrowser = yandex.requestedBrowser = 'yandex';
+        const worker={status:'verified',ordinal:1,role:'worker',actualBrowser:'yandex',browserVersion:'26.11.1.1112',engineVersion:'26.11.0.0',
+          engine:'chromium',product:'Yandex Browser',image:'yandex_browser',versionSource:'package',browserPid:30,launchPid:30};
+        extra.evidence.processes = [worker,{...worker,ordinal:2,role:'native-picker',browserPid:31,launchPid:31}];
+        extra.yandexCompatibility = [{os:'linux',osVersion:'ubuntu 24.04',arch:'x64',playwrightVersion:'1.64.1',browserVersion:'26.11.1.1112'}];
+        yandex.classification = classifyPair(yandex);
+        run.browsers.push('yandex');
+        run.expected.push({...run.expected[0],project:'yandex'});
+        run.expectedSetup.push({...run.expectedSetup[0],project:'setup-yandex'});
+        run.tests['SM-0000']['setup-yandex']={...run.tests['SM-0000']['setup-chrome'],requestedBrowser:'yandex'};
+        run.tests['SM-0001'].yandex=yandex;
+      }),next);
+      const drift=await publishSaved(another('chrome',230,'passed',(_run,_pair,attempt)=>{
+        attempt.evidence.source.expectedSha256=attempt.evidence.source.observedSha256='f'.repeat(64);
+      }),next);
+      const previousProduct = structuredClone(row.data);
+      Object.assign(row, { id:${JSON.stringify(setupEntry.registryRowId)}, data: {...snapshot.rows[0].data, [id]:'SM-0000'} });
+      snapshot.rows.push(structuredClone(row));
+      const setup=await publishSaved(another('chrome',240,'passed',(run,pair,attempt)=>{
+        const file=${JSON.stringify(setupFile)};
+        const sha=${JSON.stringify(setupEntry.sourceSha256)};
+        pair.role='setup';pair.file=file;pair.registryRowId=row.id;
+        attempt.evidence.caseId='SM-0000';attempt.evidence.file=file;
+        attempt.phase=attempt.evidence.key.phase=attempt.evidence.key.project='setup-chrome';
+        attempt.evidence.source.expectedSha256=attempt.evidence.source.observedSha256=sha;
+        run.expected=[];run.expectedProductIds=[];run.executedProductIds=[];
+        run.tests={'SM-0000':{'setup-chrome':pair}};
+      }),next);
+      isolateArchives();
+      const failures = new TestJuxt('fixture');
+      Object.assign(row, structuredClone(snapshot.rows[0]));
+      const editedPath = another('chrome',250,'passed');
+      failures.editJournalOnPatch = true;
+      let documentError='';
+      try { await publishSaved(editedPath,failures); }
+      catch(error) { documentError=error.message; }
+      const pendingDocument = JSON.parse(readFileSync(join(editedPath,'publication.json'),'utf8'));
+      failures.docs[0].markdown = failures.docs[0].markdown.replace('\\nForeign journal edit','');
+      const restoredDocument = await publishSaved(editedPath, failures);
+      failures.editJournalOnPatch = false;
+      failures.ignorePatch = true;
+      const wrongPath=another('chrome',260,'failed');
+      const wrongRow=await publishSaved(wrongPath,failures);
+      const stillWrong=await publishSaved(wrongPath,failures);
+
+      isolateArchives();
+      const simultaneous = new TestJuxt('fixture');
+      Object.assign(row, structuredClone(snapshot.rows[0]));
+      const simultaneousPath = another('chrome',300,'passed',(run,pair)=>{
+        const firefox = structuredClone(pair);
+        const attempt = firefox.attempts[0];
+        attempt.phase = attempt.evidence.key.phase = 'products-0002';
+        attempt.evidence.key.project = attempt.evidence.requestedBrowser = firefox.requestedBrowser = 'firefox';
+        attempt.evidence.processes = [firefoxWorker];
+        attempt.status = firefox.status = 'failed';
+        firefox.passed = false;
+        firefox.classification = classifyPair(firefox);
+        run.browsers.push('firefox');
+        run.expected.push({...run.expected[0],project:'firefox'});
+        run.expectedSetup.push({...run.expectedSetup[0],project:'setup-firefox'});
+        run.tests['SM-0000']['setup-firefox']={...run.tests['SM-0000']['setup-chrome'],requestedBrowser:'firefox'};
+        run.tests['SM-0001'].firefox=firefox;
+      });
+      const simultaneousResult = await publishSaved(simultaneousPath, simultaneous);
+      const simultaneousReplay = await publishSaved(simultaneousPath, simultaneous);
+      const olderChrome = await publishSaved(another('chrome',290,'failed'), simultaneous);
+      const olderEdge = await publishSaved(another('edge',290,'passed',(_run,pair,attempt)=>{
+        attempt.evidence.processes = [{status:'verified',ordinal:1,role:'worker',actualBrowser:'edge', browserVersion:'124.0',
+          engineVersion:'124.0',engine:'chromium',product:'Microsoft Edge',image:'msedge',channel:'msedge',
+          versionSource:'package',browserPid:30,launchPid:30}];
+        pair.classification = classifyPair(pair);
+      }), simultaneous);
+      const simultaneousEvidence = { result:simultaneousResult,replay:simultaneousReplay,olderChrome,olderEdge,
+        patches:simultaneous.patches,date:row.data[at],status:row.data[status] };
+      const newTransport = () => {
+        isolateArchives();
+        Object.assign(row, structuredClone(snapshot.rows[0]));
+        return new TestJuxt('fixture');
+      };
+      const operationOf = path => path.slice(-36);
+      const chromeColumn = 'h9fp9cgh4vemwic8ta0', edgeColumn = 'or803vmrspmwic9023';
+      const journalOf = (transport, path) => transport.docs.find(doc => doc.markdown.includes('Operation ID: ' + operationOf(path)));
+
+      const lostHistory = newTransport();
+      await publishSaved(another('chrome',0,'passed'), lostHistory);
+      const newestHistory = another('chrome',200,'passed');
+      await publishSaved(newestHistory, lostHistory);
+      await publishSaved(another('firefox',300,'passed'), lostHistory);
+      const editedJournal = journalOf(lostHistory, newestHistory);
+      const priorText = editedJournal.markdown;
+      editedJournal.markdown += '\\nForeign journal edit';
+      const olderFailurePath = another('chrome',150,'failed');
+      const priorWriteCount = lostHistory.patches.length;
+      const blockedFailure = await publishSaved(olderFailurePath, lostHistory);
+      const failureDuring = { state:blockedFailure.pairs[0].state, mark:row.data[chromeColumn],
+        writes:lostHistory.patches.length-priorWriteCount };
+      editedJournal.markdown = priorText;
+      const failureRecovery = await publishSaved(olderFailurePath, lostHistory);
+
+      row.data[chromeColumn] = true;
+      const syntheticReceiptPath = another('chrome',250,'passed');
+      const noOp = await publishSaved(syntheticReceiptPath, lostHistory);
+      const file = join(syntheticReceiptPath, 'publication.json');
+      const emptyReceipt = JSON.parse(readFileSync(file, 'utf8'));
+      const before = await lostHistory.inspectResult({id:'SM-0001',uuid:row.id}, emptyReceipt.columns);
+      before.values[chromeColumn] = true;
+      emptyReceipt.writes = [{before,after:{[chromeColumn]:true},confirmed:true}];
+      emptyReceipt.pairs[0].state = 'confirmed';
+      writeFileSync(file, JSON.stringify(emptyReceipt));
+      let invalidError = '', cliError = '', invalidCalls = 0, tokenReads = 0;
+      lostHistory.watchReport = () => { invalidCalls++; };
+      try { await publishSaved(syntheticReceiptPath, lostHistory); } catch(error) { invalidError=error.message; }
+      lostHistory.watchReport = undefined;
+
+      const finalEdit = newTransport();
+      const oldFinalPath = another('chrome',0,'passed');
+      await publishSaved(oldFinalPath, finalEdit);
+      await publishSaved(another('chrome',200,'passed'), finalEdit);
+      let finalReads = 0;
+      finalEdit.watchReport = operation => {
+        if (operation === operationOf(oldFinalPath) && ++finalReads === 3) row.data[chromeColumn] = false;
+      };
+      const final = await publishSaved(oldFinalPath, finalEdit);
+      const finalState = { state:final.pairs[0].state, unresolved:Object.keys(final.deferred).length,
+        mark:row.data[chromeColumn], writes:finalEdit.patches.length };
+
+      snapshot.rows[0].data[chromeColumn] = false;
+      const lostBlankHistory = newTransport();
+      const blankDonor = another('chrome',300,'failed',(run,pair)=>addBrowser(run,pair,'firefox','passed',firefoxWorker));
+      await publishSaved(blankDonor, lostBlankHistory);
+      const blankJournal = journalOf(lostBlankHistory, blankDonor);
+      const blankText = blankJournal.markdown;
+      blankJournal.markdown += '\\nForeign journal edit';
+      const olderPassPath = another('chrome',290,'passed');
+      const blockedPass = await publishSaved(olderPassPath, lostBlankHistory);
+      const blockedEdge = await publishSaved(another('edge',290,'passed',(_run,pair,attempt)=>{
+        attempt.evidence.processes = [edgeWorker];
+        pair.classification = classifyPair(pair);
+      }), lostBlankHistory);
+      const blankDuring = { state:blockedPass.pairs[0].state, mark:row.data[chromeColumn], date:row.data[at],
+        status:row.data[status], edges:blockedEdge.pairs[0].state, writes:lostBlankHistory.patches.slice(1) };
+      blankJournal.markdown = blankText;
+      const blankRecovery = await publishSaved(olderPassPath, lostBlankHistory);
+      snapshot.rows[0].data[chromeColumn] = null;
+
+      const own = newTransport();
+      const ownPath = another('chrome',300,'passed',(run,pair)=>{
+        addBrowser(run,pair,'firefox','failed',firefoxWorker);
+        addBrowser(run,pair,'edge','passed',edgeWorker,-10);
+      });
+      row.data[edgeColumn] = false;
+      const ownFirst = await publishSaved(ownPath, own);
+      row.data[edgeColumn] = null;
+      const ownRetry = await publishSaved(ownPath, own);
+      const ownEvidence = { first:ownFirst.pairs.map(item=>item.state), replay:ownRetry.pairs.map(item=>item.state),
+        writes:own.patches, date:row.data[at], status:row.data[status] };
+
+      const late = newTransport();
+      const compatibility = {os:'linux',osVersion:'ubuntu 24.04',arch:'x64',playwrightVersion:'1.64.1',browserVersion:'26.11.1.1112'};
+      yandexCatalog = [{status:'compatible',...compatibility,evidence:['fixture local allowance']}];
+      let schemaCalls = 0;
+      late.checkSchema = () => { if (++schemaCalls === 2) yandexCatalog=[]; };
+      const lateResult = await publishSaved(another('chrome',350,'passed',(run,pair)=>{
+        const process = {status:'verified',ordinal:1,role:'worker',actualBrowser:'yandex',browserVersion:compatibility.browserVersion,
+          engineVersion:'26.11.0.0',engine:'chromium',product:'Yandex Browser',image:'yandex_browser',
+          versionSource:'package',browserPid:30,launchPid:30};
+        const yandex = addBrowser(run,pair,'yandex','failed',process,20);
+        yandex.attempts[0].yandexCompatibility = [compatibility];
+        yandex.classification = classifyPair(yandex);
+      }),late);
+      const lateEvidence = { pairs:lateResult.pairs.map(item=>item.state), writes:late.patches };
+
+      const fresh = newTransport();
+      await publishSaved(another('chrome',0,'passed'), fresh);
+      const unavailable = another('chrome',200,'passed');
+      await publishSaved(unavailable, fresh);
+      journalOf(fresh, unavailable).markdown += '\\nForeign journal edit';
+      const older = await publishSaved(another('chrome',150,'failed'), fresh);
+      const olderEvidence = {state:older.pairs[0].state,mark:row.data[chromeColumn],writes:fresh.patches.length};
+      const freshArchive = () => another('chrome',400,'failed', run => {
+        run.startedAt='2026-11-30T10:00:00.350Z';
+        run.registry.exportedAt=snapshot.exportedAt;
+      });
+      row.updatedAt='2026-11-30T10:00:00.210Z';
+      snapshot.rows[0]=structuredClone(row);
+      snapshot.exportedAt='2026-11-30T10:00:00.210Z';
+      const equalSnapshot = await publishSaved(freshArchive(), fresh);
+      row.updatedAt='2026-11-30T10:00:00.215Z';
+      snapshot.exportedAt='2026-11-30T10:00:00.300Z';
+      const staleRow = await publishSaved(freshArchive(), fresh);
+      snapshot.rows[0]=structuredClone(row);
+      const updated = await publishSaved(freshArchive(), fresh);
+      const freshEvidence = {older:olderEvidence, equal:equalSnapshot.pairs[0].state, stale:staleRow.pairs[0].state,
+        updated:updated.pairs[0].state, patch:fresh.patches.slice(2), mark:row.data[chromeColumn]};
+
+      const envPath = ${JSON.stringify(new URL('../runner/env.ts', import.meta.url).pathname)};
+      const env = {...await import(envPath)};
+      mock.module(envPath, () => ({ ...env, RUN_RUNS:dirname(syntheticReceiptPath), loadNativeJuxtToken() {
+        tokenReads++; throw Error('Fixture token access');
+      }}));
+      const { main } = await import(${JSON.stringify(new URL('../runner/run.ts', import.meta.url).pathname)});
+      try { await main(['--resume-publication',operationOf(syntheticReceiptPath)]); }
+      catch(error) { cliError=error.message; }
+      const review = {failureDuring, failureRecovery:failureRecovery.pairs[0].state, blankDuring,
+        blankRecovery:blankRecovery.pairs[0].state, noOp:noOp.pairs[0].state, invalidError, invalidCalls, tokenReads, cliError,
+        finalState, ownEvidence, lateEvidence, freshEvidence };
+      console.log(JSON.stringify({...initial, chronology, mixed, drift, previousProduct, setup, nextPatches:next.patches,
+        documentError,pendingDocument,restoredDocument,wrongRow,stillWrong,failedPatches:failures.patches,simultaneousEvidence,review}));
+    `);
+    const hashes = artifactHashes(dir);
+    const proc = Bun.spawnSync([process.execPath, '--no-env-file', script], {
+      env: { PATH: process.env.PATH, R7_NO_DOTENV: '1', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' },
+    });
+    expect(proc.exitCode, proc.stderr.toString()).toBe(0);
+    const observed = JSON.parse(proc.stdout.toString().trim().split('\n').at(-1)!);
+    expect(observed.patches).toEqual([{ h9fp9cgh4vemwic8ta0: true, bs7lyrjmz0mmw9tpbvj: '2026-11-30T10:00:00.010Z', qa94f4huiq8mw9toztj: 'Работает' }]);
+    expect(observed.first).toMatchObject({ confirmed: 1 });
+    expect(observed.replay).toEqual(observed.first);
+    expect(observed.docs).toBe(1);
+    expect(observed.receipt).toMatchObject({ schemaVersion: 2, ...hashes, pairs: [{
+      id: 'SM-0001', uuid: entry.registryRowId, browser: 'chrome', state: 'confirmed', value: true,
+    }] });
+    const { chronology } = observed;
+    expect(chronology.second.confirmed).toBe(1);
+    expect(chronology.partial.pairs[0]).toMatchObject({ state: 'confirmed', value: false, outcome: 'failed' });
+    expect(chronology.newer.pairs[0].state).toBe('newer');
+    expect(chronology.equal.pairs[0].state).toBe('conflict');
+    expect(chronology.lost.pairs[0].state).toBe('deferred');
+    expect(chronology.recovered.pairs[0].state).toBe('confirmed');
+    expect(chronology.foreign.pairs[0].state).toBe('conflict');
+    expect(chronology.patches).toHaveLength(4);
+    expect(chronology.patches[1]).toEqual({ l80kuax8h4nmwic99l4: true,
+      bs7lyrjmz0mmw9tpbvj: '2026-11-30T10:00:00.110Z', qa94f4huiq8mw9toztj: 'Работает' });
+    expect(chronology.patches[2]).toEqual({ h9fp9cgh4vemwic8ta0: false });
+    expect(chronology.row.l80kuax8h4nmwic99l4).toBe(true);
+    expect(chronology.row.h9fp9cgh4vemwic8ta0).toBe(false);
+    expect(chronology.bindingError).toContain('publication.json');
+    expect(observed.mixed.pairs).toMatchObject([
+      { browser:'chrome',state:'confirmed' }, { browser:'yandex',state:'deferred',reason:expect.stringMatching(/каталог Яндекса/) },
+    ]);
+    expect(observed.drift.pairs[0]).toMatchObject({ state:'deferred',reason:expect.stringMatching(/байты/) });
+    expect(observed.previousProduct).toMatchObject({ zbh9mbaoyskmwic9xhn:true, mo5gkvrwgsgmw9tq2sj:'fixture old Git link' });
+    expect(observed.setup.pairs).toMatchObject([{ id:'SM-0000',role:'setup',browser:'chrome',state:'confirmed' }]);
+    expect(observed.nextPatches).toHaveLength(2);
+    expect(observed.documentError).toContain('Изменилось содержимое журнала');
+    expect(observed.pendingDocument).toMatchObject({ published:false, writes:[{confirmed:false}] });
+    expect(observed.restoredDocument.confirmed).toBe(1);
+    expect(observed.wrongRow.pairs[0]).toMatchObject({ state:'deferred',reason:expect.stringMatching(/при перечитывании/) });
+    expect(observed.stillWrong.pairs[0].state).toBe('deferred');
+    expect(observed.failedPatches).toHaveLength(2);
+    const simultaneous = observed.simultaneousEvidence;
+    expect(simultaneous.result.pairs).toMatchObject([
+      { browser:'chrome',state:'confirmed',value:true,endedAt:'2026-11-30T10:00:00.310Z' },
+      { browser:'firefox',state:'confirmed',value:false,endedAt:'2026-11-30T10:00:00.310Z' },
+    ]);
+    expect(simultaneous.replay).toEqual(simultaneous.result);
+    expect(simultaneous.olderChrome.pairs[0].state).toBe('newer');
+    expect(simultaneous.olderEdge.pairs[0].state).toBe('confirmed');
+    expect(simultaneous.patches).toEqual([
+      { h9fp9cgh4vemwic8ta0:true, l80kuax8h4nmwic99l4:false }, { or803vmrspmwic9023:true },
+    ]);
+    expect([simultaneous.date, simultaneous.status]).toEqual([null, null]);
+    expect(observed.review).toMatchObject({
+      failureDuring: { state:'deferred', mark:true, writes:0 }, failureRecovery:'newer',
+      blankDuring: { state:'deferred', mark:false, date:null, status:null, edges:'confirmed', writes:[{or803vmrspmwic9023:true}] },
+      blankRecovery:'newer', noOp:'deferred', invalidError:expect.stringMatching(/publication\.json/),
+      invalidCalls:0, tokenReads:0, cliError:expect.stringMatching(/publication\.json/),
+      finalState:{state:'conflict',unresolved:1,mark:false,writes:2},
+      ownEvidence:{first:['confirmed','confirmed','conflict'],replay:['confirmed','confirmed','confirmed'],
+        writes:[{h9fp9cgh4vemwic8ta0:true,l80kuax8h4nmwic99l4:false},{or803vmrspmwic9023:true}],date:null,status:null},
+      lateEvidence:{pairs:['confirmed','deferred'],writes:[{h9fp9cgh4vemwic8ta0:true,
+        bs7lyrjmz0mmw9tpbvj:'2026-11-30T10:00:00.360Z',qa94f4huiq8mw9toztj:'Работает'}]},
+      freshEvidence:{older:{state:'deferred',mark:true,writes:2},equal:'deferred',stale:'deferred',updated:'confirmed',
+        mark:false,patch:[{h9fp9cgh4vemwic8ta0:false,bs7lyrjmz0mmw9tpbvj:'2026-11-30T10:00:00.410Z',
+          qa94f4huiq8mw9toztj:'Упал'}]},
+    });
+    expect(artifactHashes(dir)).toEqual(hashes);
+  });
+});
 
 test('a repeated full attempt key in outside-plan diagnostics invalidates a strict pass', async () => {
   const result = await classifierResult();

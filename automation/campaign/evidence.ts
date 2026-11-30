@@ -113,7 +113,9 @@ export function readCampaignSavedResult(root: string, path: string) {
   const dir = dirname(absolute), runs = realpathSync(join(root, 'private/runs/run'));
   if (dirname(dir) !== runs || basename(absolute) !== 'result.json') throw Error('Требуется исходный result.json в каталоге прогона Runner.');
   if (realpathSync(join(dir, 'report.md')) !== join(dir, 'report.md')) throw Error('Требуется исходный report.md в каталоге прогона Runner.');
-  return { dir, ...readPublishableArchive(dir) };
+  const saved = readPublishableArchive(dir);
+  if (saved.kind !== 'legacy') throw Error('Публикация результата v2 в кампании пока недоступна.');
+  return { dir, ...saved };
 }
 export function readEvidence(root: string, path: string, sources: RunSource[]) {
   const { dir, result, publication } = readCampaignSavedResult(root, path);

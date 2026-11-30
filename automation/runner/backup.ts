@@ -50,7 +50,7 @@ export async function readSnapshotPair(directory: string, secretValues?: readonl
   return pair;
 }
 
-async function readVerifiedPair(directory: string): Promise<SnapshotPair> {
+export async function readVerifiedPair(directory: string): Promise<SnapshotPair> {
   const pair = await readSnapshotPair(directory);
   for (const [name, snapshot] of [['input', pair.input], ['web-pc', pair.webPc]] as const) {
     if (await readFile(join(directory, name + '.md'), 'utf8') !== snapshotMarkdown(snapshot)) {

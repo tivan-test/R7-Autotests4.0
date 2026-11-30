@@ -526,6 +526,29 @@ test('resume attaches screenshots to an existing report created by the previous 
   } finally { f.cleanup(); }
 });
 
+test('resume verifies an exact legacy imported diff without images or cleanup', async () => {
+  const f = fixture();
+  try {
+    const path = join(f.dir,'result.json');
+    const result = JSON.parse(readFileSync(path,'utf8')) as RunResult;
+    result.tests['SM-0002'].chromium.attempts[0].error = 'Fixture comparison\n- Expected  - 1\n+ Received  + 3';
+    writeFileSync(path,JSON.stringify(result));
+    await publishSaved(f.dir,f.client);
+    const imported = initialDiffReadback(journalBody(result,undefined,false,true))!;
+    const files = ['result.json','report.md','publication.json'];
+    const before = files.map(file => readFileSync(join(f.dir,file)));
+    const doc = f.client.docs[0];
+    doc.markdown = imported;
+    expect(await publishSaved(f.dir,f.client)).toMatchObject({historical:true,confirmed:0});
+    expect(doc.markdown).toBe(imported);
+    expect(f.client.docs).toHaveLength(1);
+    expect(f.client.imageWrites).toBe(0);
+    expect(files.map(file => readFileSync(join(f.dir,file)))).toEqual(before);
+    doc.markdown = imported.replace('Received  + 3','Received  + 7');
+    await expect(publishSaved(f.dir,f.client)).rejects.toThrow('Изменилось содержимое');
+  } finally { f.cleanup(); }
+});
+
 test('Juxt returns Markdown escapes inside ordinary report identifiers as text in plain and illustrated journals', () => {
   const label = 'TEST\\_Анонс\\_38';
   const literal = 'TEST\\\\\\_файл';
@@ -654,10 +677,12 @@ class FilteredRegistry extends Fixture {
   scans=0;
   constructor() {
     super();
-    for (const row of this.table) Object.assign(row.data,{[at]:null,[chrome]:null,[status]:null});
+    for (const row of this.table) Object.assign(row.data,{[at]:null,[status]:null},
+      Object.fromEntries(Object.values(registryBrowsers).map(id => [id, null])));
   }
   filtered?: (page:Args)=>unknown;
   protected override async requestTool<T>(name:string,args:Args):Promise<T> {
+    if (name==='datatable_get_schema') return {documentId:3282,columns:registryColumns} as T;
     if(name!=='datatable_get_rows') return super.requestTool<T>(name,args);
     if(!args.filters) {this.scans++;return super.requestTool<T>(name,args);}
     this.filters++;
@@ -666,33 +691,93 @@ class FilteredRegistry extends Fixture {
     expect(args.limit).toBe(2);
     const [filter]=JSON.parse(String(args.filters));
     expect(filter).toEqual({columnId:idField,operator:'equals',value:'SM-0003'});
-    const matches=this.table.filter(r=>r.data[idField]===filter.value);
+    const columns=JSON.parse(String(args.columns)) as string[];
+    const matches=this.table.filter(r=>r.data[idField]===filter.value)
+      .map(row=>({...row,data:Object.fromEntries(columns.map(column=>[column,row.data[column]]))}));
     const page={documentId:3282,offset:0,limit:2,hasMore:matches.length>2,rows:matches.slice(0,2)};
     return (this.filtered ? this.filtered(page) : page) as T;
   }
 }
-test('fresh filtered registry reads follow the matching UUID across reorder and a concurrent newer result',async()=>{
-  const client=new FilteredRegistry(),row=client.table.find(r=>r.data[idField]==='SM-0003')!;
-  const update={id:'SM-0003',uuid:row.id,at:start,browsers:{chromium:false}};
-  row.data[at]='2026-11-24T10:00:00Z';
-  expect(await client.inspectResult(update)).toBe('pending');
-  client.table.reverse();
-  await expect(client.record(update,async()=>{row.data[at]='2026-11-26T10:00:00Z';})).resolves.toBe('newer');
+const registryBrowsers = { chrome, edge: 'or803vmrspmwic9023', firefox: 'l80kuax8h4nmwic99l4',
+  webkit: 'fixture-webkit', yandex: 'yy3148d64krmwica4ul', chromium: 'fixture-chromium' };
+const registryColumns = [
+  { id: idField, name: 'ID', type: 'text' },
+  { id: at, name: 'Последняя проверка', type: 'datetime' },
+  { id: status, name: 'Фактический прогон', type: 'select', options: ['Упал', 'Работает'] },
+  ...['Chrome', 'Edge', 'Firefox', 'WebKit', 'Yandex', 'Chromium'].map((name, index) =>
+    ({ id: Object.values(registryBrowsers)[index], name, type: 'boolean' })),
+  { id: 'zbh9mbaoyskmwic9xhn', name: 'Safari', type: 'boolean' },
+  { id: 'mo5gkvrwgsgmw9tq2sj', name: 'Git code', type: 'url' },
+];
+
+test('registry schema pins all six canonical columns and refuses ambiguous or foreign schemas', async () => {
+  class SchemaFixture extends RunJuxt {
+    constructor(readonly columns: object[], readonly doc = 3282) { super('fixture'); }
+    protected override async requestTool<T>(tool: string, args: Args) {
+      expect(tool).toBe('datatable_get_schema');
+      expect(args.documentId).toBe(3282);
+      return { documentId: this.doc, columns: this.columns } as T;
+    }
+  }
+  expect(await new SchemaFixture(registryColumns).checkRegistry()).toEqual(registryBrowsers);
+  for (const columns of [
+    registryColumns.filter(column => column.name !== 'WebKit'),
+    [...registryColumns, { id: 'other', name: 'WebKit', type: 'text' }],
+    [...registryColumns, { id: registryBrowsers.chromium, name: 'Other', type: 'text' }],
+    registryColumns.map(column => column.name === 'Фактический прогон' ? { ...column, options: ['Работает'] } : column),
+    registryColumns.map(column => column.name === 'Chrome' ? { ...column, id: 'unexpected-chrome' } : column),
+  ]) await expect(new SchemaFixture(columns).checkRegistry()).rejects.toThrow();
+  await expect(new SchemaFixture(registryColumns, 3288).checkRegistry()).rejects.toThrow();
+});
+
+test('a dynamic browser cannot take the known Git code column', async () => {
+  for (const browser of ['WebKit', 'Chromium']) {
+    class HijackedSchema extends RunJuxt {
+      protected override async requestTool<T>(tool: string) {
+        expect(tool).toBe('datatable_get_schema');
+        return { documentId:3282, columns:registryColumns.filter(col => col.name !== browser)
+          .map(col => col.name === 'Git code' ? {...col,name:browser,type:'boolean'} : col) } as T;
+      }
+    }
+    await expect(new HijackedSchema('fixture').checkRegistry()).rejects.toThrow();
+  }
+});
+for (const guarded of [false, true]) {
+  test(`fresh registry reads refuse an edit before PATCH with guard=${guarded}`, async () => {
+    const client = new FilteredRegistry(), row = client.table.find(r => r.data[idField] === 'SM-0003')!;
+    const target = {id:'SM-0003', uuid:row.id};
+    const initial = await client.inspectResult(target, registryBrowsers);
+    const changed = '2026-11-26T10:00:00.000Z';
+    const foreign = async () => { row.data[at] = changed; };
+    client.table.reverse();
+    if (!guarded) await foreign();
+    await expect(client.record({ ...target, schema: registryBrowsers, before: initial,
+      after: { [registryBrowsers.webkit]: false } }, guarded ? foreign : undefined)).rejects.toThrow('изменилась перед записью');
+    expect(row.data[at]).toBe(changed);
+    expect(row.data[registryBrowsers.webkit]).toBeNull();
+    expect(client.filters).toBe(2);
+    expect(client.scans).toBe(0);
+    expect(client.writes).toEqual([]);
+  });
+}
+
+test('historical registry reads continue to confirm old Chrome values without writing', async () => {
+  const client = new FilteredRegistry(), row = client.table.find(r=>r.data[idField]==='SM-0003')!;
+  const update = { id:'SM-0003', uuid:row.id, at:start, browsers:{chromium:false} };
+  Object.assign(row.data, {[at]:start,[status]:'Упал',[chrome]:false});
+  expect(await client.inspectHistoricalResult(update)).toBe('confirmed');
+  row.data[chrome] = true;
+  expect(await client.inspectHistoricalResult(update)).toBe('pending');
   expect(client.writes).toEqual([]);
-  Object.assign(row.data,{[at]:start,[status]:'Упал',[chrome]:false});
-  expect(await client.inspectResult(update)).toBe('confirmed');
-  row.data[chrome]=true;
-  expect(await client.inspectResult(update)).toBe('pending');
-  expect(client.filters).toBe(5);expect(client.scans).toBe(0);
 });
 test('filtered duplicate IDs, changed row identities and absent rows never receive a write',async()=>{
   for(const mode of ['duplicate','wrong uuid','absent']) {
     const client=new FilteredRegistry(),row=client.table.find(r=>r.data[idField]==='SM-0003')!;
-    const update={id:'SM-0003',uuid:row.id,at:start,browsers:{chromium:true}};
+    const update={id:'SM-0003',uuid:row.id};
     if(mode==='duplicate') client.table.push({id:operationId,data:{...row.data}});
     if(mode==='wrong uuid')row.id=operationId;
     if(mode==='absent')client.table=client.table.filter(r=>r!==row);
-    await expect(client.record(update)).rejects.toThrow('UUID');
+    await expect(client.inspectResult(update, registryBrowsers)).rejects.toThrow('UUID');
     expect(client.writes).toEqual([]);expect(client.filters).toBe(1);
   }
 });
@@ -712,7 +797,7 @@ test('unsupported filters, wrong page or foreign rows fall back to the complete 
     const update={id:'SM-0003',uuid:row.id,at:start,browsers:{chromium:true}};
     client.filtered=fault;
     row.data[at]='2026-11-26T10:00:00Z';
-    expect(await client.record(update)).toBe('newer');
+    expect(await client.inspectHistoricalResult(update)).toBe('newer');
     expect(client.writes).toEqual([]);expect(client.filters).toBe(1);expect(client.scans).toBe(1);
   }
 });

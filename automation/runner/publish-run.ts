@@ -1,14 +1,25 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import { redact, RUN_RUNS } from './env';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, statSync,
+  unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { sourceUuidFromSpec, webPcTests } from '../catalog/entries';
+import { readVerifiedPair, SNAPSHOT_ROOT } from './backup';
+import { phaseCodeRevision } from './browser-evidence';
+import { compatibleYandexTuple, parseYandexCompatibility, sameYandexTuple } from './browser-environment';
+import type { BrowserId } from './browsers';
+import { redact, ROOT, RUN_RUNS } from './env';
 import { redactor } from './export-redaction';
 import { isRowId, JuxtAccessDenied, juxtToken } from './juxt';
-import { type Browser, journalUrl, type RunJuxt, type RunUpdate } from './juxt-run';
+import { type HistoricalBrowser, journalUrl, type RunJuxt, type HistoricalRunUpdate, registryBrowserColumn,
+  registryIdField, registryStatusField, registryTimeField, registryValue, validRegistrySchema, matchesRegistryValues,
+  type RegistryRow, type RegistrySchema, type RegistryValues } from './juxt-run';
 import { journalDocument, initialDiffReadback } from './journal-document';
-import { writeAtomic, type RunResult } from './run-result';
-import { browserNames } from './selection';
-import { attemptFactLabel, isVersion2, isVersion2Attempt, isVersion2Pair, pairFactLabel, pairSummary, readSavedResult } from './saved-run-result';
+import { writeAtomic, type Attempt, type RunResult } from './run-result';
+import { acquireRunLock } from './run-lock';
+import { browserNames, isSetupProjectName } from './selection';
+import { attemptFactLabel, browserCheckbox, isVersion2, isVersion2Attempt, isVersion2Pair, pairFactLabel, pairSummary, readSavedResult,
+  type BrowserResultV2, type PairOutcome, type RunResultV2 } from './saved-run-result';
 
 export function savedRunDirectory(operationId: string): string {
   if (!isRowId(operationId)) throw Error('--resume-publication ожидает UUID операции.');
@@ -25,6 +36,15 @@ const clean = (value: string) => redactor([juxtToken()])(redact(value)).replace(
 const nameOf = (date: string) => new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short',
 }).format(new Date(date)).replace(',', '');
+
+function numberedAttemptPng(file: string, attempt: Attempt, modern: boolean) {
+  const attachment = /^(?:phases\/([^/]+)\/)?attachments\/\d+-(\d+)-\d+\.png$/.exec(file);
+  if (!attachment) return false;
+  const [, phase, number] = attachment;
+  if (!modern) return phase === undefined;
+  return isVersion2Attempt(attempt) && Number(number) === attempt.number &&
+    (phase === undefined || phase === attempt.phase && (isSetupProjectName(phase) || /^products-\d{4,}$/.test(phase)));
+}
 
 export function journalBody(result: RunResult, images?: Map<string, string>, legacy = false, importedDiff = false, omitCleanup = false, repeatImages = false): string {
   const v2 = isVersion2(result) ? result : undefined;
@@ -59,21 +79,31 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
     for (const browser of v2 ? [] : browserNames.filter(browser => !result.browsers.includes(browser)))
       lines.push(browser + ' — не запускался.');
   }
-  if (v2) lines.push(
-    `Код выхода Playwright — ${v2.playwrightExitCode ?? 'недоступен'}. Сигнал — ${clean(v2.signal ?? 'нет')}.`,
-    v2.publicationState === 'local' ? 'Публикация — локальный прогон.' : 'Публикация отложена до поддержки формата v2 в Juxt.');
+  if (v2) {
+    lines.push(`Код выхода Playwright — ${v2.playwrightExitCode ?? 'недоступен'}. Сигнал — ${clean(v2.signal ?? 'нет')}.`);
+    for (const [label, pairs] of [['План продукта', v2.expected], ['План подготовки', v2.expectedSetup]] as const) {
+      lines.push('', `## ${label}`, '', ...(pairs.length
+        ? pairs.map(pair => `- ${clean(pair.id)} · ${clean(pair.project)} · ${clean(pair.file)}`)
+        : ['Пары отсутствуют.']));
+    }
+  }
   if (result.codeRevision) lines.push('', `${v2 ? 'Кандидат редакции' : 'Версия'}: [${result.codeRevision.slice(0, 7)}](https://github.com/tivan-test/R7-Autotests4.0/commit/${result.codeRevision}).`);
   lines.push('', '## Результаты', '');
   for (const { id, project, test } of entries) {
-    if (v2 && isVersion2Pair(test)) lines.push(`- ${clean(test.title)} · ${clean(project)} — ${clean(pairFactLabel(test))}`);
+    if (v2 && isVersion2Pair(test)) lines.push(`- ${clean(id)} · ${clean(test.title)} · ${clean(project)} — ${clean(pairFactLabel(test))}`);
     else lines.push(`- ${clean(test.title)} · ${project} — ${labels[test.status]}${!legacy && test.role === 'product' && !result.executedProductIds.includes(id) ? ', не запускался' : ''}${test.flaky ? ' после повтора' : ''}.`);
   }
   for (const { id, project, test } of entries.filter(({ test }) => v2 || !test.passed || test.flaky)) {
     lines.push('', `### ${clean(test.title)} · ${v2 ? clean(project) : project}`);
     if (test.reason) lines.push('', clean(test.reason));
+    let local = v2 ? 0 : test.shots.filter(file => !images?.has(file)).length;
     for (const attempt of test.attempts.filter(a => v2 || a.status !== 'passed')) {
       lines.push('', `**Попытка ${attempt.number}:** ${labels[attempt.status]}.`);
-      if (v2 && isVersion2Attempt(attempt)) lines.push('', clean(attemptFactLabel(attempt)));
+      if (v2 && isVersion2Attempt(attempt)) {
+        lines.push('', clean(attemptFactLabel(attempt)));
+        const fact = attempt.evidence;
+        if (fact) lines.push('', `SHA-256 сценария — ${fact.source.status === 'verified' ? fact.source.observedSha256 : 'не подтверждён'}. Редакция — ${fact.revision.confirmed ?? 'не подтверждена'}.`);
+      }
       if (attempt.step) lines.push('', `Шаг: ${clean(attempt.step)}`);
       if (attempt.expectation || test.expectation) lines.push('', `Ожидание: ${clean(attempt.expectation || test.expectation!)}`);
       if (attempt.error) {
@@ -84,11 +114,12 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
       }
       if (!omitCleanup) for (const error of attempt.cleanupErrors ?? []) lines.push('', 'Ошибка очистки: ' + clean(error));
       for (const file of attempt.artifacts) {
-        const image = images?.get(file);
+        const image = v2 && (test.outsidePlan || attempt.status === 'passed' || !test.shots.includes(file) ||
+          !numberedAttemptPng(file, attempt, true)) ? undefined : images?.get(file);
         if (image) appendImage(image, `${clean(id)} · ${clean(project)} · попытка ${attempt.number}`);
+        else if (v2 && test.shots.includes(file)) local++;
       }
     }
-    const local = test.shots.filter(file => !images?.has(file)).length;
     if (local) lines.push('', `Скриншоты в локальном HTML-отчёте: ${local}.`);
   }
   for (const prep of result.preparation ?? []) {
@@ -103,16 +134,16 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
   return lines.join('\n');
 }
 
-export function completedRows(result: RunResult): RunUpdate[] {
+export function historicalCompletedRows(result: RunResult): HistoricalRunUpdate[] {
   if (isVersion2(result)) return [];
-  const updates: RunUpdate[] = [];
+  const updates: HistoricalRunUpdate[] = [];
   for (const [id, projects] of Object.entries(result.tests)) {
-    const browsers: RunUpdate['browsers'] = {};
+    const browsers: HistoricalRunUpdate['browsers'] = {};
     let ended = -Infinity;
     let uuid: string | undefined;
     for (const [project, test] of Object.entries(projects)) {
       if (test.outsidePlan || !complete(test.status)) continue;
-      const browser = project === 'setup' && id === result.setupId ? 'chromium' : project as Browser;
+      const browser = project === 'setup' && id === result.setupId ? 'chromium' : project as HistoricalBrowser;
       const planned = project === 'setup' ? id === result.setupId : result.expected.some(p => p.id === id && p.project === project && p.file === test.file);
       const last = test.attempts.at(-1);
       if (!planned || !browserNames.includes(browser) || !last || last.status !== test.status || !isRowId(test.registryRowId) ||
@@ -132,11 +163,11 @@ function reportImages(dir: string, result: RunResult): Map<string, string> {
   const images = new Map<string, string>();
   const root = realpathSync(dir);
   const selected = new Set<string>();
+  const modern = isVersion2(result);
   for (const projects of Object.values(result.tests)) for (const test of Object.values(projects)) {
     if (test.outsidePlan || (test.passed && !test.flaky)) continue;
     for (const attempt of test.attempts.filter(a => a.status !== 'passed')) for (const file of attempt.artifacts) {
-      if (!/^attachments\/\d+-\d+-\d+\.png$/.test(file) || !test.shots.includes(file) || images.has(file)) continue;
-      selected.add(file);
+      if (test.shots.includes(file) && numberedAttemptPng(file, attempt, modern)) selected.add(file);
     }
   }
   for (const prep of result.preparation ?? []) {
@@ -157,14 +188,18 @@ function reportImages(dir: string, result: RunResult): Map<string, string> {
 }
 
 export function expectedReportBodies(dir: string, result: RunResult, complete = false) {
-  const images=reportImages(dir,result);
+  return reportBodies(result, reportImages(dir, result), complete);
+}
+
+function reportBodies(result: RunResult, images: Map<string, string>, complete: boolean) {
   const plain=journalBody(result);
   const illustrated=journalBody(result,images);
+  if (isVersion2(result)) return [...new Set(complete ? [illustrated] : [plain, illustrated])];
   // Read-only campaign audits must still recognize complete historical journals.
   const oldText = journalBody(result, undefined, true);
   const bodies = complete ? [illustrated, journalBody(result, images, false, false, false, true), ...(!images.size ? [oldText] : [])]
     : [plain, illustrated, oldText, ...imageCompatibilityBodies(result, images)];
-  return [...new Set(isVersion2(result) ? bodies : [...bodies, ...bodies.map(historicalJournal)])];
+  return [...new Set([...bodies, ...bodies.map(historicalJournal)])];
 }
 
 function historicalJournal(body: string) {
@@ -183,98 +218,626 @@ function cleanupCompatibilityBodies(result: RunResult, images: Map<string, strin
     journalBody(result, images, false, false, true, true),
     journalBody(result, undefined, true, false, true)];
 }
-type Publisher = Pick<RunJuxt, 'checkRegistry' | 'findReport' | 'createReport' | 'completeReportImages' | 'record'>;
+function legacyImportedBodies(result: RunResult, allowMissingCleanup = false) {
+  const sources = [journalBody(result, undefined, false, true)];
+  if (allowMissingCleanup) sources.push(journalBody(result, undefined, false, true, true), journalBody(result, undefined, true, true, true));
+  return [...sources, ...sources.map(historicalJournal)].flatMap(source => {
+    const body = initialDiffReadback(source);
+    return body ? [body] : [];
+  });
+}
+export function findCompletedRunReport(client: Pick<RunJuxt, 'findReport'>, dir: string, result: RunResult) {
+  const images = reportImages(dir, result);
+  // The historical importer already decoded the text. Compare its output separately.
+  const imported = !isVersion2(result) && !images.size && !cleanupCompatibilityBodies(result, images).length
+    ? legacyImportedBodies(result) : undefined;
+  return client.findReport(nameOf(result.startedAt), result.operationId, reportBodies(result, images, true), imported);
+}
+type Publisher = Pick<RunJuxt, 'findReport' | 'createReport' | 'completeReportImages'> &
+  Partial<Pick<RunJuxt, 'checkRegistry' | 'inspectResult' | 'record'>>;
 
 export function artifactHashes(dir: string) {
-  const digest=(name: string)=>createHash('sha256').update(readFileSync(join(dir,name))).digest('hex');
+  const digest=(name: string)=>createHash('sha256').update(readArtifact(dir,name)).digest('hex');
   return { resultSha256:digest('result.json'), reportSha256:digest('report.md') };
 }
+function readArtifact(dir: string, name: string) {
+  const path = join(realpathSync(dir), name);
+  const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(file).isFile()) throw Error(`Ожидался исходный файл Runner ${name}.`);
+    return readFileSync(file);
+  } finally { closeSync(file); }
+}
 type Publication = Pick<RunResult,'operationId'|'docId'|'journal'|'published'> & ReturnType<typeof artifactHashes> & {
+  schemaVersion?: 2;
   confirmedIds?: string[]; newer?: string[]; superseded?: string[]; deferred?: Record<string,string>; historicalJournal?: true;
+  pairs?: PairReceipt[];
+  columns?: RegistrySchema;
+  writes?: RowIntent[];
 };
+
+type PairFact = {
+  operationId: string; id: string; browser: BrowserId; file: string; role: 'setup' | 'product'; outcome: PairOutcome;
+  uuid?: string; endedAt?: string; value?: boolean; sourceSha256?: string; revision?: string;
+};
+type PairReceipt = PairFact & {
+  columnId?: string; state: 'confirmed' | 'newer' | 'deferred' | 'conflict'; reason: string;
+};
+type RowIntent = {
+  before: RegistryRow; after: RegistryValues; confirmed: boolean; confirmedUpdatedAt?: string;
+};
+type CurrentPublication = Publication & { schemaVersion: 2; pairs: PairReceipt[]; writes: RowIntent[] };
+
+function plannedPairs(result: RunResultV2) {
+  const plan = result.expectedProductIds.length ? result.expected : result.expectedSetup;
+  return plan.map(({ id, project, file }) => {
+    const pair = result.tests[id][project];
+    const { outcome, evidenceApplicable, endedAt, reason } = pair.classification;
+    const evidence = pair.attempts.at(-1)?.evidence;
+    const value = browserCheckbox(outcome, evidenceApplicable);
+    const fact: PairFact = { operationId: result.operationId, id, browser: pair.requestedBrowser!, file, role: pair.role, outcome,
+      ...(pair.registryRowId && { uuid: pair.registryRowId }), ...(endedAt && { endedAt }),
+      ...(value !== undefined && { value }),
+      ...(evidence?.source.status === 'verified' && { sourceSha256: evidence.source.observedSha256 }),
+      ...(evidence?.revision.confirmed && { revision: evidence.revision.confirmed }) };
+    return { fact, pair, reason: reason ?? (value === undefined ? `Исход ${outcome} не обновляет реестр.` : '') };
+  });
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const pairStates = ['confirmed', 'newer', 'deferred', 'conflict'];
+const shared = [registryTimeField, registryStatusField];
+function validIntent(intent: RowIntent, columns: RegistrySchema, pairs: readonly PairReceipt[]) {
+  if (!isObject(intent) || !isObject(intent.before) || !isObject(intent.before.values) || !isObject(intent.after) ||
+      typeof intent.confirmed !== 'boolean' || !intent.confirmed && intent.confirmedUpdatedAt !== undefined ||
+      !isRowId(intent.before.uuid) || typeof intent.before.id !== 'string' ||
+      [intent.before.updatedAt, intent.confirmedUpdatedAt].some(value => value !== undefined &&
+        (typeof value !== 'string' || !Number.isFinite(Date.parse(value))))) return false;
+  const all = [...Object.values(columns), ...shared];
+  if (Object.keys(intent.before.values).length !== all.length || !all.every(key => Object.hasOwn(intent.before.values, key)) ||
+      Object.keys(intent.after).some(key => !all.includes(key)) ||
+      Object.hasOwn(intent.after, registryTimeField) !== Object.hasOwn(intent.after, registryStatusField)) return false;
+  const targets = pairs.filter(pair => pair.id === intent.before.id && pair.uuid === intent.before.uuid &&
+    pair.columnId && Object.hasOwn(intent.after, pair.columnId) && pair.value !== undefined && intent.after[pair.columnId] === pair.value);
+  if (!targets.length || Object.keys(intent.after).filter(key => !shared.includes(key)).length !== targets.length ||
+      matchesRegistryValues(intent.before, intent.after)) return false;
+  const newest = newestFacts(targets);
+  if (Object.hasOwn(intent.after, registryTimeField) && (!newest || newest.values.size !== 1 ||
+      typeof intent.before.values[registryTimeField] === 'string' &&
+      Date.parse(intent.before.values[registryTimeField] as string) >= newest.time ||
+      intent.after[registryTimeField] !== newest.when || intent.after[registryStatusField] !== (newest.values.has(true) ? 'Работает' : 'Упал'))) return false;
+  try {
+    return [intent.before.values, intent.after].every(values => Object.entries(values)
+      .every(([key, value]) => registryValue(key, value) === value));
+  } catch { return false; }
+}
+
+function validCurrentReceipt(state: Publication, result: RunResultV2): state is CurrentPublication {
+  if (!Array.isArray(state.pairs) || !Array.isArray(state.writes) ||
+      Object.keys(state).some(key => !['schemaVersion','operationId','docId','journal','published','resultSha256',
+        'reportSha256','pairs','columns','writes'].includes(key)) ||
+      state.columns !== undefined && !validRegistrySchema(state.columns)) return false;
+  const expected = plannedPairs(result);
+  if (state.pairs.length !== expected.length || !state.pairs.every((item, index) => {
+    if (!isObject(item)) return false;
+    const { state: status, reason, columnId, ...fact } = item;
+    return pairStates.includes(status) && typeof reason === 'string' && reason.length > 0 &&
+      ((status !== 'newer' && status !== 'confirmed') || item.value !== undefined && item.uuid && item.endedAt &&
+        item.sourceSha256 && item.revision && columnId) &&
+      columnId === state.columns?.[item.browser] && isDeepStrictEqual(fact, expected[index].fact);
+  })) return false;
+  const targets = new Set<string>();
+  const pendingRows = new Set<string>();
+  return state.writes.every(intent => {
+    if (!state.columns || !validIntent(intent, state.columns, state.pairs!) || pendingRows.has(intent.before.uuid)) return false;
+    if (!intent.confirmed) pendingRows.add(intent.before.uuid);
+    for (const pair of state.pairs!.filter(pair => intentHasPair(intent, pair))) {
+      const key = pair.id + ':' + pair.browser;
+      if (targets.has(key)) return false;
+      targets.add(key);
+    }
+    return true;
+  }) &&
+    state.pairs.every(pair => pair.state !== 'confirmed' || state.writes!.some(intent => intent.confirmed && intentHasPair(intent, pair)));
+}
 export function readPublication(dir: string, result: RunResult, expectedResultHash?: string): Publication {
-  const path=join(dir,'publication.json');
   const hashes=artifactHashes(dir);
   if (expectedResultHash && hashes.resultSha256 !== expectedResultHash)
     throw Error('Исходные файлы Runner изменились во время проверки.');
-  if (!existsSync(path)) return {operationId:result.operationId,docId:result.docId,journal:result.journal,published:result.published,...hashes};
-  const state: Publication=JSON.parse(readFileSync(path,'utf8'));
+  return readReceipt(dir, result, hashes);
+}
+
+function readReceipt(dir: string, result: RunResult, hashes: ReturnType<typeof artifactHashes>): Publication {
+  const path=join(dir,'publication.json');
+  const v2 = isVersion2(result);
+  if (!existsSync(path)) return {operationId:result.operationId,docId:result.docId,journal:result.journal,published:result.published,...hashes,
+    ...(v2 && { schemaVersion: 2 as const, writes: [], pairs: plannedPairs(result).map(({ fact, reason }) =>
+      ({ ...fact, state: 'deferred' as const, reason: reason || 'Сверка ожидается.' })) })};
+  let state: Publication;
+  try { state=JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readArtifact(dir,'publication.json'))); }
+  catch { throw Error('Повреждён publication.json Runner.'); }
   if (!state || state.operationId!==result.operationId || state.resultSha256!==hashes.resultSha256 || state.reportSha256!==hashes.reportSha256 ||
       !Number.isSafeInteger(state.docId) || state.docId<=0 || state.journal!==journalUrl(state.docId) || typeof state.published!=='boolean' ||
+      v2 !== (state.schemaVersion === 2) ||
+      v2 && !validCurrentReceipt(state, result) ||
       state.historicalJournal !== undefined && state.historicalJournal !== true)
     throw Error('Нарушена привязка publication.json к исходным файлам Runner.');
   return state;
 }
 
 export function readPublishableArchive(dir: string) {
-  const saved = readSavedResult(readFileSync(join(dir, 'result.json')), 'publication');
+  const saved = readSavedResult(readArtifact(dir, 'result.json'), 'publication');
   if (!basename(dir).endsWith('_' + saved.result.operationId)) throw Error('UUID прогона не совпадает с каталогом.');
-  if (saved.kind === 'v2') throw Error('Публикация отложена до поддержки формата v2 в Juxt.');
-  const publication = readPublication(dir, saved.result, createHash('sha256').update(saved.rawBytes).digest('hex'));
-  return { result: saved.result, publication };
+  const reportBytes = readArtifact(dir, 'report.md');
+  const hashes = { resultSha256: createHash('sha256').update(saved.rawBytes).digest('hex'),
+    reportSha256: createHash('sha256').update(reportBytes).digest('hex') };
+  const publication = readReceipt(dir, saved.result, hashes);
+  return { ...saved, reportBytes, publication };
 }
 
-export function readPublishableResult(dir: string): RunResult {
+export function readPublishableResult(dir: string) {
   return readPublishableArchive(dir).result;
 }
 
-export async function publishSaved(dir: string, client: Publisher, _guard?: (id: string) => Promise<void>) {
-  const { result, publication } = readPublishableArchive(dir);
-  const savePublication=(docId: number, published: boolean)=>{
+type ArchiveBinding = ReturnType<typeof artifactHashes> & {
+  kind: ReturnType<typeof readPublishableArchive>['kind']; operationId: string;
+};
+type PublishOptions = { binding?: ArchiveBinding; runnerLockHeld?: true };
+
+export function readYandexCompatibility() {
+  try { return parseYandexCompatibility(JSON.parse(readFileSync(join(ROOT, 'automation/catalog/yandex-compatibility.json'), 'utf8'))); }
+  catch { return []; }
+}
+
+function currentProblem(result: RunResultV2, fact: PairFact, pair: BrowserResultV2, revision: string | null) {
+  const entry = webPcTests.find(test => test.id === fact.id);
+  if (!fact.uuid || result.registry.uncheckedIds.includes(fact.id) || !entry || entry.registryRowId !== fact.uuid ||
+      entry.file !== 'tests/web-pc/' + fact.file || (entry.role === 'setup') !== (fact.role === 'setup'))
+    return 'План, каталог и снимок Runner не подтверждают ID, UUID или файл.';
+  if (!revision || fact.revision !== revision) return 'Редакция исполнения сейчас не подтверждена.';
+  try {
+    const file = join(realpathSync(ROOT), entry.file);
+    if (realpathSync(file) !== file || !lstatSync(file).isFile()) return 'Канонический сценарий недоступен.';
+    const bytes = readFileSync(file);
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    if (sha !== entry.sourceSha256 || sha !== fact.sourceSha256 ||
+        entry.sourceUuid && sourceUuidFromSpec(bytes.toString('utf8'), entry.file) !== entry.sourceUuid)
+      return 'Изменились байты или UUID источника сценария.';
+    if (pair.attempts.some(({ evidence }) => !evidence || evidence.source.status !== 'verified' ||
+        evidence.source.observedSha256 !== sha || evidence.revision.confirmed !== revision))
+      return 'Исходник или редакция отдельных попыток расходятся.';
+  } catch { return 'Канонический сценарий недоступен.'; }
+  if (fact.browser === 'yandex') {
+    const catalog = readYandexCompatibility();
+    if (pair.attempts.some(({ evidence, yandexCompatibility }) => evidence!.processes.some(process => {
+      if (process.status !== 'verified') return true;
+      const actual = { ...evidence!.runtime, browserVersion: process.browserVersion };
+      return !compatibleYandexTuple(actual, catalog) || !yandexCompatibility?.some(record => sameYandexTuple(actual, record));
+    }))) return 'Текущий каталог Яндекса не подтверждает каждый допущенный процесс.';
+  }
+}
+
+function publicationRevision() {
+  // The Docker build marker alone cannot establish that the current tree has no overlay.
+  return process.env.R7_RUNNER_RUNTIME === 'docker' ? null : phaseCodeRevision('native');
+}
+
+async function savedRegistry(result: RunResultV2) {
+  const { snapshot, exportedAt } = result.registry;
+  if (!snapshot || !exportedAt || !/^[A-Za-z0-9][A-Za-z\d._-]*$/.test(snapshot) ||
+      Date.parse(exportedAt) > Date.parse(result.startedAt)) return;
+  try {
+    const directory = join(realpathSync(SNAPSHOT_ROOT), snapshot);
+    if (realpathSync(directory) !== directory) return;
+    const { webPc } = await readVerifiedPair(directory);
+    if (webPc.exportedAt === exportedAt) return webPc;
+  } catch { /* Missing baseline prevents current writes, not journal delivery. */ }
+}
+
+function intentHasPair(intent: RowIntent, pair: PairReceipt) {
+  return intent.before.id === pair.id && intent.before.uuid === pair.uuid && pair.columnId !== undefined &&
+    Object.hasOwn(intent.after, pair.columnId) && intent.after[pair.columnId] === pair.value;
+}
+
+function patchReadback(intent: RowIntent) {
+  return { ...intent.before.values, ...intent.after };
+}
+
+function newestFacts(facts: readonly PairFact[]) {
+  let latest = -Infinity;
+  const values = new Set<boolean>();
+  for (const { endedAt, value } of facts) {
+    if (!endedAt || value === undefined) continue;
+    const observed = Date.parse(endedAt);
+    if (observed > latest) { latest = observed; values.clear(); }
+    if (observed === latest) values.add(value);
+  }
+  return Number.isFinite(latest) ? { when: new Date(latest).toISOString(), time: latest, values } : undefined;
+}
+
+type PriorReceipt = { dir: string; result: RunResultV2; publication: CurrentPublication; verified?: boolean };
+function priorReceipts(dir: string, operationId: string, schema: RegistrySchema): PriorReceipt[] {
+  const parent = dirname(realpathSync(dir));
+  const entries = readdirSync(parent, { withFileTypes: true });
+  const receipts: PriorReceipt[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isRowId(entry.name.slice(-36)) || entry.name.endsWith('_' + operationId)) continue;
+    const path = join(parent, entry.name);
+    if (!existsSync(join(path, 'publication.json'))) continue;
+    try {
+      const { kind, result, publication } = readPublishableArchive(path);
+      if (kind === 'v2' && publication.published && validCurrentReceipt(publication, result) &&
+          isDeepStrictEqual(publication.columns, schema))
+        receipts.push({ dir: path, result, publication });
+    } catch { /* Unverified local evidence cannot authorize a present update. */ }
+  }
+  return receipts;
+}
+
+async function rowHistory(row: RegistryRow, receipts: PriorReceipt[], client: Publisher) {
+  const facts: PairReceipt[] = [];
+  const unverified: PairReceipt[] = [];
+  let sharedAnchor: RowIntent | undefined;
+  for (const receipt of receipts) {
+    const { dir, result, publication } = receipt;
+    const candidates = publication.pairs.filter(pair => pair.uuid === row.uuid && pair.id === row.id && pair.columnId && pair.endedAt &&
+      publication.writes.some(intent => intent.confirmed && intentHasPair(intent, pair)));
+    const common = publication.writes.find(intent => ownsShared(row, intent));
+    if (!candidates.length && !common) continue;
+    if (receipt.verified === undefined) {
+      try {
+        receipt.verified = await findCompletedRunReport(client, dir, result) === publication.docId;
+      } catch { receipt.verified = false; }
+    }
+    if (!receipt.verified) {
+      unverified.push(...candidates);
+      continue;
+    }
+    facts.push(...candidates);
+    if (common) sharedAnchor = common;
+  }
+  return { facts, unverified, sharedAnchor };
+}
+
+function assignState(pair: PairReceipt, state: PairReceipt['state'], reason: string) {
+  Object.assign(pair, { state, reason });
+}
+
+function sameFact(left: PairFact, right: PairFact) {
+  return left.endedAt === right.endedAt && left.value === right.value && left.outcome === right.outcome &&
+    left.file === right.file && left.role === right.role && left.sourceSha256 === right.sourceSha256 && left.revision === right.revision;
+}
+
+function rowDate(row: RegistryRow) {
+  const value = row.values[registryTimeField];
+  return typeof value === 'string' ? Date.parse(value) : -Infinity;
+}
+
+type RowHistory = Awaited<ReturnType<typeof rowHistory>>;
+
+function compareBrowserHistory(pair: PairReceipt, row: RegistryRow, history: RowHistory, own?: RowIntent,
+  snapshotBoundary = -Infinity) {
+  const previous = history.facts.filter(fact => fact.browser === pair.browser)
+    .sort((a, b) => Date.parse(b.endedAt!) - Date.parse(a.endedAt!));
+  const latest = previous[0];
+  const ended = Date.parse(pair.endedAt!);
+  const priorTime = latest ? Date.parse(latest.endedAt!) : -Infinity;
+  const knownTime = Math.max(snapshotBoundary, priorTime, own ? ended : -Infinity);
+  const comparable = latest && priorTime >= snapshotBoundary && (!own || priorTime >= ended);
+  let decision: Pick<PairReceipt, 'state' | 'reason'> | undefined;
+  if (history.unverified.some(fact => fact.browser === pair.browser && Date.parse(fact.endedAt!) >= knownTime)) {
+    decision = { state:'deferred', reason:'Не подтверждён журнал предыдущего результата этого браузера.' };
+  } else if (comparable && (latest.value !== row.values[pair.columnId!] || priorTime > rowDate(row) && !history.sharedAnchor ||
+      previous.slice(1).some(fact => fact.endedAt === latest.endedAt && !sameFact(fact, latest)))) {
+    decision = { state:'conflict', reason:'Текущая галочка или дата расходятся с последним подтверждённым фактом браузера.' };
+  } else if (priorTime > ended) {
+    decision = { state:'newer', reason:'Подтверждена более новая попытка для этого браузера.' };
+  } else if (latest?.endedAt === pair.endedAt) {
+    decision = sameFact(latest, pair)
+      ? { state:'deferred', reason:'Для того же времени подтверждена другая операция.' }
+      : { state:'conflict', reason:'На это время уже подтверждён другой факт браузера.' };
+  }
+  return { latest, ended, decision };
+}
+
+function rowMatchesOwnPair(row: RegistryRow, pair: PairReceipt, own: RowIntent, sharedAnchor?: RowIntent) {
+  const baseline = patchReadback(own);
+  return row.values[pair.columnId!] === pair.value &&
+    (sharedAnchor !== undefined || shared.every(key => row.values[key] === baseline[key]) &&
+      (row.updatedAt === undefined || row.updatedAt === own.confirmedUpdatedAt));
+}
+
+function ownsShared(row: RegistryRow, intent: RowIntent) {
+  return intent.confirmed && intent.before.id === row.id && intent.before.uuid === row.uuid &&
+    shared.every(key => (intent.after[key] ?? intent.before.values[key]) === row.values[key]) &&
+    (row.updatedAt === undefined || intent.confirmedUpdatedAt === row.updatedAt);
+}
+
+type Snapshot = Awaited<ReturnType<typeof savedRegistry>>;
+function snapshotMatches(snapshot: Snapshot, row: RegistryRow, field: string, browser?: BrowserId): boolean | undefined {
+  if (!snapshot) return;
+  const rows = snapshot.rows.filter(item => item.data[registryIdField] === row.id);
+  const columns = snapshot.schema.columns.filter(item => item.id === field);
+  if (!rows.length || !columns.length) return;
+  if (rows.length !== 1 || rows[0].id !== row.uuid || columns.length !== 1 ||
+      browser && (columns[0].type !== 'boolean' || columns[0].name !== registryBrowserColumn(browser))) return false;
+  try { return registryValue(field, rows[0].data[field]) === row.values[field]; }
+  catch { return false; }
+}
+
+async function applyCurrent(dir: string, client: Publisher, result: RunResultV2, publication: CurrentPublication,
+  persist: () => void, guard?: (id: string) => Promise<void>) {
+  const planned = plannedPairs(result);
+  if (!publication.columns && !planned.some(({ fact }) => fact.value !== undefined)) return;
+  const revision = publicationRevision();
+  const active = planned.filter(({ fact, pair }, index) => {
+    if (fact.value === undefined) return false;
+    const reason = currentProblem(result, fact, pair, revision);
+    if (reason) assignState(publication.pairs[index], 'deferred', reason);
+    return !reason;
+  });
+  if (!active.length) return;
+  const { checkRegistry, inspectResult, record } = client;
+  let schema: RegistrySchema;
+  try {
+    if (!checkRegistry || !inspectResult || !record) throw Error('Текущая схема реестра недоступна.');
+    const current = await checkRegistry.call(client);
+    if (!validRegistrySchema(current)) throw Error('Текущая схема реестра недоступна.');
+    if (publication.columns && !isDeepStrictEqual(current, publication.columns)) throw Error('Изменились ID браузерных колонок.');
+    schema = publication.columns = current;
+    for (const pair of publication.pairs) pair.columnId = schema[pair.browser];
+  } catch (error) {
+    for (const { fact } of active) assignState(publication.pairs.find(pair => pair.id === fact.id && pair.browser === fact.browser)!,
+      'deferred', errorReason(error));
+    return;
+  }
+
+  const snapshot = await savedRegistry(result);
+  const prior = priorReceipts(dir, result.operationId, schema);
+  const byId = new Map<string, typeof active>();
+  for (const item of active) {
+    const group = byId.get(item.fact.id);
+    if (group) group.push(item);
+    else byId.set(item.fact.id, [item]);
+  }
+  for (const [id, group] of byId) {
+    const pairs = publication.pairs.filter(pair => pair.id === id && group.some(item => item.fact.browser === pair.browser));
+    const target = { id, uuid: pairs[0].uuid! };
+    const owner = guard && (() => guard(id));
+    try {
+      await owner?.();
+      const row = await inspectResult.call(client, target, schema);
+      const time = rowDate(row);
+      const captured = snapshot?.rows.find(item => item.data[registryIdField] === id && item.id === row.uuid);
+      const sharedFromSnapshot = shared.map(key => snapshotMatches(snapshot, row, key));
+      const fromSnapshot = sharedFromSnapshot.every(match => match === true) &&
+        (captured?.updatedAt === undefined || captured.updatedAt === row.updatedAt);
+      const snapshotTime = Date.parse(snapshot?.exportedAt ?? '');
+      const checkedSnapshot = fromSnapshot && captured?.updatedAt === row.updatedAt && time <= snapshotTime &&
+        (row.updatedAt === undefined || Date.parse(row.updatedAt) <= snapshotTime);
+      const history = await rowHistory(row, prior, client);
+      const sameRow = publication.writes.filter(intent => intent.before.id === id && intent.before.uuid === target.uuid).reverse();
+      const pending = sameRow.find(intent => !intent.confirmed);
+      if (pending && matchesRegistryValues(row, patchReadback(pending)) &&
+          !matchesRegistryValues(pending.before, pending.after)) {
+        pending.confirmed = true;
+        if (row.updatedAt !== undefined) pending.confirmedUpdatedAt = row.updatedAt;
+      }
+
+      let eligible: PairReceipt[] = [];
+      for (const pair of pairs) {
+        const own = sameRow.find(intent => intent.confirmed && intentHasPair(intent, pair));
+        const fieldSnapshot = snapshotMatches(snapshot, row, pair.columnId!, pair.browser);
+        const boundary = checkedSnapshot && fieldSnapshot === true && snapshotTime < Date.parse(pair.endedAt!)
+          ? snapshotTime : undefined;
+        const { latest, ended, decision } = compareBrowserHistory(pair, row, history, own, boundary);
+        if (decision) {
+          assignState(pair, decision.state, decision.reason);
+        } else if (own) {
+          if (rowMatchesOwnPair(row, pair, own, history.sharedAnchor ?? sameRow.find(intent => ownsShared(row, intent))))
+            assignState(pair, 'confirmed', 'Сверено по записи операции.');
+          else assignState(pair, 'conflict', 'Поля ранее подтверждённой операции изменились.');
+        } else if (pending && !pending.confirmed) {
+          assignState(pair, 'deferred', 'Ответ PATCH неоднозначен, ожидается подтверждение чтением.');
+        } else if (time === ended || time > ended && !latest) {
+          assignState(pair, 'deferred', 'Дата реестра не подтверждает порядок для этого браузера.');
+        } else {
+          const sameOperation = sameRow.some(intent => intent.confirmed && matchesRegistryValues(row, patchReadback(intent)) &&
+            (row.updatedAt === undefined || intent.confirmedUpdatedAt === row.updatedAt));
+          const fromField = latest ? true : fieldSnapshot;
+          if (fromField === true && (history.sharedAnchor || sameOperation || fromSnapshot)) eligible.push(pair);
+          else if (fromField === false || sharedFromSnapshot.some(match => match === false) ||
+              captured?.updatedAt !== undefined && captured.updatedAt !== row.updatedAt)
+            assignState(pair, 'conflict', 'Текущие поля или редакция строки расходятся с проверенной исходной точкой.');
+          else assignState(pair, 'deferred', 'Нет проверенной исходной точки для затрагиваемых полей.');
+        }
+      }
+      const currentFacts = publication.pairs.filter(pair => sameRow.some(intent => intent.confirmed && intentHasPair(intent, pair)));
+      const observedFacts = [...history.facts, ...currentFacts].filter(fact => row.values[fact.columnId!] === fact.value);
+      const uncertain = newestFacts(history.unverified);
+      while (eligible.length) {
+        const after: RegistryValues = Object.fromEntries(eligible.map(pair => [pair.columnId!, pair.value!]));
+        const latest = newestFacts(eligible)!;
+        const observed = newestFacts([...eligible, ...observedFacts]);
+        if (latest.time > time && observed?.time === latest.time && observed.values.size === 1 &&
+            (!uncertain || uncertain.time < latest.time)) {
+          after[registryTimeField] = latest.when;
+          after[registryStatusField] = latest.values.has(true) ? 'Работает' : 'Упал';
+        }
+        if (matchesRegistryValues(row, after)) {
+          for (const pair of eligible) assignState(pair, 'deferred', 'Текущие значения не подтверждают запись этой операции.');
+          break;
+        }
+        const intent: RowIntent = { before: row, after, confirmed: false };
+        const rejected = new Set<BrowserId>();
+        let sent = false;
+        try {
+          const readback = await record.call(client, { ...target, schema, before: row, after }, owner, () => {
+            const currentRevision = publicationRevision();
+            for (const candidate of eligible) {
+              const { fact, pair } = group.find(item => item.fact.browser === candidate.browser)!;
+              const reason = currentProblem(result, fact, pair, currentRevision);
+              if (!reason) continue;
+              assignState(candidate, 'deferred', reason);
+              rejected.add(candidate.browser);
+            }
+            if (rejected.size) throw Error('Применимость части пар изменилась перед записью.');
+            publication.writes.push(intent);
+            try { persist(); }
+            catch (error) { publication.writes.pop(); throw error; }
+            sent = true;
+          });
+          if (!sent || !readback || readback.uuid !== target.uuid || readback.id !== id ||
+              !matchesRegistryValues(readback, patchReadback(intent))) throw Error('Запись реестра не подтверждена.');
+          intent.confirmed = true;
+          if (readback.updatedAt !== undefined) intent.confirmedUpdatedAt = readback.updatedAt;
+          for (const pair of eligible) assignState(pair, 'confirmed', 'Сверено по записи операции.');
+        } catch (error) {
+          if (!sent && rejected.size) {
+            // The recheck stopped before both the durable intent and PATCH.
+            eligible = eligible.filter(pair => !rejected.has(pair.browser));
+            continue;
+          }
+          for (const pair of eligible) assignState(pair, sent ? 'deferred' : 'conflict', errorReason(error));
+        }
+        break;
+      }
+    } catch (error) {
+      for (const pair of pairs) assignState(pair, 'deferred', errorReason(error));
+    }
+  }
+  return async () => {
+    let unchanged = false;
+    try { unchanged = isDeepStrictEqual(await checkRegistry.call(client), schema); }
+    catch { /* Treat unavailable final schema as an incomplete confirmation. */ }
+    const endRevision = publicationRevision();
+    for (const receipt of prior) receipt.verified = undefined;
+    for (const [id, group] of byId) {
+      const settled = publication.pairs.filter(pair => pair.id === id && (pair.state === 'confirmed' || pair.state === 'newer'));
+      if (!settled.length) continue;
+      try {
+        if (!unchanged) throw Error('Итоговая схема реестра не подтверждена.');
+        await guard?.(id);
+        const row = await inspectResult.call(client, { id, uuid: settled[0].uuid! }, schema);
+        const history = await rowHistory(row, prior, client);
+        const sharedAnchor = history.sharedAnchor ?? publication.writes.find(intent => ownsShared(row, intent));
+        for (const item of settled) {
+          const own = publication.writes.slice().reverse().find(intent => intent.confirmed && intentHasPair(intent, item));
+          const input = group.find(({ fact }) => fact.browser === item.browser)!;
+          const reason = currentProblem(result, input.fact, input.pair, endRevision);
+          const { decision } = compareBrowserHistory(item, row, history, own);
+          if (reason) assignState(item, 'deferred', reason);
+          else if (decision) assignState(item, decision.state, decision.reason);
+          else if (item.state === 'newer') assignState(item, 'deferred', 'Итоговое чтение не подтвердило более новый факт браузера.');
+          else if (!own || !rowMatchesOwnPair(row, item, own, sharedAnchor))
+            assignState(item, 'conflict', 'Итоговое чтение не подтвердило поля этой операции.');
+        }
+      } catch (error) {
+        for (const item of settled) assignState(item, 'deferred', errorReason(error));
+      }
+    }
+  };
+}
+
+function errorReason(error: unknown) {
+  return redact(error instanceof Error ? error.message : String(error)).slice(0, 600) || 'Сверка ожидается.';
+}
+
+function verifyArchive(dir: string, expected?: ArchiveBinding) {
+  const archive = readPublishableArchive(dir);
+  const { kind, result, publication } = archive;
+  if (expected && (expected.kind !== kind || expected.operationId !== result.operationId ||
+      expected.resultSha256 !== publication.resultSha256 || expected.reportSha256 !== publication.reportSha256))
+    throw Error('Сохранённое исполнение Runner изменилось перед публикацией.');
+  return archive;
+}
+
+export async function publishSaved(dir: string, client: Publisher, guard?: (id: string) => Promise<void>, options: PublishOptions = {}) {
+  const admitted = verifyArchive(dir, options.binding);
+  if (admitted.kind === 'legacy' || options.runnerLockHeld) return publishArchive(dir, admitted, client, guard);
+  const parent = dirname(realpathSync(dir));
+  const release = acquireRunLock(basename(parent) === 'run' ? dirname(parent) : parent);
+  try {
+    const { operationId, resultSha256, reportSha256 } = admitted.publication;
+    return await publishArchive(dir, verifyArchive(dir, { kind: 'v2', operationId, resultSha256, reportSha256 }), client, guard);
+  } finally { release(); }
+}
+
+async function publishArchive(dir: string, archive: ReturnType<typeof readPublishableArchive>, client: Publisher,
+  guard?: (id: string) => Promise<void>) {
+  const { kind, result, publication } = archive;
+  const historical = kind === 'legacy';
+  const checkArchive = () => {
     const hashes=artifactHashes(dir);
     if (hashes.resultSha256!==publication.resultSha256 || hashes.reportSha256!==publication.reportSha256)
       throw Error('Исходные файлы Runner изменились во время публикации.');
+  };
+  const savePublication=(docId: number, published: boolean)=>{
+    checkArchive();
     Object.assign(publication,{docId,journal:journalUrl(docId),published});
-    writeAtomic(join(dir,'publication.json'),JSON.stringify(publication,null,2)+'\n');
+    const path = join(dir,'publication.json');
+    const content = JSON.stringify(publication,null,2)+'\n';
+    if (!existsSync(path) || readArtifact(dir, 'publication.json').toString('utf8') !== content) writeAtomic(path, content);
   };
   const name = nameOf(result.startedAt);
   const bodies = expectedReportBodies(dir, result);
-  const importedSources = [journalBody(result,undefined,false,true)];
-  if (cleanupCompatibilityBodies(result,new Map()).length) {
-    importedSources.push(journalBody(result,undefined,false,true,true), journalBody(result,undefined,true,true,true));
-  }
-  const initialImported = [...importedSources, ...importedSources.map(historicalJournal)].flatMap(source => {
-    const imported = initialDiffReadback(source);
-    return imported ? [imported] : [];
-  });
+  const initialImported = historical ? legacyImportedBodies(result, !!cleanupCompatibilityBodies(result, new Map()).length) : [];
   let doc = await client.findReport(name, result.operationId,bodies,initialImported);
   if (publication.docId && doc !== publication.docId) throw Error('Сохранённый документ Juxt не подтверждён.');
   if (!doc) {
+    checkArchive();
     // The create RPC has no idempotency key. After a lost response only a read can establish whether it committed.
     const claim = join(dir, 'juxt-create.pending');
     if (existsSync(claim)) throw Error(`Создание журнала не подтверждено. Сверьте операцию ${result.operationId} в папке 3300.`);
     writeFileSync(claim, result.operationId, { flag: 'wx', mode: 0o600 });
     let created: number;
     try {
-      created = await client.createReport(name, historicalJournal(journalBody(result)));
+      const plain = journalBody(result);
+      created = await client.createReport(name, historical ? historicalJournal(plain) : plain);
     } catch (error) {
       if (error instanceof JuxtAccessDenied) unlinkSync(claim);
       throw error;
     }
     doc = await client.findReport(name, result.operationId,bodies,initialImported);
     if (doc !== created) throw Error('Созданный документ не подтверждён повторным чтением.');
-    publication.historicalJournal = true;
+    if (historical) publication.historicalJournal = true;
   }
   const hadReceipt = publication.docId > 0;
   if (!hadReceipt) {
-    publication.historicalJournal = true;
+    if (historical) publication.historicalJournal = true;
     savePublication(doc, false);
   }
   const images = reportImages(dir, result);
-  const compatibility = imageCompatibilityBodies(result, images);
+  const compatibility = historical ? imageCompatibilityBodies(result, images) : [];
   if (images.size || compatibility.length) {
+    checkArchive();
     const plain = journalBody(result);
     const historical = publication.historicalJournal === true;
     const illustrated = journalBody(result, images);
     const target = historical ? historicalJournal(illustrated) : illustrated;
-    const oldText = journalBody(result, undefined, true);
+    const oldText = kind === 'legacy' ? journalBody(result, undefined, true) : undefined;
     await client.completeReportImages(doc, result.operationId, historical ? historicalJournal(plain) : plain,
       target, journalDocument(target), oldText, initialImported,
-      [...compatibility, ...compatibility.map(historicalJournal), plain, historicalJournal(plain), historicalJournal(oldText)]);
+      oldText === undefined ? [] : [...compatibility, ...compatibility.map(historicalJournal), plain, historicalJournal(plain), historicalJournal(oldText)]);
   }
-  if (await client.findReport(name, result.operationId, expectedReportBodies(dir, result, true)) !== doc)
+  if (await findCompletedRunReport(client, dir, result) !== doc)
     throw Error('Журнал Runner не подтверждён при сверке.');
+  if (kind === 'v2') {
+    const current = publication as CurrentPublication;
+    const verify = await applyCurrent(dir, client, archive.result, current, () => savePublication(doc!, false), guard);
+    if (await findCompletedRunReport(client, dir, result) !== doc)
+      throw Error('Итоговый журнал Runner не подтверждён при сверке.');
+    await verify?.();
+    savePublication(doc, true);
+    const confirmedIds = [...new Set(current.pairs.filter(pair => pair.state === 'confirmed').map(pair => pair.id))];
+    const newer = current.pairs.filter(pair => pair.state === 'newer').map(pair => `${pair.id} · ${pair.browser}`);
+    const deferred = Object.fromEntries(current.pairs.filter(pair => pair.state === 'deferred' || pair.state === 'conflict')
+      .map(pair => [`${pair.id} · ${pair.browser}`, pair.reason]));
+    return { url: publication.journal, historical: false, confirmed: current.pairs.filter(pair => pair.state === 'confirmed').length,
+      confirmedIds, newer, superseded: [] as string[], deferred, pairs: current.pairs };
+  }
   if (!hadReceipt || publication.historicalJournal && !publication.published) savePublication(doc, true);
-  return { url: publication.journal, historical: true as const, confirmed: 0,
+  return { url: publication.journal, historical, confirmed: 0,
     confirmedIds: [] as string[], newer: [] as string[], superseded: [] as string[], deferred: {} as Record<string, string> };
 }

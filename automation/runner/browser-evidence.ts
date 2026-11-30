@@ -114,8 +114,9 @@ export type AttemptRevisionFact = {
   reason?: 'revision-unconfirmed' | 'revision-drift' | 'revision-dependencies-unverified' | 'revision-build-unverified';
 };
 
-export function attemptRevisionFact(runtime: BrowserRuntime, boundary?: PhaseRevisionBoundary): AttemptRevisionFact {
+export function attemptRevisionFact(runtime: BrowserRuntime, boundary?: PhaseRevisionBoundary, sealedCommit?: string): AttemptRevisionFact {
   const candidate = runtime.codeRevision;
+  if (candidate && candidate === sealedCommit) return { candidate, confirmed: candidate };
   if (!boundary || !candidate) return { candidate, confirmed: null, reason: 'revision-unconfirmed' };
   const { before, after } = boundary;
   if (before !== candidate || after !== candidate) return { candidate, confirmed: null, reason: 'revision-drift' };
@@ -147,7 +148,7 @@ export function phaseCodeRevision(runtime: BrowserRuntime['runtime']): string | 
   }
 }
 
-export function browserRuntime(env: Readonly<Record<string, string | undefined>> = process.env): BrowserRuntime {
+export function browserRuntime(env: Readonly<Record<string, string | undefined>> = process.env, nativeCommit?: string): BrowserRuntime {
   const runtime = env.R7_RUNNER_RUNTIME === 'docker' ? 'docker' : 'native';
   const daemonArch = runtime === 'docker' ? new Map([
     ['aarch64', 'arm64'], ['arm64', 'arm64'], ['x86_64', 'x64'], ['amd64', 'x64'],
@@ -156,6 +157,6 @@ export function browserRuntime(env: Readonly<Record<string, string | undefined>>
     runtime, os: process.platform, osVersion: osVersion(), arch: process.arch, daemonArch,
     emulation: daemonArch === null ? null : daemonArch !== process.arch,
     playwrightVersion: packageInfo.version,
-    codeRevision: phaseCodeRevision(runtime),
+    codeRevision: runtime === 'native' && nativeCommit ? nativeCommit : phaseCodeRevision(runtime),
   };
 }

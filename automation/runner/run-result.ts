@@ -1,3 +1,4 @@
+import type { NativeExecution } from './native-execution';
 import { webPcTests } from '../catalog/entries';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -222,6 +223,7 @@ type RunInput = {
   environment?: BrowserRuntime;
   browserAvailability?: readonly BrowserAvailability[];
   publicationState?: RunResultV2['publicationState'];
+  nativeExecution?: NativeExecution;
   phaseTests?: WeakMap<JSONReportTest, PhaseTestAssociation>;
   yandexCompatibility?: readonly YandexCompatibility[];
 };
@@ -241,10 +243,17 @@ function storedPreflight(availability: BrowserAvailability, scrub: (text: string
 }
 
 function storedAttempt(input: RunInput, result: JSONReportTestResult, rawId: unknown, phaseTest: PhaseTestAssociation | undefined,
-  fileVisible: boolean, detail: Attempt): AttemptV2 {
+  fileVisible: boolean, planned: boolean, detail: Attempt): AttemptV2 {
   const association = phaseTest?.attempts.get(result);
   const testId = isAttemptTestId(rawId) ? rawId : null;
-  const evidence = fileVisible ? association?.evidence ?? null : null;
+  const source = fileVisible ? association?.evidence : undefined;
+  const evidence = source && input.nativeExecution && !planned && source.revision.confirmed ? {
+    ...source,
+    source: source.source.status === 'verified'
+      ? { status: 'unknown' as const, expectedSha256: source.source.expectedSha256, reason: 'source-unobserved' as const }
+      : source.source,
+    revision: { candidate: source.revision.candidate, confirmed: null, reason: 'revision-unconfirmed' as const },
+  } : source ?? null;
   const attempt = { ...detail, startTime: new Date(detail.startTime).toISOString(), retry: result.retry,
     workerIndex: result.workerIndex, testId, phase: phaseTest?.phase ?? null, evidence };
   if (!evidence) return { ...attempt, evidenceMissing: !phaseTest ? 'phase-unavailable'
@@ -317,7 +326,7 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
           else diagnostics.push(`${id ?? title} · ${projectLabel} · попытка ${attempt.retry + 1}: вложение недоступно в каталоге этого прогона.`);
           return saved;
         });
-      return storedAttempt(input, attempt, match?.testId, match?.phaseTest, !!fileLabel, detail);
+      return storedAttempt(input, attempt, match?.testId, match?.phaseTest, !!fileLabel, item.planned, detail);
     });
     let status: PairStatus = final?.status ?? 'missing';
     let reason: string | undefined;
@@ -375,6 +384,7 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     schemaVersion: 2, expectedSetup, environment: input.environment ? environment as RunResultV2['environment'] : null,
     ...(input.browserAvailability && { preflight: input.browserAvailability.map(item => storedPreflight(item, scrub)) }),
     publicationState: input.publicationState ?? 'local',
+    ...(input.nativeExecution && { nativeExecution: input.nativeExecution }),
     operationId, finished, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
     codeRevision: input.codeRevision ?? null, stand,
     ...(input.experimental && { experimental: input.experimental }),

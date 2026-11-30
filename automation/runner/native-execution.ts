@@ -3,9 +3,9 @@ import { constants, closeSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtem
   readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import type { JSONReportTestResult } from '@playwright/test/reporter';
+import type { TestInfo } from '@playwright/test';
 import { ROOT } from './env';
-import type { PhasePair } from './phase-attempt-evidence';
+import type { AttemptKey, PhasePair } from './phase-attempt-evidence';
 import { browserProjectIds, setupProjectName } from './selection';
 
 const systemPath = '/usr/bin:/bin:/usr/sbin:/sbin';
@@ -13,23 +13,42 @@ const packages = ['@playwright/test', 'playwright', 'playwright-core', 'dotenv']
 const digest = /^[0-9a-f]{64}$/;
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const gitSha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+const nativeLaunchRefKey = 'R7_NATIVE_LAUNCH_REF';
 export const nativeAnnotation = 'r7-native-source-v1';
 
 type Envelope = { version: 1; nonce: string; launchRef: string; pid: number };
-export type NativeLaunch = Envelope & {
+type NativeInput = PhasePair & { sourceSha256: string };
+type NativeBuild = {
+  platform: 'darwin';
+  arch: 'arm64';
+  bunVersion: string;
+  playwrightVersion: string;
+  commit: string;
+  tree: string;
+  imageSha256: string;
+  projectManifestSha256: string;
+  depsManifestSha256: string;
+  bunSha256: string;
+  lockSha256: string;
+};
+export type NativeExecution = NativeBuild & {
+  version: 1;
+  sealed: boolean;
+  operationId: string;
+  launchRef: string;
+  inputs: NativeInput[];
+};
+export type NativeLaunch = Envelope & NativeBuild & {
   control: string;
   root: string;
   bun: string;
   cli: string;
   worker: string;
   browserCache: string;
-  commit: string;
-  projectManifestSha256: string;
-  imageSha256: string;
   dataTargets: { auth: string; runs: string };
   settingsDirectory: string;
   packageRoots: Record<typeof packages[number], string>;
-  scope: PhasePair[];
+  scope: NativeInput[];
 };
 export type NativePhaseProcesses = { phase: string; cliPid: number; workerPids: number[] };
 type ConfirmedWorker = { phase: string; cliPid: number; workerPid: number };
@@ -73,9 +92,10 @@ function sameFlags(actual: readonly string[], expected: readonly string[]): bool
   return actual.length === expected.length && actual.every((flag, i) => flag === expected[i]);
 }
 
+const resolveFrom = (importer: string, name: string) => realpathSync(createRequire(importer).resolve(name));
+
 function validatePackages(launch: NativeLaunch): void {
   const { root, packageRoots } = launch;
-  const resolveFrom = (importer: string, name: string) => realpathSync(createRequire(importer).resolve(name));
   for (const name of packages) {
     const path = packageRoots[name];
     requireLaunch(isWithin(join(root, 'node_modules'), path) && canonicalDirectory(path), 'неверный корень пакета');
@@ -117,7 +137,12 @@ export function readNativeLaunch(): NativeLaunch | undefined {
       sameFlags(process.execArgv, nativeBunFlags(ROOT)) && process.env.PATH === systemPath &&
       process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH === '0' &&
       start.browserCache === process.env.PLAYWRIGHT_BROWSERS_PATH &&
-      gitSha.test(start.commit) && digest.test(start.projectManifestSha256) && digest.test(start.imageSha256),
+      start.platform === process.platform && start.arch === process.arch && start.bunVersion === Bun.version &&
+      start.bunVersion === '1.4.4' && start.playwrightVersion === '1.64.1' &&
+      [start.commit, start.tree].every(value => typeof value === 'string' && gitSha.test(value)) &&
+      start.commit.length === start.tree.length &&
+      [start.imageSha256, start.projectManifestSha256, start.depsManifestSha256, start.bunSha256, start.lockSha256]
+        .every(value => typeof value === 'string' && digest.test(value)),
     'стартовая квитанция не совпадает с процессом');
     for (const [key, name] of Object.entries({
       HOME: 'home', TMPDIR: 'tmp', PWTEST_CACHE_DIR: 'pw-cache', BUN_INSTALL_CACHE_DIR: 'bun-cache',
@@ -143,6 +168,16 @@ export function readNativeLaunch(): NativeLaunch | undefined {
         !isWithin(target, control) && !isWithin(target, ROOT), 'неверная ссылка на данные');
     }
     requireLaunch(Array.isArray(start.scope), 'отсутствует область проверенных тестов');
+    const pairs = new Set<string>();
+    for (const entry of start.scope) {
+      requireLaunch(entry && Object.keys(entry).length === 4 && /^(SM|RG)-\d{4}$/.test(entry.id) &&
+        /^tests\/web-pc\/(setup|smoke|regress)\/[\w.-]+\.ts$/.test(entry.file) &&
+        typeof entry.sourceSha256 === 'string' && digest.test(entry.sourceSha256) &&
+        (entry.id === 'SM-0000' ? browserProjectIds.some(id => entry.project === setupProjectName(id))
+          : browserProjectIds.some(id => entry.project === id)) &&
+        !pairs.has(entry.id + ':' + entry.project), 'некорректная область проверенных тестов');
+      pairs.add(entry.id + ':' + entry.project);
+    }
     validatePackages(start);
     return { ...start, control, settingsDirectory };
   } catch (error) {
@@ -151,12 +186,31 @@ export function readNativeLaunch(): NativeLaunch | undefined {
   }
 }
 
+export function nativeInput(launch: Pick<NativeLaunch, 'scope'>, pair: PhasePair): NativeInput | undefined {
+  const matches = launch.scope.filter(entry => entry.id === pair.id && entry.project === pair.project);
+  if (matches.length === 1 && matches[0].file === 'tests/web-pc/' + pair.file && digest.test(matches[0].sourceSha256))
+    return matches[0];
+}
+
+export function nativeExecution(launch: NativeLaunch, operationId: string, pairs: readonly PhasePair[],
+  confirmation: NativeConfirmation | undefined): NativeExecution {
+  const { launchRef, platform, arch, bunVersion, playwrightVersion, commit, tree, imageSha256,
+    projectManifestSha256, depsManifestSha256, bunSha256, lockSha256 } = launch;
+  const inputs = pairs.map(pair => {
+    const input = nativeInput(launch, pair);
+    requireLaunch(input, 'не найдены принятые байты сценария');
+    const { id, file, project, sourceSha256 } = input;
+    return { id, file, project, sourceSha256 };
+  });
+  return { version: 1, sealed: !!confirmation, operationId, launchRef, platform, arch, bunVersion, playwrightVersion,
+    commit, tree, imageSha256, projectManifestSha256, depsManifestSha256, bunSha256, lockSha256, inputs };
+}
+
 export function validateNativeSelection(launch: NativeLaunch, pairs: readonly PhasePair[]): void {
   const testRoot = join(launch.root, 'tests/web-pc');
   for (const { id, file, project } of pairs) {
     const path = join(testRoot, file);
-    requireLaunch(isWithin(testRoot, path) && canonicalFile(path) && launch.scope.some(pair =>
-      pair.id === id && pair.project === project && pair.file === 'tests/web-pc/' + file),
+    requireLaunch(isWithin(testRoot, path) && canonicalFile(path) && nativeInput(launch, { id, file, project }),
     `нет допуска для ${id} · ${project}`);
     const testModule = realpathSync(createRequire(path).resolve('@playwright/test'));
     requireLaunch(isWithin(launch.packageRoots['@playwright/test'], testModule), 'неверная резолюция теста');
@@ -176,22 +230,69 @@ export function nativePlaywrightEnv(launch: NativeLaunch, selected: Record<strin
     ['BASE_URL', 'CORP_LOGIN_HOST', 'R7_ATTEMPT_PHASE', 'R7_FAILURE_DIAGNOSTICS_FILE'].includes(key)));
   return {
     ...env, CI: '1', FORCE_COLOR: '0', PATH: systemPath, R7_NO_DOTENV: '1',
+    ...(env.R7_ATTEMPT_PHASE && { [nativeLaunchRefKey]: launch.launchRef }),
     HOME: directory('home'), TMPDIR: tmp, TMP: tmp, TEMP: tmp,
     PWTEST_CACHE_DIR: directory('pw-cache'), BUN_INSTALL_CACHE_DIR: directory('bun-cache'),
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0', PLAYWRIGHT_BROWSERS_PATH: launch.browserCache,
   };
 }
 
-export function takeNativeWorkerPid(attempt: Pick<JSONReportTestResult, 'annotations' | 'workerIndex'>,
-  cliPid: number): number | undefined {
-  const claims = attempt.annotations.filter(annotation => annotation.type === nativeAnnotation);
-  attempt.annotations = attempt.annotations.filter(annotation => annotation.type !== nativeAnnotation);
-  if (attempt.workerIndex < 0 || claims.length !== 1 || typeof claims[0].description !== 'string' ||
-      claims[0].description.length > 256) return;
+type WorkerContext = Pick<NativeLaunch, 'launchRef' | 'root' | 'control' | 'bun' | 'worker' | 'packageRoots'>;
+const cacheKeys = { home: 'HOME', tmp: 'TMPDIR', 'pw-cache': 'PWTEST_CACHE_DIR', 'bun-cache': 'BUN_INSTALL_CACHE_DIR' } as const;
+
+export function annotateNativeAttempt(info: TestInfo, key: AttemptKey, caseId: string): void {
+  const launchRef = process.env[nativeLaunchRefKey];
+  if (!launchRef || !uuid.test(launchRef)) return;
   try {
-    const claim = JSON.parse(claims[0].description);
-    if (claim.ppid === cliPid && isPid(claim.pid) && claim.pid !== cliPid) return claim.pid;
-  } catch { /* Missing or ambiguous workers have no host confirmation. */ }
+    const entry = (info as TestInfo & { _requireFile?: string })._requireFile;
+    const worker = process.argv[1];
+    if (!entry || !worker || !canonicalFile(entry) || !canonicalFile(info.file)) return;
+    const testModule = resolveFrom(entry, '@playwright/test');
+    const cache = Object.fromEntries(Object.entries(cacheKeys)
+      .map(([name, env]) => [name, realpathSync(process.env[env] ?? '')]));
+    info.annotations.push({ type: nativeAnnotation, description: JSON.stringify({
+      key, caseId, launchRef, pid: process.pid, ppid: process.ppid, entry, declaration: info.file,
+      cwd: process.cwd(), bun: realpathSync(process.execPath), worker: realpathSync(worker), flags: process.execArgv,
+      packages: {
+        '@playwright/test': testModule, playwright: resolveFrom(testModule, 'playwright/test'),
+        'playwright-core': resolveFrom(worker, 'playwright-core'), dotenv: resolveFrom(join(ROOT, 'automation/runner/env.ts'), 'dotenv'),
+      }, cache,
+      transpilerDisabled: process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH === '0' && process.env.PATH === systemPath,
+    }) });
+  } catch { /* An unsupported worker never changes the test outcome. */ }
+}
+
+function exactKeys(input: unknown, fields: readonly string[]): input is Record<string, unknown> {
+  return !!input && typeof input === 'object' && !Array.isArray(input) &&
+    Object.keys(input).length === fields.length && fields.every(field => Object.hasOwn(input, field));
+}
+
+export function readNativeAttempt(raw: string, key: AttemptKey, pair: PhasePair, launch: WorkerContext, cliPid: number):
+  { workerPid: number; sourcePathMatches: boolean } | undefined {
+  if (raw.length > 16_384 || !isPid(cliPid)) return;
+  try {
+    const claim: unknown = JSON.parse(raw);
+    if (!exactKeys(claim, ['key', 'caseId', 'launchRef', 'pid', 'ppid', 'declaration', 'entry', 'cwd', 'bun', 'worker',
+      'flags', 'packages', 'cache', 'transpilerDisabled']) || !exactKeys(claim.key, Object.keys(key)) ||
+      Object.entries(key).some(([field, value]) => (claim.key as Record<string, unknown>)[field] !== value) ||
+      claim.caseId !== pair.id || claim.launchRef !== launch.launchRef || claim.ppid !== cliPid ||
+      !isPid(claim.pid) || claim.pid === cliPid || claim.cwd !== launch.root || claim.bun !== launch.bun ||
+      claim.worker !== launch.worker || !Array.isArray(claim.flags) || !sameFlags(claim.flags, nativeBunFlags(launch.root)) ||
+      !exactKeys(claim.packages, packages) || !exactKeys(claim.cache, Object.keys(cacheKeys)) ||
+      claim.transpilerDisabled !== true || typeof claim.entry !== 'string' || typeof claim.declaration !== 'string') return;
+    const resolutions = claim.packages;
+    if (packages.some(name => {
+      const file = resolutions[name], root = launch.packageRoots[name];
+      return typeof file !== 'string' || !isWithin(root, file) || join(root, relative(root, file)) !== file;
+    })) return;
+    if (typeof claim.cache.home !== 'string') return;
+    const scratch = dirname(claim.cache.home);
+    const cache = claim.cache;
+    if (dirname(scratch) !== launch.control || !relative(launch.control, scratch).startsWith('cli-') ||
+      Object.keys(cacheKeys).some(name => cache[name] !== join(scratch, name))) return;
+    const file = join(launch.root, 'tests/web-pc', pair.file);
+    return { workerPid: claim.pid, sourcePathMatches: claim.entry === file && claim.declaration === file };
+  } catch { /* Malformed or ambiguous claims confer no evidence. */ }
 }
 
 function validPhase(phase: string): boolean {

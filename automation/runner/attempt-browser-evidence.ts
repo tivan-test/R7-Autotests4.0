@@ -10,6 +10,7 @@ import {
   type AttemptProcessObservation, type PhaseEnvelope, type WorkerAttemptObservation,
 } from './phase-attempt-evidence';
 import { browserIdForProject } from './selection';
+import { annotateNativeAttempt } from './native-execution';
 
 type Launch = Pick<ChildProcess, 'pid' | 'spawnfile' | 'exitCode' | 'signalCode'>;
 type Attempt = {
@@ -46,6 +47,7 @@ function currentAttempt(): Attempt | undefined {
   info.annotations.push(annotation);
   const attempt = { observation, annotation, browsers: new WeakMap<Browser, number>() };
   attempts.set(info, attempt);
+  annotateNativeAttempt(info, observation.key, caseId);
   return attempt;
 }
 

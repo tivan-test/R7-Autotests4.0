@@ -1,5 +1,6 @@
 import type { JSONReport, JSONReportSpec, JSONReportSuite } from '@playwright/test/reporter';
 import type { TranslatedAttemptProcess } from './browser-environment';
+import { nativeAnnotation, nativeInput, readNativeAttempt, type NativeLaunch } from './native-execution';
 import { rosettaImageLabel } from './browser-process-image';
 import { browserProjectIds, browserIdForProject, setupProjectName } from './selection';
 import type { BrowserId } from './browsers';
@@ -111,13 +112,22 @@ function readObservation(raw: string, key: AttemptKey, pair: PhasePair, browserI
   } catch { return undefined; }
 }
 
+type NativePhaseCandidate = { cliPid: number; workerPid: number; source: AttemptSourceFact };
+export type NativePhaseCapture = {
+  launch: Pick<NativeLaunch, 'launchRef' | 'root' | 'control' | 'bun' | 'worker' | 'packageRoots' | 'scope'>;
+  cliPid: number;
+  candidates: Map<PhaseAttemptFact, NativePhaseCandidate>;
+};
+
 export function collectPhaseAttemptFacts(
   envelope: PhaseEnvelope, report: JSONReport, selectedPairs: readonly PhasePair[], runtime: BrowserRuntime,
-  sourceBoundary?: PhaseSourceBoundary, revisionBoundary?: PhaseRevisionBoundary,
+  sourceBoundary?: PhaseSourceBoundary, revisionBoundary?: PhaseRevisionBoundary, native?: NativePhaseCapture,
 ): PhaseAttemptFact[] {
   const { codeRevision: _codeRevision, ...observedRuntime } = runtime;
   const revision = attemptRevisionFact(runtime, revisionBoundary);
-  const observations: { correlation: string; fact: PhaseAttemptFact }[] = [];
+  const observations: { correlation: string; fact: PhaseAttemptFact; pair: PhasePair; candidate?: NativePhaseCandidate }[] = [];
+  const selectedTests = new Set<PhasePair>();
+  const ambiguousPairs = new Set<PhasePair>();
   const collected = new Map<string, number>();
   for (const spec of specs(report.suites)) {
     const testId = isAttemptTestId(spec.id) ? spec.id : undefined;
@@ -125,26 +135,46 @@ export function collectPhaseAttemptFacts(
     const id = /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0];
     for (const test of spec.tests) {
       const pair = selectedPairs.find(p => p.id === id && p.project === test.projectName && p.file === spec.file);
+      if (native && pair) {
+        if (selectedTests.has(pair)) ambiguousPairs.add(pair);
+        selectedTests.add(pair);
+      }
+      const input = native && pair ? nativeInput(native.launch, pair) : undefined;
       for (const attempt of test.results) {
         const annotation = attempt.annotations.filter(a => a.type === phaseEvidenceAnnotation);
-        attempt.annotations = attempt.annotations.filter(a => a.type !== phaseEvidenceAnnotation);
-        if (!pair || attempt.workerIndex < 0 || !testId) continue;
-        const requestedBrowser = browserIdForProject(pair.project);
-        const key = { ...envelope, project: pair.project, testId, workerIndex: attempt.workerIndex, retry: attempt.retry };
-        const observation = annotation.length === 1 && typeof annotation[0].description === 'string'
-          ? readObservation(annotation[0].description, key, pair, requestedBrowser, runtime) : undefined;
+        const nativeClaims = attempt.annotations.filter(a => a.type === nativeAnnotation);
+        attempt.annotations = attempt.annotations.filter(a => a.type !== phaseEvidenceAnnotation && a.type !== nativeAnnotation);
+        if (attempt.workerIndex < 0 || !testId) continue;
+        const key = { ...envelope, project: test.projectName, testId, workerIndex: attempt.workerIndex, retry: attempt.retry };
         const correlation = JSON.stringify(key);
         collected.set(correlation, (collected.get(correlation) ?? 0) + 1);
-        observations.push({ correlation, fact: { key, caseId: pair.id, file: pair.file, requestedBrowser,
+        if (!pair) continue;
+        const requestedBrowser = browserIdForProject(pair.project);
+        const observation = annotation.length === 1 && typeof annotation[0].description === 'string'
+          ? readObservation(annotation[0].description, key, pair, requestedBrowser, runtime) : undefined;
+        const claim = native && input && nativeClaims.length === 1 && typeof nativeClaims[0].description === 'string'
+          ? readNativeAttempt(nativeClaims[0].description, key, pair, native.launch, native.cliPid) : undefined;
+        const source = attemptSourceFact(envelope, pair, sourceBoundary);
+        const candidate = claim && native && input ? {
+          cliPid: native.cliPid, workerPid: claim.workerPid,
+          source: claim.sourcePathMatches ? attemptSourceFact(envelope, pair, sourceBoundary, {
+            imageSourceSha256: input.sourceSha256, launchRef: native.launch.launchRef,
+          }) : source,
+        } : undefined;
+        observations.push({ correlation, pair, candidate, fact: { key, caseId: pair.id, file: pair.file, requestedBrowser,
           observedAt: observation?.observedAt ?? null, processes: observation?.processes ?? [],
           ...(observation ? {} : { processReason: annotation.length ? 'annotation-invalid' : 'observation-missing' }),
-          runtime: observedRuntime, source: attemptSourceFact(envelope, pair, sourceBoundary), revision,
+          runtime: observedRuntime, source, revision,
         } });
       }
-      test.annotations = test.annotations.filter(a => a.type !== phaseEvidenceAnnotation);
+      test.annotations = test.annotations.filter(a => a.type !== phaseEvidenceAnnotation && a.type !== nativeAnnotation);
     }
   }
-  return observations.map(({ correlation, fact }) => collected.get(correlation) === 1 ? fact : {
-    ...fact, observedAt: null, processes: [], processReason: 'duplicate-attempt',
+  return observations.map(({ correlation, pair, fact, candidate }) => {
+    if (collected.get(correlation) !== 1) return {
+      ...fact, observedAt: null, processes: [], processReason: 'duplicate-attempt',
+    };
+    if (candidate && !ambiguousPairs.has(pair)) native?.candidates.set(fact, candidate);
+    return fact;
   });
 }

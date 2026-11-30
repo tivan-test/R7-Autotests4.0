@@ -10,12 +10,12 @@ import { baseUrl, loadNativeJuxtToken, loadRunnerEnv, redact, redactTestTitle, R
 import { executePreparedPlan, PreparationError, preparationState } from './preparation';
 import { ensureSessionLifetime, PRODUCT_PHASE_MS, SESSION_RESERVE_MS, sessionRemainingMs } from './session-lifetime';
 import { runPlaywrightProcess as playwright } from './process';
-import { finishNativeLaunch, nativeAnnotation, readNativeLaunch, takeNativeWorkerPid, validateNativeSelection,
+import { finishNativeLaunch, nativeExecution, readNativeLaunch, validateNativeSelection,
   type NativeLaunch, type NativePhaseProcesses } from './native-execution';
 import { RunJuxt } from './juxt-run';
 import { publishSaved, readPublishableArchive, readYandexCompatibility, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
-import { collectPhaseAttemptFacts, phaseEvidenceKey, type PhaseAttemptFact } from './phase-attempt-evidence';
+import { collectPhaseAttemptFacts, phaseEvidenceKey, type NativePhaseCapture, type PhaseAttemptFact } from './phase-attempt-evidence';
 import { capturePhaseSource, phaseSourceDiskSha256 } from './attempt-source-evidence';
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic, type PhaseTestAssociation } from './run-result';
 import { observedAttemptKey } from './saved-run-result';
@@ -23,7 +23,7 @@ import { normalizeBrowsers, requireYandexExecutable, verifiedYandexExecutableKey
 import {
   checkYandexCompatibility, isYandexBrowserEvidence, probeBrowsers, type ProbeOptions,
 } from './browser-environment';
-import { browserRuntime, phaseCodeRevision, type BrowserAvailability, type BrowserRuntime } from './browser-evidence';
+import { attemptRevisionFact, browserRuntime, phaseCodeRevision, type BrowserAvailability, type BrowserRuntime } from './browser-evidence';
 import { acquireRunLock, RunLockBusy } from './run-lock';
 import { makeRunPlan, setupId, verifyRequiredDiscovery, verifySetupDiscovery, type ProductTest, type RunOptions, type RunPlan } from './planning';
 import { isKnownProjectName, normalizeOnly, setupProjectName } from './selection';
@@ -257,7 +257,8 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   const phaseProcesses: NativePhaseProcesses[] = [];
   const interruptedPairs = new Set<string>();
   let finished = false;
-  const environment = browserRuntime();
+  const environment = browserRuntime(process.env, launch?.commit);
+  const nativeCandidates: NativePhaseCapture['candidates'] = new Map();
   const phaseTests = new WeakMap<JSONReportTest, PhaseTestAssociation>();
   const yandexCompatibility = plan.browsers.includes('yandex') ? readYandexCompatibility() : [];
   let browserAvailability: BrowserAvailability[] | undefined;
@@ -283,12 +284,12 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
       ? { ...env, [verifiedYandexExecutableKey]: requireYandexExecutable(yandexExecutable) }
       : env;
     const evidencePairs = phase === 'setup' ? [{ id: plan.setupId, file: plan.setupFile, project: setupProject }] : pairs;
-    const before = phaseCodeRevision(environment.runtime);
+    const before = launch ? null : phaseCodeRevision(environment.runtime);
     const sourceBoundary = capturePhaseSource(ROOT, phaseEnvelope, evidencePairs, webPcTests);
     const childEnv = { ...browserEnv, [phaseEvidenceKey]: JSON.stringify(phaseEnvelope) };
     reply = await runSelectedPlaywright(selected, runDir, childEnv, false, runSignal, launch, phase, phaseName);
     if (sourceBoundary) sourceBoundary.afterSha256 = phaseSourceDiskSha256(ROOT, sourceBoundary.scope);
-    const after = phaseCodeRevision(environment.runtime);
+    const after = launch ? null : phaseCodeRevision(environment.runtime);
     aggregateExitCode = aggregateExitCode || reply.code;
     childSignal ??= reply.signal;
     const interrupted = runSignal.aborted || reply.timedOut || !!reply.signal || reply.code === 130 || reply.code === 143;
@@ -299,18 +300,18 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim(), redactPaths));
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
     const partial = parsePlaywrightReport(reply.stdout);
-    const workerPids = new Set<number>();
-    for (const spec of allSpecs(partial.suites)) for (const test of spec.tests) {
-      const selected = evidencePairs.some(pair => pair.file === spec.file && pair.project === test.projectName &&
-        spec.title.startsWith(pair.id + ' '));
-      for (const attempt of test.results) {
-        const pid = takeNativeWorkerPid(attempt, reply.pid);
-        if (selected && pid !== undefined) workerPids.add(pid);
+    const candidates: NativePhaseCapture['candidates'] = new Map();
+    const native = launch && { launch, cliPid: reply.pid, candidates };
+    const attemptFacts = collectPhaseAttemptFacts(phaseEnvelope, partial, evidencePairs, environment,
+      sourceBoundary, launch ? undefined : { before, after }, native);
+    if (native) {
+      const workerPids = new Set<number>();
+      for (const [fact, candidate] of candidates) {
+        nativeCandidates.set(fact, candidate);
+        workerPids.add(candidate.workerPid);
       }
-      test.annotations = test.annotations.filter(annotation => annotation.type !== nativeAnnotation);
+      phaseProcesses.push({ phase: phaseName, cliPid: reply.pid, workerPids: [...workerPids] });
     }
-    if (launch) phaseProcesses.push({ phase: phaseName, cliPid: reply.pid, workerPids: [...workerPids] });
-    const attemptFacts = collectPhaseAttemptFacts(phaseEnvelope, partial, evidencePairs, environment, sourceBoundary, { before, after });
     const evidence = new Map<string, PhaseAttemptFact>();
     for (const fact of attemptFacts) {
       if (fact.key.operationId !== operationId || fact.key.phase !== phaseName || fact.requestedBrowser !== browserId) continue;
@@ -451,8 +452,20 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     diagnostics.push(redact(error instanceof Error ? error.message : String(error), redactPaths));
   }
 
-  // The host confirmation is kept in memory. Attempt-source attribution is a separate step.
-  if (launch) await finishNativeLaunch(launch, operationId, phaseProcesses, runSignal);
+  const confirmation = launch && await finishNativeLaunch(launch, operationId, phaseProcesses, runSignal);
+  if (confirmation && launch) {
+    for (const [fact, candidate] of nativeCandidates) {
+      if (confirmation.workers.some(worker => worker.phase === fact.key.phase &&
+          worker.cliPid === candidate.cliPid && worker.workerPid === candidate.workerPid)) {
+        fact.source = candidate.source;
+        fact.revision = attemptRevisionFact(environment, undefined, launch.commit);
+      }
+    }
+  }
+  const execution = launch && nativeExecution(launch, operationId, [
+    ...plan.setupProjects.map(project => ({ id: plan.setupId, file: plan.setupFile, project })),
+    ...plan.expected,
+  ], confirmation);
   const signal = (runSignal.reason as string | undefined) ?? childSignal;
   const interruption = (value: string) => 'Прогон прерван сигналом ' + value + '.';
   if (signal) diagnostics.push(interruption(signal));
@@ -464,7 +477,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     plan, runDir, operationId, startedAt, stand, report, ...preparation, finished: finished && !signal,
     codeRevision: environment.codeRevision, experimental, redactPaths,
     playwrightExitCode: aggregateExitCode, signal, diagnostics, failures, interruptedPairs,
-    environment, browserAvailability, phaseTests, yandexCompatibility, publicationState: local ? 'local' : 'deferred',
+    environment, browserAvailability, phaseTests, yandexCompatibility, nativeExecution: execution, publicationState: local ? 'local' : 'deferred',
   });
   if (runSignal.aborted && result.signal !== runSignal.reason) {
     // The local registry read in buildRunResult can also yield to a signal before saving.

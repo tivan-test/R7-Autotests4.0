@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import { verifiedSourceSha256, type StoredSourceFact } from './attempt-source-evidence';
+import type { NativeExecution } from './native-execution';
 import { sameYandexTuple, type YandexCompatibilityTuple } from './browser-environment';
 import { isAttemptBrowserVersion, matchesAttemptBrowserIdentity, type BrowserRuntime, type VerifiedAttemptProcess } from './browser-evidence';
 import { rosettaImageLabel } from './browser-process-image';
@@ -8,8 +10,6 @@ import { attemptPlaywrightVersion, isAttemptTestId, maxAttemptProcesses, type Ph
 import type { Attempt, BrowserResult, RunResult, TestPair } from './run-result';
 import { browserProjectIds, isKnownProjectName, isSetupProjectName, setupProjectName } from './selection';
 
-type StoredSourceFact = PhaseAttemptFact['source'] |
-  { status: 'verified'; expectedSha256: string; observedSha256: string };
 export type StoredAttemptFact = Omit<PhaseAttemptFact, 'source'> & { source: StoredSourceFact };
 export type AttemptRuntime = Omit<BrowserRuntime, 'codeRevision'>;
 export type Preflight = { id: BrowserId } & (
@@ -40,6 +40,7 @@ export type RunResultV2 = Omit<RunResult, 'tests' | 'unmatchedTests'> & {
   expectedSetup: TestPair[];
   environment: AttemptRuntime | null;
   preflight?: Preflight[];
+  nativeExecution?: NativeExecution;
   publicationState: 'local' | 'deferred';
   tests: Record<string, Record<string, BrowserResultV2>>;
   unmatchedTests: { id: string | null; project: string; test: BrowserResultV2 }[];
@@ -86,7 +87,14 @@ function attemptProblems(attempt: AttemptV2): string[] {
   }
   if (fact.source.status === 'unknown') problems.push(fact.source.reason);
   else if (!validSource(fact.source)) problems.push('source-drift');
-  if (!fact.revision.confirmed || !validRevision(fact.revision)) problems.push(fact.revision.reason ?? 'revision-unconfirmed');
+  // The reader validates native headers separately. An unknown source by itself
+  // leaves the historical 40-hex revision format in place.
+  const native = fact.source.status === 'verified' ? 'basis' in fact.source :
+    fact.revision.confirmed?.length === 64 && fact.runtime.runtime === 'native' &&
+    fact.runtime.os === 'darwin' && fact.runtime.arch === 'arm64';
+  if (!fact.revision.confirmed || !validRevision(fact.revision, native)) {
+    problems.push(fact.revision.reason ?? 'revision-unconfirmed');
+  }
   if (fact.requestedBrowser === 'yandex' && fact.processes.some(process => process.status === 'verified' &&
       !attempt.yandexCompatibility?.some(record => sameYandexTuple({ ...fact.runtime, browserVersion: process.browserVersion }, record)))) {
     problems.push('yandex-compatibility-unconfirmed');
@@ -115,7 +123,7 @@ export function classifyPair(pair: ClassifierInput): PairClassification {
   const problems = pair.outsidePlan ? ['Фактическая запись вне плана.'] : [...new Set(attempts.flatMap(attemptProblems))];
   if (!problems.length && new Set(attempts.map(attempt => attempt.evidence?.revision.confirmed)).size > 1)
     problems.push('revision-changed-between-attempts');
-  if (!problems.length && new Set(attempts.map(attempt => attempt.evidence?.source.expectedSha256)).size > 1)
+  if (!problems.length && new Set(attempts.map(attempt => verifiedSourceSha256(attempt.evidence?.source))).size > 1)
     problems.push('source-changed-between-attempts');
   return { outcome, evidenceApplicable: problems.length === 0, ...observedTime,
     ...(problems.length && { reason: problems.join(' · ') }) };
@@ -163,6 +171,8 @@ const duration = (value: unknown): value is number => typeof value === 'number' 
 const bool = (value: unknown): value is boolean => typeof value === 'boolean';
 const isId = (value: unknown): value is string => string(value) && /^(SM|RG)-\d{4}$/.test(value);
 const sha = (value: unknown): value is string => string(value) && /^[a-f0-9]{40}$/i.test(value);
+const nativeGitId = (value: unknown): value is string => string(value) && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
+const launchId = (value: unknown): value is string => string(value) && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
 const sha256 = (value: unknown): value is string => string(value) && /^[a-f0-9]{64}$/.test(value);
 const pid = (value: unknown): value is number => int(value) && value > 0;
 const by = <T>(predicate: (value: unknown) => value is T) => (value: unknown): value is T[] =>
@@ -229,9 +239,9 @@ function validPair(value: unknown, v2: boolean): value is Dict {
 const testPair = (value: unknown): value is TestPair => record(value) && isId(value.id) &&
   string(value.project) && isKnownProjectName(value.project) && relativePath(value.file);
 
-function commonResult(value: Dict, v2: boolean) {
+function commonResult(value: Dict, v2: boolean, native: boolean) {
   check(bool(value.finished) && int(value.docId) && string(value.journal) && bool(value.published) &&
-    nullable(value.codeRevision, sha) && canonicalUtc(value.startedAt) && canonicalUtc(value.finishedAt) &&
+    nullable(value.codeRevision, native ? nativeGitId : sha) && canonicalUtc(value.startedAt) && canonicalUtc(value.finishedAt) &&
     Date.parse(value.finishedAt) >= Date.parse(value.startedAt) && nullable(value.stand, string) &&
     value.setupId === 'SM-0000' && by(string)(value.browsers) &&
     value.browsers.every(id => isKnownProjectName(id) && !isSetupProjectName(id)) && unique(value.browsers) &&
@@ -276,18 +286,24 @@ function validPreflight(value: unknown): value is Dict {
 
 function validSource(value: unknown) {
   if (!record(value)) return false;
-  if (value.status === 'verified') return only(value, ['status', 'expectedSha256', 'observedSha256']) &&
-    sha256(value.expectedSha256) && value.observedSha256 === value.expectedSha256;
+  if (value.status === 'verified') {
+    if (Object.hasOwn(value, 'basis')) return value.basis === 'immutable-native-image' &&
+      only(value, ['status', 'basis', 'expectedSha256', 'imageSourceSha256', 'launchRef']) && launchId(value.launchRef) &&
+      sha256(value.expectedSha256) && value.imageSourceSha256 === value.expectedSha256;
+    return only(value, ['status', 'expectedSha256', 'observedSha256']) &&
+      sha256(value.expectedSha256) && value.observedSha256 === value.expectedSha256;
+  }
   return only(value, ['status', 'expectedSha256', 'reason']) && value.status === 'unknown' &&
     oneOf(value.reason, ['source-unobserved', 'source-drift', 'source-loader-unavailable']) &&
     (value.reason === 'source-unobserved' ? optional(value.expectedSha256, sha256) : sha256(value.expectedSha256));
 }
 
-function validRevision(value: unknown) {
-  if (!record(value) || !only(value, ['candidate', 'confirmed', 'reason']) || !nullable(value.candidate, sha)) return false;
+function validRevision(value: unknown, native = false) {
+  const validCommit = native ? nativeGitId : sha;
+  if (!record(value) || !only(value, ['candidate', 'confirmed', 'reason']) || !nullable(value.candidate, validCommit)) return false;
   if (value.confirmed === null) return oneOf(value.reason, ['revision-unconfirmed', 'revision-drift',
     'revision-dependencies-unverified', 'revision-build-unverified']);
-  return sha(value.confirmed) && value.candidate === value.confirmed && value.reason === undefined;
+  return validCommit(value.confirmed) && value.candidate === value.confirmed && value.reason === undefined;
 }
 
 function validProcess(value: unknown, index: number, requested: BrowserId, runtime: Dict) {
@@ -304,7 +320,7 @@ function validProcess(value: unknown, index: number, requested: BrowserId, runti
     matchesAttemptBrowserIdentity(value as VerifiedAttemptProcess, requested, value.role, String(runtime.os), String(runtime.arch));
 }
 
-function validEvidence(attempt: Dict, pair: Dict, operationId: string, id: string | null, project: string) {
+function validEvidence(attempt: Dict, pair: Dict, operationId: string, id: string | null, project: string, native: boolean) {
   const { evidence, yandexCompatibility } = attempt;
   if (evidence === null) return;
   check(record(evidence) && record(evidence.key) && browserId(pair.requestedBrowser) &&
@@ -312,7 +328,7 @@ function validEvidence(attempt: Dict, pair: Dict, operationId: string, id: strin
     only(evidence.key, ['operationId', 'phase', 'project', 'testId', 'workerIndex', 'retry']) &&
     evidence.key.operationId === operationId && evidence.key.project === project && sameAttempt(evidence.key, attempt) &&
     evidence.caseId === id && evidence.file === pair.file && evidence.requestedBrowser === pair.requestedBrowser &&
-    validRuntime(evidence.runtime) && validSource(evidence.source) && validRevision(evidence.revision) && Array.isArray(evidence.processes));
+    validRuntime(evidence.runtime) && validSource(evidence.source) && validRevision(evidence.revision, native) && Array.isArray(evidence.processes));
   if (!evidence.processes.length) {
     check(evidence.observedAt === null && oneOf(evidence.processReason, ['annotation-invalid', 'observation-missing', 'duplicate-attempt']));
   } else {
@@ -342,6 +358,35 @@ function validPlanPair(pair: TestPair, requested: readonly BrowserId[], setup: b
     (setup ? pair.id === 'SM-0000' : pair.id !== 'SM-0000' && pair.file.startsWith(pair.id.startsWith('SM-') ? 'smoke/' : 'regress/'));
 }
 
+function nativeInputs(result: RunResultV2, planned: ReadonlyMap<string, string>) {
+  const header: unknown = result.nativeExecution;
+  const inputs = new Map<string, string>();
+  if (header === undefined) return inputs;
+  check(record(header) && only(header, ['version', 'sealed', 'operationId', 'launchRef', 'platform', 'arch', 'bunVersion',
+    'playwrightVersion', 'commit', 'tree', 'imageSha256', 'projectManifestSha256', 'depsManifestSha256', 'bunSha256',
+    'lockSha256', 'inputs']) && header.version === 1 && bool(header.sealed) && header.operationId === result.operationId &&
+    launchId(header.operationId) && launchId(header.launchRef) && header.platform === 'darwin' && header.arch === 'arm64' &&
+    header.bunVersion === '1.4.4' && header.playwrightVersion === attemptPlaywrightVersion &&
+    nativeGitId(header.commit) && nativeGitId(header.tree) && header.commit.length === header.tree.length &&
+    header.commit === result.codeRevision && [header.imageSha256, header.projectManifestSha256, header.depsManifestSha256,
+      header.bunSha256, header.lockSha256].every(sha256) && Array.isArray(header.inputs) && header.inputs.length === planned.size);
+  const runtime = result.environment;
+  check(runtime?.runtime === 'native' && runtime.os === header.platform && runtime.arch === header.arch &&
+    runtime.daemonArch === null && runtime.emulation === null && runtime.playwrightVersion === header.playwrightVersion);
+  const byId = new Map<string, string>();
+  for (const entry of header.inputs) {
+    check(record(entry) && only(entry, ['id', 'project', 'file', 'sourceSha256']));
+    const { sourceSha256 } = entry;
+    check(testPair(entry) && sha256(sourceSha256));
+    const key = `${entry.id}:${entry.project}`;
+    check(!inputs.has(key) && planned.has(key) && 'tests/web-pc/' + planned.get(key) === entry.file &&
+      (!byId.has(entry.id) || byId.get(entry.id) === sourceSha256));
+    inputs.set(key, sourceSha256);
+    byId.set(entry.id, sourceSha256);
+  }
+  return inputs;
+}
+
 function validateV2(result: RunResultV2) {
   check(by(browserId)(result.browsers) && result.browsers.length > 0 && by(testPair)(result.expectedSetup) &&
     (result.publicationState === 'local' || result.publicationState === 'deferred') &&
@@ -358,13 +403,21 @@ function validateV2(result: RunResultV2) {
     result.expected.every(pair => result.expectedProductIds.includes(pair.id)) &&
     result.expectedProductIds.every(id => new Set(result.expected.filter(pair => pair.id === id).map(pair => pair.file)).size === 1) &&
     planned.size === result.expected.length + result.expectedSetup.length);
+  const { nativeExecution } = result;
+  const inputDigests = nativeInputs(result, planned);
   const phases = new Map<string, string>();
   const observedKeys = new Map<string, { count: number; claimsUniqueBinding: boolean }>();
+  const phasePairCounts = new Map<string, number>();
+  const confirmedPhasePairs = new Set<string>();
   const executed = new Set<string>();
   function visit(id: string | null, project: string, pair: BrowserResultV2) {
+    const phasePairs = new Set<string>();
     const requested = browserProjectIds.find(browser => project === browser || project === setupProjectName(browser)) ?? null;
     check(pair.requestedBrowser === requested && pair.role === (id === result.setupId && isSetupProjectName(project) ? 'setup' : 'product'));
     for (const attempt of pair.attempts) {
+      let nativeBinding = false;
+      const phasePair = nativeExecution && attempt.phase && JSON.stringify([attempt.phase, id, pair.file, project]);
+      if (phasePair) phasePairs.add(phasePair);
       if (attempt.phase && !pair.outsidePlan) {
         check((pair.role === 'setup' && attempt.phase === project) ||
           (pair.role === 'product' && attempt.phase.startsWith('products-')));
@@ -372,19 +425,33 @@ function validateV2(result: RunResultV2) {
         check(!phases.has(attempt.phase) || phases.get(attempt.phase) === scope);
         phases.set(attempt.phase, scope);
       }
-      validEvidence(attempt as unknown as Dict, pair as unknown as Dict, result.operationId, id, project);
+      validEvidence(attempt as unknown as Dict, pair as unknown as Dict, result.operationId, id, project, !!nativeExecution);
       if (attempt.evidence) {
         check(isDeepStrictEqual(attempt.evidence.runtime, result.environment) &&
           attempt.evidence.revision.candidate === result.codeRevision);
+        const { source, revision } = attempt.evidence;
+        if (source.status === 'verified' && 'basis' in source) {
+          check(nativeExecution?.sealed && source.launchRef === nativeExecution.launchRef &&
+            source.imageSourceSha256 === inputDigests.get(`${id}:${project}`) && revision.confirmed === nativeExecution.commit);
+        }
+        if (nativeExecution && revision.confirmed) {
+          check(nativeExecution.sealed && phasePair && !pair.outsidePlan && inputDigests.has(`${id}:${project}`) &&
+            revision.confirmed === nativeExecution.commit && attempt.evidence.processReason !== 'duplicate-attempt');
+          confirmedPhasePairs.add(phasePair);
+          nativeBinding = true;
+        }
+        if (nativeExecution && source.status === 'verified') check('basis' in source);
       }
       const key = observedAttemptKey(result.operationId, project, attempt);
       if (key) {
         const observed = observedKeys.get(key) ?? { count: 0, claimsUniqueBinding: false };
         observed.count++;
-        if (attempt.evidence && attempt.evidence.processReason !== 'duplicate-attempt') observed.claimsUniqueBinding = true;
+        if (nativeBinding || attempt.evidence && attempt.evidence.processReason !== 'duplicate-attempt') observed.claimsUniqueBinding = true;
         observedKeys.set(key, observed);
       }
     }
+    // Retries in one test record belong to the same phase/pair membership.
+    for (const phasePair of phasePairs) phasePairCounts.set(phasePair, (phasePairCounts.get(phasePair) ?? 0) + 1);
     const classification = classifyPair(pair);
     const final = pair.attempts.at(-1);
     if (pair.status === 'missing' || pair.status === 'blocked') check(!final);
@@ -407,6 +474,7 @@ function validateV2(result: RunResultV2) {
   }
   for (const { id, project, test } of result.unmatchedTests) visit(id, project, test);
   check([...observedKeys.values()].every(({ count, claimsUniqueBinding }) => count === 1 || !claimsUniqueBinding));
+  check([...confirmedPhasePairs].every(phasePair => phasePairCounts.get(phasePair) === 1));
   check(planned.size === 0 && result.executedProductIds.length === executed.size &&
     result.executedProductIds.every(id => executed.has(id)));
 }
@@ -421,7 +489,9 @@ export function readSavedResult(rawBytes: Uint8Array, mode?: 'publication'): Sav
     throw Error('Экспериментальный прогон Яндекс Браузера нельзя опубликовать в Juxt.');
   const version = Object.hasOwn(payload, 'schemaVersion') ? payload.schemaVersion : 1;
   if (version !== 1 && version !== 2) throw Error('Неподдерживаемая версия сохранённого результата Runner.');
-  commonResult(payload, version === 2);
+  const hasNative = Object.hasOwn(payload, 'nativeExecution');
+  check(version === 2 || !hasNative);
+  commonResult(payload, version === 2, hasNative);
   if (version === 2) {
     const result = payload as unknown as RunResultV2;
     validateV2(result);

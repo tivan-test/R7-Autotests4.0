@@ -1,3 +1,4 @@
+import { verifiedSourceSha256 } from './attempt-source-evidence';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, statSync,
   unlinkSync, writeFileSync } from 'node:fs';
@@ -102,7 +103,7 @@ export function journalBody(result: RunResult, images?: Map<string, string>, leg
       if (v2 && isVersion2Attempt(attempt)) {
         lines.push('', clean(attemptFactLabel(attempt)));
         const fact = attempt.evidence;
-        if (fact) lines.push('', `SHA-256 сценария — ${fact.source.status === 'verified' ? fact.source.observedSha256 : 'не подтверждён'}. Редакция — ${fact.revision.confirmed ?? 'не подтверждена'}.`);
+        if (fact) lines.push('', `SHA-256 сценария — ${verifiedSourceSha256(fact.source) ?? 'не подтверждён'}. Редакция — ${fact.revision.confirmed ?? 'не подтверждена'}.`);
       }
       if (attempt.step) lines.push('', `Шаг: ${clean(attempt.step)}`);
       if (attempt.expectation || test.expectation) lines.push('', `Ожидание: ${clean(attempt.expectation || test.expectation!)}`);
@@ -275,10 +276,11 @@ function pairFact(result: RunResultV2, id: string, pair: BrowserResultV2) {
   const { outcome, evidenceApplicable, endedAt, reason } = pair.classification;
   const evidence = pair.attempts.at(-1)?.evidence;
   const value = browserCheckbox(outcome, evidenceApplicable);
+  const sourceSha256 = verifiedSourceSha256(evidence?.source);
   const fact: PairFact = { operationId: result.operationId, id, browser: pair.requestedBrowser!, file: pair.file, role: pair.role, outcome,
     ...(pair.registryRowId && { uuid: pair.registryRowId }), ...(endedAt && { endedAt }),
     ...(value !== undefined && { value }),
-    ...(evidence?.source.status === 'verified' && { sourceSha256: evidence.source.observedSha256 }),
+    ...(sourceSha256 && { sourceSha256 }),
     ...(evidence?.revision.confirmed && { revision: evidence.revision.confirmed }) };
   return { fact, pair, reason: reason ?? (value === undefined ? `Исход ${outcome} не обновляет реестр.` : '') };
 }
@@ -429,8 +431,7 @@ function currentProblem(result: RunResultV2, fact: PairFact, pair: BrowserResult
     if (sha !== entry.sourceSha256 || sha !== fact.sourceSha256 ||
         entry.sourceUuid !== undefined && sourceUuidFromSpec(bytes.toString('utf8'), entry.file) !== entry.sourceUuid)
       return 'Изменились байты или UUID источника сценария.';
-    if (pair.attempts.some(({ evidence }) => !evidence || evidence.source.status !== 'verified' ||
-        evidence.source.observedSha256 !== sha || evidence.revision.confirmed !== revision))
+    if (pair.attempts.some(({ evidence }) => !evidence || verifiedSourceSha256(evidence.source) !== sha || evidence.revision.confirmed !== revision))
       return 'Исходник или редакция отдельных попыток расходятся.';
   } catch { return 'Канонический сценарий недоступен.'; }
   if (fact.browser === 'yandex') {

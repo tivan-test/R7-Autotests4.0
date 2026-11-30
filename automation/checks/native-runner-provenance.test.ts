@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { ROOT, testEnv } from '../runner/env';
 import { runPlaywrightProcess } from '../runner/process';
 import { allSpecs, parsePlaywrightReport } from '../runner/run-result';
-import { finishNativeLaunch, nativeAnnotation, takeNativeWorkerPid, validateNativeSelection, type NativeLaunch } from '../runner/native-execution';
+import { finishNativeLaunch, validateNativeSelection, type NativeLaunch } from '../runner/native-execution';
 
 const systemPath = '/usr/bin:/bin:/usr/sbin:/sbin';
 
@@ -40,19 +40,21 @@ test('the stock CLI forks a worker with native Bun flags and fresh per-CLI cache
           pid: process.pid, ppid: process.ppid, execArgv: process.execArgv,
           home: process.env.HOME, tmp: process.env.TMPDIR, pwCache: process.env.PWTEST_CACHE_DIR,
           installCache: process.env.BUN_INSTALL_CACHE_DIR, transpiler: process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH,
-          path: process.env.PATH, leaked: ['NODE_OPTIONS','R7_NATIVE_CONTROL','R7_NATIVE_NONCE'].filter(k => process.env[k]),
+          path: process.env.PATH, launchRef: process.env.R7_NATIVE_LAUNCH_REF, leaked: ['NODE_OPTIONS','R7_NATIVE_CONTROL','R7_NATIVE_NONCE'].filter(k => process.env[k]),
         }) });
       });
     `);
+    const launchRef = 'ffa46f6a-0294-4e31-a076-c2909de32207';
     const launch = {
       root, control, bun: realpathSync(process.execPath),
       cli: join(root, 'node_modules/@playwright/test/cli.js'),
-      browserCache: root, launchRef: 'fixture-launch',
+      browserCache: root, launchRef,
     } as NativeLaunch;
     const run = async () => {
       const reply = await runPlaywrightProcess(['--reporter=json'], {
         ...testEnv([]), HOME: root, TMPDIR: root, R7_NATIVE_CONTROL: control, R7_NATIVE_NONCE: 'fixture-nonce',
         NODE_OPTIONS: '--no-warnings', PWTEST_CACHE_DIR: root,
+        R7_ATTEMPT_PHASE: '{}', R7_NATIVE_LAUNCH_REF: 'injected wrong launch',
       }, undefined, { cwd: root, launch });
       expect(reply.code).toBe(0);
       const attempt = allSpecs(parsePlaywrightReport(reply.stdout).suites)[0].tests[0].results[0];
@@ -70,6 +72,7 @@ test('the stock CLI forks a worker with native Bun flags and fresh per-CLI cache
     });
     expect(first.data.ppid).toBe(first.cliPid);
     expect(first.data.leaked).toEqual([]);
+    expect(first.data.launchRef).toBe(launchRef);
     const second = await run();
     for (const key of ['home', 'tmp', 'pwCache', 'installCache']) {
       expect(first.data[key]).toStartWith(control + '/');
@@ -78,17 +81,6 @@ test('the stock CLI forks a worker with native Bun flags and fresh per-CLI cache
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 15_000);
-
-test('only a uniquely annotated worker with the actual CLI as parent is projected', () => {
-  const declare = (pid: number, ppid: number) => ({ type: nativeAnnotation, description: JSON.stringify({ pid, ppid }) });
-  for (const annotations of [[], [declare(22, 99)], [declare(22, 21), declare(22, 21)],
-    [{ type: nativeAnnotation, description: 'malformed' }]]) {
-    const attempt = { workerIndex: 2, annotations: [...annotations, { type: 'ordinary' }] };
-    expect(takeNativeWorkerPid(attempt, 21)).toBeUndefined();
-    expect(attempt.annotations).toEqual([{ type: 'ordinary' }]);
-  }
-  expect(takeNativeWorkerPid({ workerIndex: 2, annotations: [declare(22, 21)] }, 21)).toBe(22);
-});
 
 test('the Runner only accepts a host answer matching its live request and an advertised worker', async () => {
   const operationId = 'c0ba3786-016d-4920-b07a-778333bab550';
@@ -170,7 +162,7 @@ test('an actual Playwright resolution from an ancestor is refused before executi
     const expectedRoot = join(payload, 'node_modules/@playwright/test');
     const launch = {
       root: payload, packageRoots: { '@playwright/test': expectedRoot },
-      scope: [{ id: 'SM-0001', file: 'tests/web-pc/' + file, project: 'webkit' }],
+      scope: [{ id: 'SM-0001', file: 'tests/web-pc/' + file, project: 'webkit', sourceSha256: 'a'.repeat(64) }],
     } as NativeLaunch;
 
     expect(realpathSync(createRequire(spec).resolve('@playwright/test'))).toBe(module);

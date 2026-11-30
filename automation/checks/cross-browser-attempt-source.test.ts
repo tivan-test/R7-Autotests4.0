@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import type { JSONReport } from '@playwright/test/reporter';
 import { capturePhaseSource } from '../runner/attempt-source-evidence';
 import { browserRuntime, phaseCodeRevision, type BrowserRuntime } from '../runner/browser-evidence';
-import { collectPhaseAttemptFacts, phaseEvidenceAnnotation, phaseEvidenceKey } from '../runner/phase-attempt-evidence';
+import { collectPhaseAttemptFacts, phaseEvidenceAnnotation, phaseEvidenceKey, type NativePhaseCapture } from '../runner/phase-attempt-evidence';
 import { runPlaywrightProcess } from '../runner/process';
 import { allSpecs, parsePlaywrightReport } from '../runner/run-result';
 
@@ -294,3 +294,88 @@ test.skipIf(process.env.R7_TEST_ATTEMPT_SOURCE_NATIVE !== '1')('one real native 
     }]);
   });
 }, 60_000);
+
+test('a reached native worker produces a conditional source fact independently of browser observation', () => {
+  const phase = { operationId: '01234567-aaaa-bbbb-cccc-0123456789ab', phase: 'products-0001' };
+  const pair = { ...product, project: 'webkit' };
+  const launchRef = 'ffa46f6a-0294-4e31-a076-c2909de32207';
+  const root = '/synthetic/mount/payload';
+  const control = '/synthetic/mount/control';
+  const packageRoots = {
+    '@playwright/test': root + '/node_modules/@playwright/test', playwright: root + '/node_modules/playwright',
+    'playwright-core': root + '/node_modules/playwright-core', dotenv: root + '/node_modules/dotenv',
+  };
+  const bun = root + '/runtime/bin/bun';
+  const worker = packageRoots.playwright + '/lib/worker/workerProcessEntry.js';
+  const cliPid = 21, pid = 22;
+  const expectedSha256 = sha(original);
+  const launch = { launchRef, root, control, bun, worker, packageRoots,
+    scope: [{ ...pair, file: 'tests/web-pc/' + pair.file, sourceSha256: expectedSha256 }] };
+  const testId = 'a'.repeat(20) + '-' + 'b'.repeat(20);
+  const key = { ...phase, project: pair.project, testId, workerIndex: 2, retry: 0 };
+  const claim = {
+    key, caseId: pair.id, launchRef, pid, ppid: cliPid, declaration: root + '/tests/web-pc/' + pair.file,
+    entry: root + '/tests/web-pc/' + pair.file, cwd: root, bun, worker,
+    flags: ['--no-install', '--no-env-file', '--config=' + root + '/automation/native/bunfig.toml'],
+    packages: Object.fromEntries(Object.entries(packageRoots).map(([name, path]) => [name, path + '/index.js'])),
+    cache: Object.fromEntries(['home', 'tmp', 'pw-cache', 'bun-cache'].map(name => [name, control + '/cli-fixture/' + name])),
+    transpilerDisabled: true,
+  };
+  const environment = { ...runtime, os: 'darwin', arch: 'arm64' };
+  const boundary = { scope: { ...phase, ...pair, expectedSha256 }, beforeSha256: expectedSha256, afterSha256: expectedSha256 };
+
+  function collect(input = claim, boundaries: { beforeSha256?: string; afterSha256?: string } = boundary,
+    { copies = 1, claimCount = 1, scope = launch.scope } = {}) {
+    const annotations = Array.from({ length: claimCount }, () =>
+      ({ type: 'r7-native-source-v1', description: JSON.stringify(input) }));
+    const raw = { ...key, status: 'passed', annotations: [...annotations, { type: 'ordinary' }] };
+    const test = { projectName: pair.project, annotations, results: [raw] };
+    const spec = { id: testId, title: pair.id + ' Result', file: pair.file, tests: [test] };
+    const extra = structuredClone(spec);
+    extra.file = 'smoke/outside.ts';
+    const report = { suites: [{ specs: copies === 1 ? [spec] : [spec, extra] }] } as unknown as JSONReport;
+    const candidates: NativePhaseCapture['candidates'] = new Map();
+    const [fact] = collectPhaseAttemptFacts(phase, report, [pair], environment, { scope: boundary.scope,
+      beforeSha256: boundaries.beforeSha256, afterSha256: boundaries.afterSha256 }, undefined,
+    { launch: { ...launch, scope }, cliPid, candidates });
+    expect(raw.annotations).toEqual([{ type: 'ordinary' }]);
+    expect(test.annotations).toEqual([]);
+    if (copies === 2) {
+      expect(extra.tests[0].results[0].annotations).toEqual([{ type: 'ordinary' }]);
+      expect(extra.tests[0].annotations).toEqual([]);
+    }
+    return { fact, candidate: candidates.get(fact) };
+  }
+  const { fact, candidate } = collect();
+  expect(fact).toMatchObject({ processReason: 'observation-missing', source: { status: 'unknown' } });
+  expect(candidate).toMatchObject({ workerPid: pid, source: {
+    status: 'verified', basis: 'immutable-native-image', expectedSha256, imageSourceSha256: expectedSha256, launchRef,
+  } });
+  for (const boundaries of [{ beforeSha256: expectedSha256 }, { afterSha256: expectedSha256 }]) {
+    expect(collect(claim, boundaries).candidate?.source).toMatchObject({ status: 'unknown' });
+  }
+  expect(collect(claim, { ...boundary, afterSha256: '0'.repeat(64) }).candidate?.source)
+    .toMatchObject({ status: 'unknown', reason: 'source-drift' });
+  const drift = [{ ...launch.scope[0], sourceSha256: '0'.repeat(64) }];
+  expect(collect(claim, boundary, { scope: drift }).candidate?.source).toMatchObject({ status: 'unknown', reason: 'source-drift' });
+  for (const altered of [{ ...claim, declaration: root + '/tests/web-pc/helper.ts' }, { ...claim, entry: root + '/entry.ts' }]) {
+    expect(collect(altered).candidate?.source).toMatchObject({ status: 'unknown' });
+  }
+  for (const wrongKey of [
+    { operationId: '01234567-bbbb-cccc-dddd-0123456789ab' }, { phase: 'products-0002' },
+    { project: 'firefox' }, { testId: 'c'.repeat(20) + '-' + 'd'.repeat(20) }, { workerIndex: 3 }, { retry: 1 },
+  ]) expect(collect({ ...claim, key: { ...key, ...wrongKey } }).candidate).toBeUndefined();
+  for (const altered of [
+    { ...claim, launchRef: phase.operationId }, { ...claim, ppid: cliPid + 5 }, { ...claim, pid: cliPid },
+    { ...claim, flags: [] }, { ...claim, cwd: '/synthetic/other' },
+    { ...claim, packages: { ...claim.packages, playwright: '/outside/index.js' } },
+    { ...claim, cache: { ...claim.cache, 'pw-cache': '/outside/cache' } },
+  ]) expect(collect(altered).candidate).toBeUndefined();
+  for (const claimCount of [0, 2]) expect(collect(claim, boundary, { claimCount }).candidate).toBeUndefined();
+  for (const scope of [[], [...launch.scope, ...launch.scope]]) {
+    expect(collect(claim, boundary, { scope }).candidate).toBeUndefined();
+  }
+  const duplicate = collect(claim, boundary, { copies: 2 });
+  expect(duplicate.fact.processReason).toBe('duplicate-attempt');
+  expect(duplicate.candidate).toBeUndefined();
+});

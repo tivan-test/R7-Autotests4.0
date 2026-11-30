@@ -205,6 +205,20 @@ test('phase collection rejects cross-attempt or duplicate evidence while retaini
   expect(read([observation, observation])[0]).toMatchObject({ processes: [], processReason: 'annotation-invalid' });
   expect(read([observation], 2).every(row => !row.processes.length && row.processReason === 'duplicate-attempt')).toBe(true);
 
+  const nativeOnly = { type: 'r7-native-source-v1', description: 'invalid claim from another attempt' };
+  const entry = { ...key, status: 'failed', annotations: [{ type: annotation, description: JSON.stringify(observation) }] };
+  const outside = { ...entry, annotations: [nativeOnly] };
+  const selectedSpec = { id: key.testId, title: pair.id + ' Example', file: pair.file,
+    tests: [{ projectName: pair.project, annotations: [], results: [entry] }] };
+  const outsideSpec = { ...selectedSpec, file: 'smoke/outside.ts',
+    tests: [{ projectName: pair.project, annotations: [nativeOnly], results: [outside] }] };
+  const report = { suites: [{ specs: [selectedSpec, outsideSpec] }] } as unknown as JSONReport;
+  expect(collectPhaseAttemptFacts(envelope, report, [pair], runtime)).toMatchObject([
+    { processes: [], processReason: 'duplicate-attempt', source: { status: 'unknown' } },
+  ]);
+  expect(outsideSpec.tests[0].annotations).toEqual([]);
+  expect([entry, outside].map(item => [item.status, item.annotations])).toEqual([['failed', []], ['failed', []]]);
+
   for (const malformed of [{ image: 'unrelated/image' }, { build: undefined }, { build: 'firefox-1555' }, { engineVersion: '65.0' }]) {
     const rows = read([{ ...observation, processes: [{ ...worker, ...malformed }] }]);
     expect(rows[0]).toMatchObject({ processes: [], processReason: 'annotation-invalid' });

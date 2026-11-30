@@ -1,16 +1,16 @@
 # R7 cross-browser: состояние и передача агенту
 
-Обновлено: 1 декабря 2026, 02:03 МСК (30 ноября 23:03 UTC). Рабочий журнал обновляется после каждого законченного шага.
+Обновлено: 1 декабря 2026, 02:35 МСК (30 ноября 23:35 UTC). Рабочий журнал обновляется после каждого законченного шага.
 
-## Текущий checkpoint — N2 принят, следующий N3
+## Текущий checkpoint — N3 принят, подготовка коммита
 
-N2 принят независимыми spec/code-review после двух раундов: пять исходных Important и одна регрессия fix1 закрыты. Финальный source patch `90708d31431d7d5b33c8e3bf0022c3f3ddcba608e32ceb06101971c5689be29e`, девять файлов; delta fix2 `1a04b99c0b8f5e8c1d1be6acede47c1bbcaac627be297db097716d374f2b3426`. Полные отчёты сохранены в reviews.md и SDD `task-8-native-launch-{spec,code}-rereview-2.md`. Открытых Critical/Important N2 нет; два Minor остаются в final-review-queue.md.
+N3 принят независимыми spec/code-review после fix1. Три воспроизведённых случая reader закрыты: неоднозначная пара, явный duplicate, совместимость headerless uppercase40. Полные отчёты сохранены в reviews.md и SDD `task-8-native-attempt-{spec,code}-rereview-1.md`. Открытых Critical/Important N3 нет.
 
-Точная временная редакция `f8a9f7858b3e92e1750eee2dd3eca502b0894f54`: host 32 pass / 3 opt-in skip, оба N2 opt-in отдельно 2 pass / 0 skip за 86.428 с. TS/Bun не менялись после fix1 с 16 pass и typecheck 0. Отдельная N1 full-tree сборка в fix2 не повторялась. Одновременные два устройства одного image проверены моделью; реальная macOS вернула второму attach «ресурс занят». Все собственные ресурсы убраны; активных проверок/handles нет. Controller сверил файлы, патчи, пустой индекс и отсутствие R7 mounts.
+Финальный source patch `461a5e841911033c03d20af027502137fef52b645d307b2d86ae29f885a1775c`, 16 путей; delta fix1 `9d84af6426dc8a1c3e47d22580c82745e995deb74586293129234ccdf1b02de4`, два файла. Временный candidate `c268b89abe2e3334083d8c61ccccd658804c1008`: affected172pass/0fail/0skip, typecheck0, свежий normal native1/0skip за59.543с и четыре чтения original bytes после detach. Producer/host/cache неизменны после исходного actual3/0skip за145.106с с warmed A/B/C и сигналами; исходный Bun246/4skip/0fail, host32/4 opt-in skip. Пропуски не считаются успехом.
 
-Первоначальный общий Bun-прогон: 439 pass / 55 skip / 1 унаследованная ошибка fixture; она воспроизведена на N1 и исправлена копированием реальной зависимости. Последующие направленные проверки прошли. Прежняя ошибка dotenv-теста и её исправление раскрыты в `task-8-native-launch-report.md`; реальные значения не выводились, не сохранялись и не использовались во внешних запросах. Это ограничение истории тестов не скрыто.
+Controller прочитал оба полных re-review, сверил все16 файлов, оба патча/reverse, пустой индекс и отсутствие R7 mounts. Временные ресурсы убраны; активных проверок/handles нет. Source frozen. N3 подтверждает native-механизм, но ещё не означает текущий product pass: канонический input audit/admission/build и продуктовые пары остаются отдельным шагом.
 
-Следующий шаг после отдельного коммита N2: N3 по `task-8-native-attempt-brief.md`, `task-8-native-attempt-preflight.md` и `task-8-native-attempt-rebase.md`. Готовый исполнитель Sol `/root/t8_native_attempt_preflight` пока выполнил только чтение; source GO следует после commit. N3 связывает конкретную попытку с образом, сохраняет строгий nativeExecution и выполняет warmed-cache A/B gate. N2 сам по себе оставляет source unknown и confirmed revision null. Продуктовые пары не запускались, галочки по синтетике не ставились.
+После коммита N3 — короткая независимая инфраструктурная партия `task-8-coverage-brief.md`/preflight, параллельно подготовить допуск канонического runtime перед продуктом. Затем продолжить партии T5, начиная с прочитанного `task-5-dom-shell-scope.md` (DOM-NAV9,36пар); named-stickers/expiry готовы, profile/appearance scope готов, но controller его ещё не прочитал целиком. Все1424 продуктовые пары остаются not-run. Реальные аккаунты разрешены пользователем, перед использованием проверять текущего владельца общей блокировки.
 
 ## Читать сначала
 
@@ -23,26 +23,26 @@ N2 принят независимыми spec/code-review после двух р
 
 | Поле | Факт |
 |---|---|
-| Этап | Пользователь возобновил работу до конца плана. T7C2 принят и закоммичен 43a2c34, T8N1 — 00701f5. N2 принят после двух независимых раундов, подготовлен отдельный коммит. Следующий N3; остальные партии и продуктовая приёмка T5 открыты |
+| Этап | N2 committed f15d8d7. N3 принят после fix1; подготовлен отдельный коммит. Coverage и канонический runtime допуск — далее, затем оставшиеся партии T5 и продуктовая матрица |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `00701f5d920b133ae9a8e77e958aac2d2b111f36`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c; T7A2 3133992; T7B fe99c7d; T7C1 7b4c9a8; T7C2 43a2c34; T8N1 00701f5 |
-| Незакоммиченные изменения | N2 frozen: девять source-файлов и controller plan/handoff/reviews подготовлены к явному коммиту. Индекс пуст; 429 исторических untracked сохранены. Не добавлять исторические файлы |
+| Коммит реализации | HEAD `f15d8d735a63cab057ce05074a54d089990233fc`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c; T7A2 3133992; T7B fe99c7d; T7C1 7b4c9a8; T7C2 43a2c34; T8N1 00701f5; T8N2 f15d8d7 |
+| Незакоммиченные изменения | N3 frozen16 source/test + controller plan/handoff/reviews подготовлены к явному коммиту. Индекс пуст; 429 исторических untracked сохранены |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | 30.11 20:44 UTC: добавлены только пустые boolean WebKit и Chromium в 3282; 357/367 полных строк и прежние схемы/связи совпали before/after. Receipt task-7-migration-receipt.json; независимый post-review PASS task-7-migration-readback-review.md. Browser-результаты не публиковались |
 | Независимое ревью реализации | T0–T4 и все перечисленные закоммиченные партии T5 приняты. Открытых Critical/Important этих партий нет; Minor — в `final-review-queue.md` |
-| Следующий точный шаг | Закоммитить принятый N2 по точному манифесту, записать SHA, дать N3 source GO исполнителю /root/t8_native_attempt_preflight по brief/preflight/rebase. Сохранять отдельные spec/code-review, actual synthetic gate и cleanup. До N3 продуктовая матрица остаётся not-run |
+| Следующий точный шаг | Закоммитить принятый N3 по манифесту, записать SHA, дать coverage source GO по готовому brief/preflight. До продукта выполнить канонический input audit/admission/build. Затем DOM-NAV и другие партии T5 с независимым ревью. Реальные продуктовые пары пока not-run |
 | Блокеры выполнения | WebKit Linux не открывает native chooser; drawing SDK/DOM identity не подтверждены; для продуктового запуска нужен образ с актуальным кодом. Принуждение Chromium в 9 media specs исправлено в 446eab6 |
 
 Разрешение пользователя: «займи аккаунты если тебе нужно» после вопроса об эксклюзивности П1/П2/П3. Аккаунты разрешено занять для продуктовых прогонов; повторного разрешения не требуется. П1 занят штатной блокировкой на время setup-only операции b61bb0ee, затем освобождён: процесс завершён, lock отсутствует. П2/П3 в этой операции не использовались. Перед следующим запуском снова проверить локальные процессы и владельца общей блокировки; чужие процессы/lock не удалять. Разрешение не подтверждает техническую готовность или успешный продуктовый запуск.
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
 
-Подготовленные независимые задачи: SDD `task-5-named-stickers-scope.md` и `task-5-expiry-scope.md` готовы для последующих последовательных партий T5. Для T8 прочитаны `task-8-build-provenance-scope.md` и `task-8-source-proof-refinement.md`: будущий вывод из immutable image должен иметь отдельное основание, привязку worker `_requireFile` и `TestInfo.file`, изоляцию кэша и адресную квитанцию контейнера; его нельзя записывать как прямой `observedSha256`. Это только scope, без реализации/сборки/положительного доказательства. Rosetta guest-main-unverified остаётся отдельным блокером применимости.
+Подготовленные независимые задачи: SDD `task-5-named-stickers-scope.md` и `task-5-expiry-scope.md` готовы для последующих последовательных партий T5. Native build/launch N1/N2 реализованы и независимо приняты. Активный N3 добавляет отдельное основание immutable-native-image, привязку worker `_requireFile` и `TestInfo.file`, финальный seal и самодостаточный reader; этот вывод нельзя записывать как прямой `observedSha256`. Пока N3 не принят, положительного source/revision proof нет. Rosetta guest-main-unverified остаётся отдельным блокером применимости.
 
 ## Трекер задач
 
@@ -61,7 +61,7 @@ N2 принят независимыми spec/code-review после двух р
 | T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | `ad2ed86`; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
 | T6 Яндекс spike / gate | source committed; product blocked | accepted round2 | accepted round2 | 06fffff; final T6+env34/34; совместимость не установлена |
 | T7 Juxt и история результатов | A1 96ecf4c; A2 diagnostics3133992; B fe99c7d; C1 7b4c9a8; C2 committed43a2c34 | C2 accepted round2 | C2 accepted round2 | Full783f5df7…; original8+new2 closed; affected210/type0, independentcode6/spec3; actual source unknown/revision null. Additive migration verified, live product/replay open |
-| T8 Полная матрица и документация | N1 committed00701f5; N2 in-progress | not-started | not-started | task-8-native-build-brief.md/preflight; coverage preflight ready; full product0/1424 |
+| T8 Полная матрица и документация | N1 committed00701f5; N2 committedf15d8d7; N3 in-progress | N1/N2 accepted; N3 pending | N1/N2 accepted; N3 pending | N2 final90708d31…; host32/actual2, Bun16/type0; N3 brief/preflight/rebase ready; coverage brief ready; full product0/1424 |
 
 Допустимые статусы: not-started, in-progress, blocked, awaiting-review, done. У T5 вести отдельную строку на каждую партию. У T6 разделять завершение исследования и подтверждение полной совместимости. `done` допускается только при выполненных условиях соответствующей задачи.
 
@@ -103,9 +103,9 @@ Expiry receipt / readyAfter / способ продолжения:
 
 ## Последний synthetic runtime N2
 
-Владелец `/root/t8_native_launch` сообщил завершение extended integration-2 за 60.964с: pass/retry/fail, PNG, host confirmation, lock в обе стороны, сигналы130/143, потеря host с pass/unknown и cleanup. Прежний handle93397 относится к этому завершённому прогону. Финальные command/log/frozen hashes и проверка отсутствия собственных ресурсов ещё ожидаются в report; новые тестовые процессы могут принадлежать исполнителю. Продуктовый зачёт не создаётся.
+Финальный N2 fix2: временный candidate f8a9f785…, host32/3 opt-in skip, оба N2 opt-in отдельно2/0skip за86.428с. Pass/retry/fail, PNG, host confirmation, lock в обе стороны, сигналы активной фазы и финализации130/143, потеря host с pass/unknown прошли. Report/логи и frozen90708d31… прочитаны, независимые spec/code-review приняты; коммит f15d8d7. Все собственные устройства, процессы и временные roots убраны, активных handles N2 нет. Синтетика не создаёт продуктовый зачёт.
 
-В добавочном dotenv unit-тесте ошибочный индекс argv передал undefined вместо temporary settingsDirectory и запустил штатное чтение private env в отдельном child. Исполнитель сообщил отсутствие вывода/сохранения реальных значений, внешних запросов и изменений; тест показывал только boolean и dummy-пробы. Исправляется guard явного временного пути и изоляция env harness. Production defaults сохраняются. Не перечитывать реальные env ради проверки этого события; безопасные команды и вывод записать в report. Аккаунты/SUT/Juxt в synthetic прогонах не использовались.
+В первоначальном добавочном dotenv unit-тесте ошибочный индекс argv передал undefined вместо temporary settingsDirectory и запустил штатное чтение private env в отдельном child. Исполнитель сообщил отсутствие вывода/сохранения реальных значений, внешних запросов и изменений; тест показывал только boolean и dummy-пробы. Guard явного временного пути и изоляция env harness исправлены и проверены до ревью. Production defaults сохранены; событие раскрыто в task-8-native-launch-report.md. Не перечитывать реальные env ради проверки этого события. Аккаунты/SUT/Juxt в synthetic прогонах не использовались.
 
 ## Протокол продолжения
 

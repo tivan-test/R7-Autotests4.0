@@ -1796,3 +1796,94 @@ All five original Important addressed; one new same-image concurrency cleanup re
 Проверен временный кандидат `f8a9f7858b3e92e1750eee2dd3eca502b0894f54` по манифесту и двухфайловой дельте. Вычисленный SHA-256 дельты совпал с заявленным `1a04b99c0b8f5e8c1d1be6acede47c1bbcaac627be297db097716d374f2b3426`. Два исходных отказа отражены в `task-8-native-launch-fix2-red.log:26,51`. В итоговых журналах — 16/16 направленных проверок, 32 pass и 3 opt-in skip в host suite, 2/2 реальных N2-проверок за 86.428 с. Повторный запуск тех же suite для этого ревью не потребовался.
 
 **Граница физической проверки.** На этой macOS второй attach того же image вернул «Ресурс занят». Таблица сохранила только первое устройство, затем оно снято обычным detach (`task-8-native-launch-fix2-attach-probe.log:1–6`). Одновременное существование двух разных устройств одного image проверено управляемой моделью ОС.
+
+
+## T8 N3 initial independent review
+
+Base f15d8d735a63cab057ce05074a54d089990233fc; full913f93089af376db39b128cb9f0a073b8014910a61edae3f82fe78c1f63866d9. Three reproduced cases across two shared Important topics; fix1 pending.
+
+### N3 spec review
+
+# Независимое ревью N3
+
+**Spec compliance — ❌. Task quality — Needs fixes.** В reader воспроизведены два противоречивых native-журнала и отказ на ранее допустимом v2. Первое противоречие оставляет запланированной паре положительную классификацию.
+
+База `f15d8d735a63cab057ce05074a54d089990233fc`, временный кандидат `b2ba1839dfcd71a27e22a97e6903a851612ac635`. SHA-256 полного патча `913f93089af376db39b128cb9f0a073b8014910a61edae3f82fe78c1f63866d9`. Сверены режимы и хеши всех 16 рабочих файлов с манифестом.
+
+## Замечания
+
+1. **Important. Неоднозначное соответствие запланированной пары проходит reader с положительной классификацией.** `automation/runner/saved-run-result.ts:413`, `:429`, `:464`. Учитываются полные ключи попыток, однако нет проверки двух записей одного ID, файла и проекта в одной фазе с разными testId. В изолированной проверке исходный sealed первый pass был принят. Добавлена одна запись в unmatchedTests с теми же ID/file/project/phase, другим допустимым testId, `outsidePlan:true`, `evidence:null`, `evidenceMissing:'phase-correlation-unavailable'` и пересчитанной классификацией. `readSavedResult(bytes, 'publication')` вернул исходной паре `outcome:'passed', evidenceApplicable:true`. Для такого входа collector помечает членство неоднозначным, а builder не выбирает ни один из двух совпадающих raw tests (`phase-attempt-evidence.ts:138`, `run-result.ts:284`). В reader проверять неоднозначное членство при native positive с учётом записей вне плана и границы фазы. Сохранить законные наблюдения из другой фазы и обычную историю retry в одной записи.
+2. **Important. Одной записи достаточно для одновременных native positive и явной отметки дубля.** `automation/runner/saved-run-result.ts:329`, `:429`, `:465`. У sealed первого pass выставлены `processReason:'duplicate-attempt'`, пустые processes, null observedAt и пересчитана классификация. Публикационный reader принял positive immutable-native-image и confirmed revision. Классификация стала неприменимой из-за A1, но журнал всё ещё считает SHA и редакцию подтверждёнными. В producer этот конкретный reason означает известную коллизию полного ключа, для которой native candidate отсутствует (`phase-attempt-evidence.ts:174`). Отвергать native positive при этой отметке, даже когда в архиве сохранилась только одна копия. Отдельно оставить допустимой независимую комбинацию source verified и обычного observation-missing.
+3. **Important. Изменилась классификация исторического headerless v2 на Darwin/arm64.** `automation/runner/saved-run-result.ts:90`, `:299`, `:450`. Для unknown source классификатор выбирает строгий lowercase native-формат по runtime и платформе. До N3 валидация confirmed revision принимала 40 hex в обоих регистрах. В изолированной проверке headerless v2 содержал работающий A1, unknown source с причиной source-loader-unavailable, candidate и confirmed из 40 заглавных B. Раньше единственной причиной неприменимости был source-loader-unavailable. Теперь классификатор дописывает revision-unconfirmed, и reader отвергает архив при сравнении сохранённой классификации. Контекст строгой native-формы задаёт проверенный заголовок. Сохранить прежнюю проверку для headerless форм и native 64-hex с заголовком.
+
+## Проверенное поведение и границы
+
+Один проход по патчу. Для трёх указанных рисков дочитаны границы функций классификации, обхода записей и финального сопоставления, а также определение синтетической фикстуры. Проба вызвала только reader и классификатор на данных в памяти, с временными HOME/TMPDIR и отключёнными dotenv и transpiler cache. Для проверки использовался результат оригинального JSON-сериализатора, а доступ к внешним системам отсутствовал.
+
+В патче штатный currentAttempt формирует отдельный claim, collector убирает служебные аннотации из тестов и попыток и учитывает внеплановые raw-ключи. Координатор сопоставляет phase/cliPid/workerPid с окончательной host-квитанцией до buildRunResult. В saved evidence форма immutable-native-image использует imageSourceSha256. Опубликованный SHA читается через общий accessor. Патч сохраняет независимую текущую проверку checkout и защиту от зачёта flaky как строгого первого pass.
+
+Проверены итоговые логи кандидата и соответствующие утверждения физических тестов. Host — 32 pass и четыре opt-in skip. Отдельный штатный native gate — три pass. Наблюдаются настоящий WebKit, отказ ожидания A на варианте B, изменение spec SHA в C, EROFS, новый worker на retry и восемь чтений оригинала после detach. Bun — 246 pass и четыре skip, 3156 assertions. Лог typecheck содержит вызов tsc, exit 0 указан в отчёте исполнителя. Полные прогоны повторно не запускались. Исправление нужно в строгом reader и его направленных тестах.
+
+### N3 code review
+
+## Соответствие заданию
+
+**Не принято.** Reader пропускает положительные native-факты при неоднозначной привязке пары и меняет классификацию ранее допустимого v2 без native-заголовка. Обе ошибки воспроизведены на байтах синтетических результатов через `readSavedResult(bytes, 'publication')`.
+
+Проверен патч из 16 файлов на базе `f15d8d735a63cab057ce05074a54d089990233fc`, SHA-256 `913f93089af376db39b128cb9f0a073b8014910a61edae3f82fe78c1f63866d9`, временный кандидат `b2ba1839dfcd71a27e22a97e6903a851612ac635`.
+
+## Что подтверждено
+
+- Worker формирует native-аннотацию в `automation/runner/native-execution.ts:243`. Коллектор обрабатывает неоднозначность внутри фазы в `automation/runner/phase-attempt-evidence.ts:139` и `:177`. Перед записью результата координатор проверяет присутствие точной тройки phase/CLI/worker в host confirmation в `automation/runner/run.ts:458`.
+- Публикатор использует один accessor для журнала, проекции и сверки всех попыток в `automation/runner/publish-run.ts:106`, `:279`, `:434`. Сохраняется различие между `imageSourceSha256` и direct `observedSha256`.
+- Физическая фикстура проверяет штатный runner, исход и повтор с новым worker, исходные bytes после detach, а также прогретый внешний cache и выполнение разных вариантов helper/spec. См. `automation/checks/native-provenance-host.test.py:1312`, `:1372`, `:1429`. В журналах кандидата указаны 3/3 физических теста, 32 host pass и 4 opt-in skip, 246 Bun pass и 4 skip. Команда TypeScript завершилась без диагностик по отчёту и журналу. См. `task-8-native-attempt-final-native.log:159`, `task-8-native-attempt-final-host.log:72`, `task-8-native-attempt-final-bun.log:288`, `task-8-native-attempt-final-typecheck.log:1`. Учтённые собственные mount и процессы освобождены, см. `task-8-native-attempt-cleanup.log:2`.
+
+## Замечания
+
+1. **Important — подтверждённая неоднозначная пара в сохранённом v2.** `automation/runner/saved-run-result.ts:436` и `:465` проверяют уникальность полного raw-ключа. Проверка обхода `unmatchedTests` в `:464` упускает неоднозначность самой пары. В направленной проверке валидная первая попытка получила соседнюю внеплановую запись с теми же operation/phase/case/file/project, но с другим testId и пустым evidence. Reader принял эти bytes и сохранил целевой паре `outcome=passed, evidenceApplicable=true`. В такой фазе координатор помечает оба результата как выбранные по одним и тем же полям в `automation/runner/run.ts:325`, а штатный сборщик обязан отнести оба к неоднозначным в `automation/runner/run-result.ts:284`. Другой контроль с одним сохранённым ключом, явным `processReason=duplicate-attempt` и положительными native source/revision также принят. Причина duplicate уже прямо противоречит положительному факту, даже если исходный дубликат отсутствует в архиве. Сверить привязку native-positive с членством всех retained test records в той же фазе и выбранной паре, включая unmatched. Отклонять native-positive при явном duplicate. Различать повтор в том же test record, внеплановые данные из других фаз и действительно неоднозначные записи. Добавить обе порчи в проверку reader до клиента.
+2. **Important — несовместимость со старыми v2.** В `automation/runner/saved-run-result.ts:90` неизвестный source на Darwin arm64 переключает проверку revision на новый lowercase native-формат по одному лишь типу runtime. Исторический v2 без заголовка допускает также 40-значные SHA в верхнем регистре по `:170`. Направленный контроль передал такой подтверждённый SHA и unknown source с исторической причиной `source-drift`. Reader отклонил оригинал, поскольку пересчёт дописал `revision-unconfirmed`, а `:450` требует точного совпадения classification. Передавать контекст проверенного nativeExecution в классификацию или применять подходящую проверку формы после валидации контекста. Контроли должны сохранить прежнюю классификацию headerless v2 и существующие native-64 roundtrip.
+
+## Оценка качества
+
+**Требуются исправления.** Первая ошибка оставляет пригодную для публикации классификацию у противоречивого архива. Вторая препятствует чтению ранее допустимых bytes.
+
+Вне контекста патча проверены только обрезанные участки сборки, обхода и пересчёта классификации, чтобы установить членство пары и исторический формат SHA. Один изолированный Bun-процесс выполнил контроль валидного первого pass и три описанных варианта на данных в памяти. Сетевые сервисы, аккаунты и закрытые файлы не использовались.
+
+
+## T8 N3 independent fix1 acceptance
+
+### N3 spec fix1
+
+# Повторное ревью N3, fix1
+
+**Spec compliance — ✅. Task quality — Approved.** Все три замечания к исходному N3 закрыты.
+
+Кандидат `c268b89abe2e3334083d8c61ccccd658804c1008`. Проверена дельта двух файлов с SHA-256 `9d84af6426dc8a1c3e47d22580c82745e995deb74586293129234ccdf1b02de4`.
+
+| Замечание | Вердикт | Основание |
+| --- | --- | --- |
+| Неоднозначное соответствие запланированной пары | **ADDRESSED** | В `automation/runner/saved-run-result.ts:477` каждому подтверждённому сочетанию фазы, ID, файла и проекта должен соответствовать ровно один test record. Обход учитывает записи из unmatchedTests. Повторные попытки внутри одного record учитываются однократно. Тест в `automation/checks/cross-browser-publication.test.ts:403` отвергает вторую запись той же фазы с другим testId до обращения к клиенту и принимает наблюдение другой фазы. |
+| Явный дубль сохранил native positive | **ADDRESSED** | `automation/runner/saved-run-result.ts:439` отклоняет confirmed revision при duplicate-attempt. Проверка охватывает положительный native source, для которого reader требует тот же confirmed commit, и самостоятельное подтверждение revision при unknown source. Тест сохраняет положительный source при обычном observation-missing и отклоняет отмеченную дублем единственную запись. |
+| Исторический headerless v2 с uppercase 40-hex revision | **ADDRESSED** | `automation/runner/saved-run-result.ts:92` сохраняет прежнюю проверку 40-hex для unknown source. Наличие native header продолжает включать отдельную строгую валидацию при чтении. Сверка на N2 и тесты fix1 подтверждают чтение тех же исходных bytes и прежней классификации для direct, source-drift и source-loader-unavailable. |
+
+Сверены журналы проверок. RED дал 1 pass и 4 fail, контроль старого формата на N2 — 3 pass. На fix1 направленный набор дал 9 pass, смежный — 172 pass, 2291 assertions. Реальный native gate прошёл за 59,543 с. В логе четыре чтения исходного результата после detach. Полный warmed-cache gate относится к первоначальному N3, producer и host в дельте fix1 отсутствуют. Review базируется на сравнении дельты и журналов.
+
+### N3 code fix1
+
+## Соответствие заданию
+
+**Принято. Оба исходных замечания закрыты, все три случая — ADDRESSED.** Повторное ревью охватывает дельту fix1 из двух файлов, SHA-256 `9d84af6426dc8a1c3e47d22580c82745e995deb74586293129234ccdf1b02de4`, кандидат `c268b89abe2e3334083d8c61ccccd658804c1008`.
+
+| Случай первого ревью | Вердикт и основание |
+| --- | --- |
+| Неоднозначная пара в пределах фазы | **ADDRESSED.** Reader учитывает уникальные сочетания phase/ID/file/project отдельно для каждой записи теста. Проверка выполняется после обхода плановых и unmatched записей. Retry внутри одной записи учитывается один раз. Тест меняет testId внеплановой записи и проверяет отказ до обращения к клиенту. Перенос соседней записи в другую фазу сохраняет допустимый первый pass. `automation/runner/saved-run-result.ts:415`, `:453`, `:477`. `automation/checks/cross-browser-publication.test.ts:403`. |
+| Явный дубль при единственном сохранённом ключе | **ADDRESSED.** Проверка confirmed revision отклоняет `duplicate-attempt`; положительный native source проходит через ту же проверку благодаря обязательному совпадению revision с commit заголовка. Тест покрывает обе формы, пустой список вызовов клиента и допустимый независимый source при `observation-missing`. `automation/runner/saved-run-result.ts:435`, `:439`. `automation/checks/cross-browser-publication.test.ts:431`. |
+| Совместимость с headerless v2 Darwin/arm64 | **ADDRESSED.** Для unknown source и 40-значной редакции классификатор снова применяет историческую проверку регистра. Строгий reader продолжает проверять Git-формат по наличию native-заголовка. Контроли проверяют исходные bytes и классификацию для direct, `source-loader-unavailable` и `source-drift`. `automation/runner/saved-run-result.ts:92`. `automation/checks/cross-browser-publication.test.ts:459`. |
+
+## Доказательства
+
+На исходном N3 результат направленных проверок составил 1 pass и 4 fail. На принятом N2 три исторических формы прошли. На fix1 все девять направленных проверок прошли. Четыре затронутых набора дали 172 pass, 2291 проверку и 0 fail. Typecheck завершился с кодом 0 по отчёту. Физический запуск WebKit прошёл за 59,543 с. Журнал содержит четыре чтения исходного результата после detach для первого pass, retry, fail и потери supervisor. Физический A/B/C с прогретым кешем подтверждён исходным N3. [RED](task-8-native-attempt-fix1-red.log) · [N2](task-8-native-attempt-fix1-base-control.log) · [GREEN](task-8-native-attempt-fix1-directed.log) · [Bun](task-8-native-attempt-fix1-final-bun.log) · [Typecheck](task-8-native-attempt-fix1-typecheck.log) · [WebKit](task-8-native-attempt-fix1-native.log)
+
+## Оценка качества
+
+**Approved.** Исправления устраняют оба нарушения на общей границе чтения. Новых дефектов в дельте fix1 не выявлено.

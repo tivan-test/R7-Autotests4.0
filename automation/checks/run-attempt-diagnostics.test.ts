@@ -4,7 +4,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import manifest from '../catalog/web-pc.json';
-import { allSpecs, buildRunResult, parsePlaywrightReport } from '../runner/run-result';
+import type { JSONReportTest } from '@playwright/test/reporter';
+import type { BrowserRuntime } from '../runner/browser-evidence';
+import type { PhaseAttemptFact } from '../runner/phase-attempt-evidence';
+import { allSpecs, buildRunResult, parsePlaywrightReport, type PhaseTestAssociation } from '../runner/run-result';
 import { historicalCompletedRows, journalBody } from '../runner/publish-run';
 import { readSavedResult } from '../runner/saved-run-result';
 
@@ -606,5 +609,61 @@ test('observed setup projects outside the plan keep their setup role and retry e
   });
   expect(result.tests['SM-0000'].setup).toMatchObject({
     role: 'setup', outsidePlan: true, status: 'passed', attempts: [{ number: 1, status: 'passed' }],
+  });
+});
+
+
+test('distinct raw keys for an ambiguous native pair cannot carry positive evidence into outside-plan observations', async () => {
+  const operationId = 'c0d0d24e-3246-4d35-9b1d-bfc2219f87d2';
+  const launchRef = 'ffa46f6a-0294-4e31-a076-c2909de32207';
+  const expectedSha256 = 'f'.repeat(64);
+  const startedAt = '2026-11-24T08:00:00.000Z';
+  const file = 'smoke/SM-0001-chats-section.spec.ts';
+  const setupFile = 'setup/SM-0000-login.setup.ts';
+  const phase = 'products-0001';
+  const plan = { setupId: 'SM-0000' as const, setupFile, expectedProductIds: ['SM-0001'], browsers: ['webkit'],
+    setupProjects: ['setup-webkit'], expected: [{ id: 'SM-0001', file, project: 'webkit' }] };
+  const environment: BrowserRuntime = { runtime: 'native', os: 'darwin', arch: 'arm64', osVersion: '26.2',
+    playwrightVersion: '1.64.1', daemonArch: null, emulation: null, codeRevision: revision };
+  const report = parsePlaywrightReport(JSON.stringify({ errors: [], suites: [{ specs: ['a', 'c'].map(char => ({
+    id: char.repeat(20) + '-' + 'b'.repeat(20), file, title: 'SM-0001 Fixture',
+    tests: [{ projectName: 'webkit', annotations: [], expectedStatus: 'passed', results: [
+      { workerIndex: 0, retry: 0, status: 'passed', duration: 1, startTime: startedAt, annotations: [], attachments: [], errors: [] },
+    ] }],
+  })) }] }));
+  const phaseTests = new WeakMap<JSONReportTest, PhaseTestAssociation>();
+  for (const spec of allSpecs(report.suites)) {
+    const { codeRevision, ...runtime } = environment;
+    const evidence: PhaseAttemptFact = {
+      key: { operationId, phase, project: 'webkit', testId: spec.id, workerIndex: 0, retry: 0 },
+      caseId: 'SM-0001', file, requestedBrowser: 'webkit', observedAt: null, processes: [], processReason: 'observation-missing',
+      runtime, source: { status: 'verified', basis: 'immutable-native-image', expectedSha256, imageSourceSha256: expectedSha256, launchRef },
+      revision: { candidate: codeRevision, confirmed: codeRevision },
+    };
+    const [test] = spec.tests;
+    phaseTests.set(test, { phase, selected: true, attempts: new Map([[test.results[0], { evidence }]]) });
+  }
+  const { result } = await buildRunResult({
+    plan, runDir: '/unused', operationId, startedAt: new Date(startedAt), stand: null, report, finished: true,
+    playwrightExitCode: 0, signal: null, diagnostics: [], failures: [], phaseTests, environment, codeRevision: revision,
+    nativeExecution: {
+      version: 1, sealed: true, operationId, launchRef, platform: 'darwin', arch: 'arm64', bunVersion: '1.4.4',
+      playwrightVersion: '1.64.1', commit: revision, tree: 'b'.repeat(40),
+      imageSha256: expectedSha256, projectManifestSha256: expectedSha256, depsManifestSha256: expectedSha256,
+      bunSha256: expectedSha256, lockSha256: expectedSha256,
+      inputs: [
+        { id: 'SM-0000', file: 'tests/web-pc/' + setupFile, project: 'setup-webkit', sourceSha256: expectedSha256 },
+        { id: 'SM-0001', file: 'tests/web-pc/' + file, project: 'webkit', sourceSha256: expectedSha256 },
+      ],
+    },
+  });
+  const raw = Buffer.from(JSON.stringify(result));
+  expect(readSavedResult(raw).rawBytes).toBe(raw);
+  expect(result.tests['SM-0001'].webkit).toMatchObject({ status: 'missing', attempts: [] });
+  expect(result.unmatchedTests).toHaveLength(2);
+  for (const { test } of result.unmatchedTests) expect(test).toMatchObject({
+    outsidePlan: true, status: 'passed', attempts: [{ evidence: {
+      source: { status: 'unknown' }, revision: { candidate: revision, confirmed: null },
+    } }],
   });
 });

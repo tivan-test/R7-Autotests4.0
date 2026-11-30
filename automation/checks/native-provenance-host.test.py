@@ -735,8 +735,11 @@ class HostLaunchTest(unittest.TestCase):
                 current.append(foreign)
             return 0 if supervise_action is None else supervise_action()
 
+        receipt = {"dataTargets": self.targets, "commit": "a" * 40, "tree": "b" * 40,
+                   "platform": "darwin", "arch": "arm64", "bunVersion": "1.4.4",
+                   **{key: "c" * 64 for key in ("bunSha256", "projectManifestSha256", "depsManifestSha256", "lockSha256")}}
         with patch.object(self.host, "load_run_build", return_value=(self.image, self.image_identity,
-                          {"dataTargets": self.targets, "commit": "a" * 40, "projectManifestSha256": "b" * 64}, {}, [])), \
+                          receipt, {}, [])), \
                 patch.object(self.host, "browser_cache", return_value=self.root), \
                 patch.object(self.host.tempfile, "mkdtemp", return_value=str(run_scratch)), \
                 patch.object(self.host, "image_info", image_info), \
@@ -936,19 +939,26 @@ const note = (kind, extra = {}) => appendFileSync(new URL('native-probe.jsonl', 
 note('loaded');
 
 export function stamp(info) {
-  info.annotations.push({ type: 'r7-native-source-v1', description: JSON.stringify({ pid: process.pid, ppid: process.ppid }) });
   note('attempt', { project: info.project.name, file: info.file, retry: info.retry, workerIndex: info.workerIndex,
     phase: JSON.parse(process.env.R7_ATTEMPT_PHASE) });
 }
 
-export function inspectReadOnly(file) {
-  return [file, new URL(import.meta.url)].map(path => {
-    try { writeFileSync(path, '', { flag: 'a' }); return 'writable'; }
-    catch (error) { return error.code; }
+export function inspectReadOnly(file, helper) {
+  return [file, helper].map(path => {
+    const hash = () => new Bun.CryptoHasher('sha256').update(readFileSync(path)).digest('hex');
+    const before = hash();
+    let code = 'writable';
+    try { writeFileSync(path, '', { flag: 'a' }); }
+    catch (error) { code = error.code; }
+    return { code, unchanged: before === hash() };
   });
 }
 
 export function mode() { return readFileSync(new URL('mode', runs), 'utf8'); }
+export function verifyVariant(kind, variant) {
+  note('variant', { kind, variant });
+  return readFileSync(new URL('expected-' + kind, runs), 'utf8') === variant;
+}
 export function released() {
   try { return readFileSync(new URL('released', runs), 'utf8') === 'yes'; } catch { return false; }
 }
@@ -973,7 +983,9 @@ test('SM-0000 Native launch fixture setup', {tag: ['@smoke','@accounts-1']}, asy
 SYNTHETIC_PRODUCT = r"""
 // Источник: синтетическая строка 00000000-0000-4000-8000-000000000022
 import { test, expect } from '@playwright/test';
-import { inspectReadOnly, mode, released, stamp } from '../fixtures/native-probe';
+import { inspectReadOnly, mode, released, stamp, verifyVariant } from '../fixtures/native-probe';
+import { helperVariant } from '../fixtures/native-variant-helper';
+const specVariant = 'native-cache-spec-A';
 
 test('SM-0001 Native launch fixture product', {tag: ['@smoke','@accounts-1']}, async ({page, context}, info) => {
   stamp(info);
@@ -981,15 +993,23 @@ test('SM-0001 Native launch fixture product', {tag: ['@smoke','@accounts-1']}, a
   const cookies = await context.cookies();
   expect(cookies.some(cookie => cookie.name === 'team-at' && cookie.value === 'n2-dummy-cookie')).toBe(true);
   if (process.execPath.includes('/r7-native-run-')) {
-    expect(inspectReadOnly(info.file)).toEqual(['EROFS','EROFS']);
+    expect(inspectReadOnly(info.file, new URL('../fixtures/native-variant-helper.ts', import.meta.url))).toEqual([
+      { code: 'EROFS', unchanged: true }, { code: 'EROFS', unchanged: true },
+    ]);
   }
+  expect(verifyVariant('helper', helperVariant)).toBe(true);
+  expect(verifyVariant('spec', specVariant)).toBe(true);
   const behavior = mode();
   if (behavior === 'wait') while (!released()) await Bun.sleep(25);
   await test.step('fixture assertion for retry and PNG', async () => {
     expect(behavior !== 'fail' && (behavior !== 'retry' || info.retry === 1)).toBe(true);
   });
 });
-"""
+""" + "\n// " + "spec padding " * 480
+
+
+def synthetic_helper(variant):
+    return f"export const helperVariant = 'native-cache-helper-{variant}';\n// " + "helper padding " * 480
 
 
 @unittest.skipUnless(os.environ.get("R7_T8_NATIVE_LAUNCH_ACCEPTANCE_REV"), "opt-in mounted native Runner")
@@ -1048,6 +1068,8 @@ class RealNativeLaunchTest(unittest.TestCase):
         (self.data / ".env.r7").write_text(self.dotenv)
         (self.data / ".env.juxt").write_text("JUXT_TOKEN='n2-dummy-dotenv-token'\n")
         (self.data / "runs/mode").write_text("pass")
+        (self.data / "runs/expected-helper").write_text("native-cache-helper-A")
+        (self.data / "runs/expected-spec").write_text("native-cache-spec-A")
         self.prepare_image()
 
     def command(self, args, *, env=None, timeout=120):
@@ -1087,8 +1109,18 @@ class RealNativeLaunchTest(unittest.TestCase):
         catalog_path.write_text(json.dumps(catalog))
         probe = self.repo / "tests/web-pc/fixtures/native-probe.ts"
         probe.write_text(SYNTHETIC_PROBE)
+        self.variant_helper = self.repo / "tests/web-pc/fixtures/native-variant-helper.ts"
+        self.variant_helper.write_text(synthetic_helper("A"))
+        self.product_spec = self.repo / entries[1]["file"]
+        self.scope = [{"id": entry["id"], "file": entry["file"], "project": project}
+                      for entry, project in zip(entries, ("setup-webkit", "webkit"))]
+        self.commit_and_build("Synthetic loopback launch acceptance A")
+        (self.repo / "private").symlink_to(self.data)
+        (self.repo / "node_modules").symlink_to(ROOT / "node_modules")
+
+    def commit_and_build(self, description):
         self.git("add", "--", "automation/catalog/web-pc.json", "tests/web-pc")
-        self.git("commit", "--quiet", "-m", "Synthetic loopback launch acceptance")
+        self.git("commit", "--quiet", "-m", description)
         revision = self.git("rev-parse", "HEAD")
         build = self.command([
             sys.executable, "-IB", self.helper, "build", "--repo", self.repo, "--revision", revision,
@@ -1099,13 +1131,9 @@ class RealNativeLaunchTest(unittest.TestCase):
         output = json.loads(build.stdout)
         self.image = output["imageSha256"]
         self.receipt = json.loads(Path(output["receipt"]).read_bytes())
-        self.scope = [{"id": entry["id"], "file": entry["file"], "project": project}
-                      for entry, project in zip(entries, ("setup-webkit", "webkit"))]
         self.admit(self.scope)
         print(json.dumps({"candidateRevision": self.revision, "syntheticRevision": revision,
                           "image": self.image, "receipt": self.receipt}, sort_keys=True), flush=True)
-        (self.repo / "private").symlink_to(self.data)
-        (self.repo / "node_modules").symlink_to(ROOT / "node_modules")
 
     def admit(self, scope):
         (self.store / "launch-admissions.json").write_text(json.dumps({
@@ -1215,20 +1243,24 @@ class RealNativeLaunchTest(unittest.TestCase):
         for marker in self.secret_markers:
             self.assertNotIn(marker, text)
 
+    def remove_owned_scratch(self, scratch):
+        if not scratch.exists():
+            return
+        mount, pairs, coordinator = self.scratch[scratch]
+        active = self.procs.image(coordinator.pid)
+        self.assertFalse(active and active.birth == coordinator.birth, f"Native fixture still active: {scratch}")
+        self.host.require_no_nested_mounts(mount)
+        self.host.detach_owned(self.store / self.image / "image.dmg", mount, ENV, pairs, by_mount=True)
+        self.assertFalse(any(point.is_relative_to(scratch) for point in self.host.mountpoints()))
+        shutil.rmtree(scratch)
+
     def clean_fixture(self):
         for child in getattr(self, "children", ()):
             if child.poll() is None:
                 child.terminate()
                 child.wait(timeout=40)
-        for scratch, (mount, pairs, coordinator) in getattr(self, "scratch", {}).items():
-            if not scratch.exists():
-                continue
-            active = self.procs.image(coordinator.pid)
-            self.assertFalse(active and active.birth == coordinator.birth, f"Native fixture still active: {scratch}")
-            self.host.require_no_nested_mounts(mount)
-            self.host.detach_owned(self.store / self.image / "image.dmg", mount, ENV, pairs, by_mount=True)
-            self.assertFalse(any(point.is_relative_to(scratch) for point in self.host.mountpoints()))
-            shutil.rmtree(scratch)
+        for scratch in getattr(self, "scratch", {}):
+            self.remove_owned_scratch(scratch)
         for item in plistlib.loads(subprocess.check_output([HDIUTIL, "info", "-plist"], env=ENV))["images"]:
             self.assertFalse(Path(item["image-path"]).is_relative_to(self.owned), f"Owned fixture mount still active: {self.owned}")
         shutil.rmtree(self.owned)
@@ -1246,6 +1278,61 @@ class RealNativeLaunchTest(unittest.TestCase):
         self.assertTrue(all(Path(path).is_relative_to(Path(start["root"]) / "node_modules") for path in row["packages"]))
         if row["kind"] == "attempt":
             self.assertEqual(row["argv"], [start["bun"], start["worker"]])
+
+    def assert_native_result(self, result, start, *, sealed, strict):
+        header = result["nativeExecution"]
+        self.assertEqual(header["operationId"], result["operationId"])
+        self.assertEqual(header["launchRef"], start["launchRef"])
+        self.assertEqual(header["sealed"], sealed)
+        self.assertEqual(result["codeRevision"], self.receipt["commit"])
+        for field in ("commit", "tree", "platform", "arch", "bunVersion", "imageSha256", "projectManifestSha256",
+                      "depsManifestSha256", "bunSha256", "lockSha256"):
+            self.assertEqual(header[field], self.receipt[field])
+        self.assertEqual(header["playwrightVersion"], start["playwrightVersion"])
+        inputs = {entry["id"]: entry for entry in header["inputs"]}
+        for case, project in (("SM-0000", "setup-webkit"), ("SM-0001", "webkit")):
+            pair = result["tests"][case][project]
+            self.assertEqual(pair["classification"]["evidenceApplicable"], strict, pair["classification"])
+            self.assertTrue(pair["attempts"])
+            for attempt in pair["attempts"]:
+                fact = attempt["evidence"]
+                self.assertEqual(fact["revision"]["candidate"], self.receipt["commit"])
+                self.assertEqual(fact["revision"]["confirmed"], self.receipt["commit"] if sealed else None)
+                if sealed:
+                    entry = inputs[case]
+                    self.assertEqual(entry["sourceSha256"], file_digest(self.repo / entry["file"]))
+                    self.assertEqual(fact["source"], {
+                        "status": "verified", "basis": "immutable-native-image",
+                        "expectedSha256": entry["sourceSha256"], "imageSourceSha256": entry["sourceSha256"],
+                        "launchRef": header["launchRef"],
+                    })
+                else:
+                    self.assertEqual(fact["source"]["status"], "unknown")
+
+    def read_original_after_detach(self, result_file):
+        original = result_file.read_bytes()
+        archive = result_file.parent
+        for phase in (archive / "phases").glob("*.json"):
+            phase.unlink()
+        (archive / "plan.json").unlink()
+        script = """
+import { readFileSync } from 'node:fs';
+import { readSavedResult } from './automation/runner/saved-run-result';
+const bytes = readFileSync(process.argv[1]);
+const saved = readSavedResult(bytes, 'publication');
+if (saved.kind !== 'v2' || saved.rawBytes !== bytes) process.exit(1);
+console.log(JSON.stringify({ operationId: saved.result.operationId, sealed: saved.result.nativeExecution?.sealed,
+  sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex') }));
+"""
+        reply = subprocess.run([self.bun, "--no-env-file", "--eval", script, str(result_file)], cwd=self.repo,
+                               env={**ENV, "R7_NO_DOTENV": "1", "BUN_RUNTIME_TRANSPILER_CACHE_PATH": "0"},
+                               text=True, capture_output=True, timeout=20)
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertEqual(result_file.read_bytes(), original)
+        readback = json.loads(reply.stdout)
+        self.assertEqual(readback["operationId"], json.loads(original)["operationId"])
+        self.assertEqual(readback["sha256"], hashlib.sha256(original).hexdigest())
+        print(json.dumps({"detachedReader": readback}), flush=True)
 
     def test_normal_runner_diagnostics_pass_retry_and_controls(self):
         for options in (["--list", "--ids", "SM-0001", "--browsers", "webkit"], ["--check-env", "--browsers", "webkit"]):
@@ -1282,7 +1369,10 @@ class RealNativeLaunchTest(unittest.TestCase):
             self.assertEqual(confirmation["nonce"], start["nonce"])
             self.assertEqual(request["launchRef"], start["launchRef"])
             self.assertEqual(confirmation["imageSha256"], self.image)
-            self.assertEqual(result["codeRevision"], None)
+            self.assert_native_result(result, start, sealed=True, strict=True)
+            product = result["tests"]["SM-0001"]["webkit"]
+            self.assertEqual(product["classification"]["outcome"], {"pass": "passed", "retry": "flaky", "fail": "failed"}[mode])
+            self.assertEqual([attempt["retry"] for attempt in product["attempts"]], retries)
             state = json.loads((self.data / "auth/webkit/1.json").read_bytes())
             self.assertEqual(len(state["r7Binding"]), 64)
             self.assertTrue(any(c["name"] == "team-at" for c in state["cookies"]))
@@ -1316,6 +1406,7 @@ class RealNativeLaunchTest(unittest.TestCase):
                                 for phase in archived_phases for fact in phase["attemptFacts"]))
             if mode != "pass":
                 self.assertTrue(list(result_file.parent.rglob("*.png")))
+            self.read_original_after_detach(result_file)
         for key in ("launchRef", "nonce", "control"):
             self.assertEqual(len({start[key] for start in starts}), len(starts))
         self.assertFalse((self.data / "runs/.runner-active").exists())
@@ -1334,6 +1425,79 @@ class RealNativeLaunchTest(unittest.TestCase):
         self.exercise_locks_and_signals()
         self.exercise_host_loss()
         self.assertEqual({path.name for path in self.external.iterdir()}, {"bun", "preload.cjs"})
+
+    def test_warmed_foreign_cache_cannot_supply_a_different_helper_or_spec(self):
+        cache = self.external / "warmed-bun"
+        cache.mkdir()
+        self.assertGreater(self.product_spec.stat().st_size, 4096)
+        self.assertGreater(self.variant_helper.stat().st_size, 4096)
+        _, env = self.checkout_options()
+        warm = subprocess.run([self.bun, "--no-env-file", self.repo / "node_modules/@playwright/test/cli.js",
+                               "test", "--list", "--project=webkit", str(self.product_spec)],
+                              cwd=self.repo, env={**env, "R7_NO_DOTENV": "1",
+                              "BUN_RUNTIME_TRANSPILER_CACHE_PATH": str(cache)}, capture_output=True,
+                              text=True, timeout=30)
+        self.assertEqual(warm.returncode, 0, warm.stderr)
+        entries = [path for path in cache.rglob("*") if path.is_file()]
+        evidence = {token: [path.name for path in entries if token.encode() in path.read_bytes()]
+                    for token in ("native-cache-helper-A", "native-cache-spec-A")}
+        self.assertTrue(all(evidence.values()), evidence)
+        print(json.dumps({"warmedForeignCache": evidence}), flush=True)
+        original_cache = {path: file_digest(path) for path in entries}
+        self.env["BUN_RUNTIME_TRANSPILER_CACHE_PATH"] = str(cache)
+
+        def run_variant(label, helper, spec, expected, code=0):
+            self.clear_probe("pass")
+            (self.data / "runs/expected-helper").write_text(f"native-cache-helper-{expected}")
+            (self.data / "runs/expected-spec").write_text(f"native-cache-spec-{spec}")
+            before = self.operation_files()
+            child, output = self.start(self.native_args("--ids", "SM-0001", "--browsers", "webkit", "--local"))
+            start = self.read_start(child, output)
+            control = Path(start["control"])
+            request, _ = self.wait_for(lambda: self.read_receipt(control, "request.json"), child, output)
+            confirmation, _ = self.wait_for(lambda: self.read_receipt(control, "confirmation.json"), child, output)
+            result_file = self.wait_result(before)
+            self.finish_child(child, output, code)
+            self.assert_clean_launch(start)
+            result = json.loads(result_file.read_bytes())
+            self.assert_native_result(result, start, sealed=True, strict=True)
+            pair = result["tests"]["SM-0001"]["webkit"]
+            self.assertEqual(pair["classification"]["outcome"], "passed" if code == 0 else "failed")
+            observed = {(row["kind"], row["variant"]) for row in self.phases() if "variant" in row}
+            self.assertIn(("helper", f"native-cache-helper-{helper}"), observed)
+            self.assertNotIn(("helper", "native-cache-helper-A" if helper == "B" else "native-cache-helper-B"), observed)
+            if code == 0:
+                self.assertIn(("spec", f"native-cache-spec-{spec}"), observed)
+            else:
+                self.assertTrue(list(result_file.parent.rglob("*.png")))
+            self.save_evidence(label, start, request, confirmation, result_file)
+            self.read_original_after_detach(result_file)
+            self.assertFalse((self.data / "runs/.runner-active").exists())
+            return result["nativeExecution"]["inputs"][1]["sourceSha256"]
+
+        spec_a = file_digest(self.product_spec)
+        helper_a = file_digest(self.variant_helper)
+        self.assertEqual(run_variant("cache-A", "A", "A", "A"), spec_a)
+        self.variant_helper.write_text(synthetic_helper("B"))
+        helper_b = file_digest(self.variant_helper)
+        self.assertNotEqual(helper_a, helper_b)
+        self.commit_and_build("Synthetic loopback launch acceptance B changed helper")
+        self.assertEqual(run_variant("cache-B", "B", "A", "B"), spec_a)
+        self.assertEqual(run_variant("cache-B-expecting-A", "B", "A", "A", code=1), spec_a)
+        self.assertEqual(file_digest(self.product_spec), spec_a)
+        self.assertEqual(file_digest(self.variant_helper), helper_b)
+        self.product_spec.write_text(SYNTHETIC_PRODUCT.replace("native-cache-spec-A", "native-cache-spec-C"))
+        spec_c = file_digest(self.product_spec)
+        self.assertNotEqual(spec_c, spec_a)
+        catalog_path = self.repo / "automation/catalog/web-pc.json"
+        catalog = json.loads(catalog_path.read_bytes())
+        next(entry for entry in catalog["tests"] if entry["id"] == "SM-0001")["sourceSha256"] = spec_c
+        catalog_path.write_text(json.dumps(catalog))
+        self.commit_and_build("Synthetic loopback launch acceptance C changed spec")
+        self.assertEqual(run_variant("cache-C-changed-spec", "B", "C", "B"), spec_c)
+        self.assertEqual({path: file_digest(path) for path in cache.rglob("*") if path.is_file()}, original_cache)
+        self.assertEqual(file_digest(self.product_spec), spec_c)
+        self.assertEqual(file_digest(self.variant_helper), helper_b)
 
     def test_signal_while_waiting_for_host_confirmation(self):
         opts = ["--ids", "SM-0001", "--browsers", "webkit", "--local"]
@@ -1374,6 +1538,7 @@ class RealNativeLaunchTest(unittest.TestCase):
                 self.save_evidence("confirmation-wait-" + sig.name, start, request, result=result_file, rows=(worker,))
                 self.assertEqual(actual, {"signal": sig.name, "exitCode": code, "outcome": "incomplete", "finished": False})
                 self.assertEqual(result["operationId"], request["operationId"])
+                self.assert_native_result(result, start, sealed=False, strict=False)
                 self.assertIn(f"Прогон прерван сигналом {sig.name}.", result["diagnostics"])
                 for case, project in (("SM-0000", "setup-webkit"), ("SM-0001", "webkit")):
                     self.assertEqual(result["tests"][case][project]["status"], "passed")
@@ -1446,7 +1611,7 @@ class RealNativeLaunchTest(unittest.TestCase):
         result = json.loads(result_file.read_bytes())
         self.assertEqual(result["exitCode"], 0)
         self.assertEqual(result["outcome"], "passed")
-        self.assertIsNone(result["codeRevision"])
+        self.assert_native_result(result, start, sealed=False, strict=False)
         request = self.read_receipt(Path(start["control"]), "request.json")
         self.assertIsNotNone(request)
         self.assertIsNone(self.read_receipt(Path(start["control"]), "confirmation.json"))
@@ -1455,6 +1620,8 @@ class RealNativeLaunchTest(unittest.TestCase):
         self.assertIsNone(self.procs.image(worker["pid"]))
         self.assertIsNone(self.procs.image(worker["ppid"]))
         self.save_evidence("lost-supervisor", start, request[0], result=result_file, rows=(worker,))
+        self.remove_owned_scratch(Path(start["control"]).parent)
+        self.read_original_after_detach(result_file)
 
 
 if __name__ == "__main__":

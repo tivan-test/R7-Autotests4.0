@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { artifactHashes, expectedReportBodies, publishSaved } from '../runner/publish-run';
+import { artifactHashes, expectedReportBodies, journalBody, publishSaved, readPublishableArchive, savedPairCurrentProblem } from '../runner/publish-run';
 import { buildRunResult, type RunResult } from '../runner/run-result';
 import { browserCheckbox, classifyPair, readSavedResult, type AttemptV2 } from '../runner/saved-run-result';
 import { journalUrl } from '../runner/juxt-run';
@@ -245,6 +245,239 @@ async function classifierResult(attempts = [classifierAttempt()]) {
   const classification = classifyPair(pair);
   result.tests['SM-0001'] = { chrome: { ...pair, flaky: classification.outcome === 'flaky', classification } };
   return result;
+}
+
+const nativeLaunchRef = '579c6e07-5aa4-4616-b17f-340f2e21e866';
+const nativeCommit = 'b'.repeat(64);
+
+async function nativeSavedFixture(sealed = true, attempts = [classifierAttempt()], commit = nativeCommit) {
+  const result = await classifierResult(attempts);
+  const runtime = { runtime: 'native' as const, os: 'darwin', arch: 'arm64', osVersion: '26.2',
+    playwrightVersion: '1.64.1', daemonArch: null, emulation: null };
+  result.environment = runtime;
+  result.codeRevision = commit;
+  const nativeExecution = {
+    version: 1 as const, sealed, operationId, launchRef: nativeLaunchRef, platform: 'darwin' as const, arch: 'arm64' as const,
+    bunVersion: '1.4.4', playwrightVersion: runtime.playwrightVersion,
+    commit, tree: 'c'.repeat(commit.length), imageSha256: 'd'.repeat(64), projectManifestSha256: 'e'.repeat(64),
+    depsManifestSha256: 'f'.repeat(64), bunSha256: '1'.repeat(64), lockSha256: '2'.repeat(64),
+    inputs: [...result.expectedSetup, ...result.expected].map(pair => ({
+      ...pair, file: 'tests/web-pc/' + pair.file, sourceSha256: classifierSource,
+    })),
+  };
+  const pair = result.tests['SM-0001'].chrome;
+  for (const attempt of pair.attempts) {
+    const fact = attempt.evidence!;
+    fact.runtime = runtime;
+    Object.assign(fact.processes[0], { image: 'Google Chrome', versionSource: 'bundle' });
+    Object.assign(fact, {
+      source: sealed ? { status: 'verified', basis: 'immutable-native-image', expectedSha256: classifierSource,
+        imageSourceSha256: classifierSource, launchRef: nativeLaunchRef } :
+        { status: 'unknown', expectedSha256: classifierSource, reason: 'source-loader-unavailable' },
+      revision: sealed ? { candidate: commit, confirmed: commit } :
+        { candidate: commit, confirmed: null, reason: 'revision-unconfirmed' },
+    });
+  }
+  pair.classification = sealed ? { ...pair.classification, evidenceApplicable: true } : classifyPair(pair);
+  return { ...result, nativeExecution };
+}
+
+test('sealed native SHA-256 Git identity roundtrips as a strict first pass', async () => {
+  const result = await nativeSavedFixture();
+  const raw = Buffer.from(JSON.stringify(result));
+  const saved = readSavedResult(raw, 'publication');
+  expect(saved.kind).toBe('v2');
+  expect(saved.rawBytes).toBe(raw);
+  expect(saved.result.tests['SM-0001'].chrome).toMatchObject({
+    classification: { outcome: 'passed', evidenceApplicable: true },
+    attempts: [{ evidence: { source: { basis: 'immutable-native-image', imageSourceSha256: classifierSource } } }],
+  });
+  expect(journalBody(saved.result)).toContain('SHA-256 сценария — ' + classifierSource);
+  expect(saved.kind === 'v2' && savedPairCurrentProblem(saved.result, 'SM-0001', 'chrome')).toMatch(/Редакция исполнения/);
+  await savedFixture(result, async dir => {
+    expect(readPublishableArchive(dir).publication.pairs).toMatchObject([
+      { id: 'SM-0001', value: true, sourceSha256: classifierSource, revision: nativeCommit, state: 'deferred' },
+    ]);
+  });
+});
+
+for (const commit of [classifierRevision, nativeCommit]) {
+  test(`native Git candidate length ${commit.length} survives lost host without evidence from the build alone`, async () => {
+    const result = await nativeSavedFixture(false, undefined, commit);
+    const raw = Buffer.from(JSON.stringify(result));
+    const saved = readSavedResult(raw, 'publication');
+    expect(saved.rawBytes).toBe(raw);
+    expect(saved.result.tests['SM-0001'].chrome).toMatchObject({
+      status: 'passed', classification: { outcome: 'passed', evidenceApplicable: false },
+      attempts: [{ evidence: { source: { status: 'unknown' }, revision: { candidate: commit, confirmed: null } } }],
+    });
+  });
+}
+
+test('retained native first-pass and retry facts require a sealed coherent header and an unambiguous key', async () => {
+  const valid = await nativeSavedFixture(true, [classifierAttempt('failed'), classifierAttempt('passed', 1)], classifierRevision);
+  const bytes = Buffer.from(JSON.stringify(valid));
+  const saved = readSavedResult(bytes, 'publication');
+  const passedAfterRetry = saved.result.tests['SM-0001'].chrome;
+  if (!('classification' in passedAfterRetry)) throw Error('Expected v2');
+  expect(passedAfterRetry.classification).toMatchObject({ outcome: 'flaky', evidenceApplicable: true });
+  expect(browserCheckbox(passedAfterRetry.classification.outcome, passedAfterRetry.classification.evidenceApplicable)).toBe(false);
+  const unobserved = await nativeSavedFixture();
+  const unobservedPair = unobserved.tests['SM-0001'].chrome;
+  unobservedPair.attempts[0].evidence!.source = { status: 'unknown', reason: 'source-drift', expectedSha256: classifierSource };
+  unobservedPair.classification = classifyPair(unobservedPair);
+  expect(readSavedResult(Buffer.from(JSON.stringify(unobserved))).result.tests['SM-0001'].chrome).toMatchObject({
+    classification: { evidenceApplicable: false, outcome: 'passed', reason: 'source-drift' },
+    attempts: [{ evidence: { revision: { confirmed: nativeCommit } } }],
+  });
+  for (const damage of [
+    (header: any) => { header.sealed = false; },
+    (header: any) => { header.sealed = 'true'; },
+    (header: any) => { header.operationId = nativeLaunchRef; },
+    (header: any) => { header.tree = '5'.repeat(64); },
+    (header: any) => { header.inputs.pop(); },
+    (header: any) => { header.inputs[1].sourceSha256 = 'f'.repeat(64); },
+    (header: any) => { header.inputs[1].file = '/external/product.ts'; },
+    (header: any) => { header.bunSha256 = 'wrong digest'; },
+    (header: any) => { header.playwrightVersion = '1.64.0'; },
+    (_header: any, fact: any) => { fact.source.launchRef = operationId; },
+    (_header: any, fact: any) => { fact.source.observedSha256 = classifierSource; },
+    (_header: any, fact: any) => { fact.source.imageSourceSha256 = 'f'.repeat(64); },
+    (_header: any, fact: any) => { fact.source = classifierAttempt().evidence!.source; },
+    (_header: any, fact: any) => { fact.key.retry = 2; },
+  ]) {
+    const invalid = structuredClone(valid);
+    damage(invalid.nativeExecution, invalid.tests['SM-0001'].chrome.attempts[0].evidence);
+    expect(() => readSavedResult(Buffer.from(JSON.stringify(invalid)), 'publication')).toThrow(/повреждён/i);
+  }
+  const unsealed = { ...valid, nativeExecution: { ...valid.nativeExecution, sealed: false } };
+  await savedFixture(unsealed, async dir => {
+    const calls: string[] = [];
+    const rpc = async () => { calls.push('rpc'); throw Error('unexpected client'); };
+    const client = { checkRegistry: rpc, findReport: rpc, createReport: rpc, completeReportImages: rpc, record: rpc };
+    await expect(publishSaved(dir, client, rpc)).rejects.toThrow(/повреждён/i);
+    expect(calls).toEqual([]);
+  });
+  const { nativeExecution, ...unbound } = valid;
+  expect(() => readSavedResult(Buffer.from(JSON.stringify(unbound)))).toThrow(/повреждён/i);
+  const mixedLegacy = { ...archivedResult(), nativeExecution };
+  expect(() => readSavedResult(Buffer.from(JSON.stringify(mixedLegacy)))).toThrow(/повреждён/i);
+  const direct = await classifierResult();
+  direct.codeRevision = nativeCommit;
+  direct.tests['SM-0001'].chrome.attempts[0].evidence!.revision = { candidate: nativeCommit, confirmed: nativeCommit };
+  expect(() => readSavedResult(Buffer.from(JSON.stringify(direct)))).toThrow(/повреждён/i);
+
+  for (const damage of ['retry-copy', 'native-outside', 'unknown-first-worker'] as const) {
+    const invalid = structuredClone(valid);
+    const pair = invalid.tests['SM-0001'].chrome;
+    if (damage === 'unknown-first-worker') {
+      pair.attempts[0].evidence!.processes = [];
+      pair.attempts[0].evidence!.observedAt = null;
+      pair.attempts[0].evidence!.processReason = 'observation-missing';
+      pair.classification = classifyPair(pair);
+      const read = readSavedResult(Buffer.from(JSON.stringify(invalid)));
+      expect(read.result.tests['SM-0001'].chrome).toMatchObject({
+        classification: { outcome: 'flaky', evidenceApplicable: false },
+        attempts: [{ evidence: { source: { status: 'verified' } } }, {}],
+      });
+      continue;
+    }
+    const duplicate = { ...structuredClone(pair), outsidePlan: true as const };
+    if (damage === 'retry-copy') {
+      const first = pair.attempts[0].evidence!;
+      first.observedAt = null;
+      first.processes = [];
+      first.processReason = 'duplicate-attempt';
+      pair.classification = classifyPair(pair);
+      for (const attempt of duplicate.attempts) {
+        attempt.evidence = null;
+        attempt.evidenceMissing = 'duplicate-attempt-key';
+      }
+    }
+    duplicate.classification = classifyPair(duplicate);
+    invalid.unmatchedTests.push({ id: 'SM-0001', project: 'chrome', test: duplicate });
+    expect(() => readSavedResult(Buffer.from(JSON.stringify(invalid)))).toThrow(/повреждён/i);
+  }
+});
+
+test('native positive evidence rejects a same-phase unmatched test record with a different testId', async () => {
+  const valid = await nativeSavedFixture();
+  const pair = valid.tests['SM-0001'].chrome;
+  const unmatched = { ...structuredClone(pair), outsidePlan: true as const };
+  unmatched.attempts[0].testId = 'c'.repeat(20) + '-' + 'd'.repeat(20);
+  unmatched.attempts[0].evidence = null;
+  unmatched.attempts[0].evidenceMissing = 'phase-correlation-unavailable';
+  unmatched.classification = classifyPair(unmatched);
+  valid.unmatchedTests.push({ id: 'SM-0001', project: 'chrome', test: unmatched });
+
+  const otherPhase = structuredClone(valid);
+  otherPhase.unmatchedTests[0].test.attempts[0].phase = 'products-0002';
+  const otherPhaseBytes = Buffer.from(JSON.stringify(otherPhase));
+  const saved = readSavedResult(otherPhaseBytes, 'publication');
+  expect(saved.rawBytes).toBe(otherPhaseBytes);
+  expect(saved.result.tests['SM-0001'].chrome).toMatchObject({
+    classification: { outcome: 'passed', evidenceApplicable: true },
+  });
+
+  expect(() => readSavedResult(Buffer.from(JSON.stringify(valid)), 'publication')).toThrow(/повреждён/i);
+  await savedFixture(valid, async dir => {
+    const calls: string[] = [];
+    const rpc = async () => { calls.push('rpc'); throw Error('unexpected client'); };
+    const client = { checkRegistry: rpc, findReport: rpc, createReport: rpc, completeReportImages: rpc, record: rpc };
+    await expect(publishSaved(dir, client, rpc)).rejects.toThrow(/повреждён/i);
+    expect(calls).toEqual([]);
+  });
+});
+
+test('native positive evidence rejects the explicit duplicate marker on a single retained attempt', async () => {
+  const result = await nativeSavedFixture();
+  const pair = result.tests['SM-0001'].chrome;
+  const fact = pair.attempts[0].evidence!;
+  fact.processes = [];
+  fact.observedAt = null;
+  fact.processReason = 'observation-missing';
+  pair.classification = classifyPair(pair);
+  expect(readSavedResult(Buffer.from(JSON.stringify(result)), 'publication').result.tests['SM-0001'].chrome).toMatchObject({
+    classification: { outcome: 'passed', evidenceApplicable: false, reason: 'observation-missing' },
+    attempts: [{ evidence: { source: { status: 'verified' }, revision: { confirmed: nativeCommit } } }],
+  });
+
+  fact.processReason = 'duplicate-attempt';
+  pair.classification = classifyPair(pair);
+  expect(() => readSavedResult(Buffer.from(JSON.stringify(result)), 'publication')).toThrow(/повреждён/i);
+  await savedFixture(result, async dir => {
+    const calls: string[] = [];
+    const rpc = async () => { calls.push('rpc'); throw Error('unexpected client'); };
+    const client = { checkRegistry: rpc, findReport: rpc, createReport: rpc, completeReportImages: rpc, record: rpc };
+    await expect(publishSaved(dir, client, rpc)).rejects.toThrow(/повреждён/i);
+    expect(calls).toEqual([]);
+  });
+  fact.source = { status: 'unknown', reason: 'source-drift', expectedSha256: classifierSource };
+  pair.classification = classifyPair(pair);
+  expect(() => readSavedResult(Buffer.from(JSON.stringify(result)), 'publication')).toThrow(/повреждён/i);
+});
+
+for (const source of ['direct', 'source-loader-unavailable', 'source-drift'] as const) {
+  test(`headerless v2 Darwin uppercase 40-hex revision keeps historical classification with ${source}`, async () => {
+    const result = await classifierResult();
+    const pair = result.tests['SM-0001'].chrome;
+    const fact = pair.attempts[0].evidence!;
+    const revision = classifierRevision.toUpperCase();
+    result.environment = { ...fact.runtime, runtime: 'native', os: 'darwin', arch: 'arm64', osVersion: '26.2',
+      daemonArch: null, emulation: null };
+    result.codeRevision = revision;
+    fact.runtime = result.environment;
+    fact.revision = { candidate: revision, confirmed: revision };
+    Object.assign(fact.processes[0], { image: 'Google Chrome', versionSource: 'bundle' });
+    if (source !== 'direct') fact.source = { status: 'unknown', reason: source, expectedSha256: classifierSource };
+    pair.classification = { ...pair.classification, evidenceApplicable: source === 'direct',
+      ...(source !== 'direct' && { reason: source }) };
+    const bytes = Buffer.from(JSON.stringify(result));
+    const retained = readSavedResult(bytes, 'publication');
+    expect(retained.rawBytes).toBe(bytes);
+    expect(retained.result.tests['SM-0001'].chrome).toMatchObject({ classification: pair.classification });
+    expect(classifyPair(pair)).toEqual(pair.classification);
+  });
 }
 
 test('v2 journal selects only real numbered PNG bytes belonging to the failed attempt phase', async () => {

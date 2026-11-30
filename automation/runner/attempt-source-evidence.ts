@@ -13,11 +13,27 @@ export type PhaseSourceBoundary = {
   beforeSha256?: string;
   afterSha256?: string;
 };
-export type AttemptSourceFact = {
+type UnknownAttemptSource = {
   status: 'unknown';
   expectedSha256?: string;
   reason: 'source-unobserved' | 'source-drift' | 'source-loader-unavailable';
 };
+
+export type NativeAttemptSource = {
+  status: 'verified';
+  basis: 'immutable-native-image';
+  expectedSha256: string;
+  imageSourceSha256: string;
+  launchRef: string;
+};
+export type AttemptSourceFact = UnknownAttemptSource | NativeAttemptSource;
+export type StoredSourceFact = AttemptSourceFact | { status: 'verified'; expectedSha256: string; observedSha256: string };
+
+export function verifiedSourceSha256(source: StoredSourceFact | undefined): string | undefined {
+  if (source?.status !== 'verified') return;
+  const sha = 'basis' in source ? source.imageSourceSha256 : source.observedSha256;
+  return isDigest(sha) && sha === source.expectedSha256 ? sha : undefined;
+}
 
 const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -58,15 +74,20 @@ export function phaseSourceDiskSha256(root: string, scope: PhaseSourceScope): st
   } catch { return undefined; }
 }
 
-export function attemptSourceFact(envelope: PhaseEnvelope, pair: PhasePair, boundary?: PhaseSourceBoundary): AttemptSourceFact {
+export function attemptSourceFact(envelope: PhaseEnvelope, pair: PhasePair, boundary?: PhaseSourceBoundary,
+  native?: Pick<NativeAttemptSource, 'imageSourceSha256' | 'launchRef'>): AttemptSourceFact {
   const scope = boundary?.scope;
   if (!scope || scope.operationId !== envelope.operationId || scope.phase !== envelope.phase ||
       scope.id !== pair.id || scope.file !== pair.file || scope.project !== pair.project) {
     return { status: 'unknown', reason: 'source-unobserved' };
   }
-  // The pinned Bun runtime cannot delegate a matched onLoad back to its stock loader.
-  // Catalog and disk boundaries cannot establish what a worker actually executed.
   const { expectedSha256 } = scope;
-  const drifted = [boundary.beforeSha256, boundary.afterSha256].some(sha => sha !== undefined && sha !== expectedSha256);
-  return { status: 'unknown', expectedSha256, reason: drifted ? 'source-drift' : 'source-loader-unavailable' };
+  const drifted = [boundary.beforeSha256, boundary.afterSha256, native?.imageSourceSha256]
+    .some(sha => sha !== undefined && sha !== expectedSha256);
+  if (drifted) return { status: 'unknown', expectedSha256, reason: 'source-drift' };
+  if (native && boundary.beforeSha256 === expectedSha256 && boundary.afterSha256 === expectedSha256) {
+    return { status: 'verified', basis: 'immutable-native-image', expectedSha256, ...native };
+  }
+  // Disk snapshots alone cannot establish what a worker executed.
+  return { status: 'unknown', expectedSha256, reason: 'source-loader-unavailable' };
 }

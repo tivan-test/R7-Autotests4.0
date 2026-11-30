@@ -1212,9 +1212,13 @@ def run(store, digest, args):
                 cli, worker, package_roots = run_inputs(root, pins, receipt, manifests)
                 start = {
                     "version": 1, "nonce": nonce, "launchRef": str(uuid.uuid4()), "root": str(root),
-                    "bun": str(root / "runtime/bin/bun"), "cli": str(cli), "worker": str(worker), "scope": scope,
-                    "browserCache": str(browser_path), "commit": receipt["commit"], "imageSha256": digest,
-                    "projectManifestSha256": receipt["projectManifestSha256"], "dataTargets": targets,
+                    "bun": str(root / "runtime/bin/bun"), "cli": str(cli), "worker": str(worker),
+                    "scope": [{**pair, "sourceSha256": manifests["catalog"][pair["id"]]["sourceSha256"]}
+                              for pair in scope],
+                    "browserCache": str(browser_path), "imageSha256": digest, "dataTargets": targets,
+                    **{key: receipt[key] for key in ("commit", "tree", "platform", "arch", "bunVersion", "bunSha256",
+                                                    "projectManifestSha256", "depsManifestSha256", "lockSha256")},
+                    "playwrightVersion": pins["playwright"],
                     "packageRoots": {name: str(path) for name, path in package_roots.items()},
                 }
                 if signals:

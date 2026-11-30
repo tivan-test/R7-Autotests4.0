@@ -20,7 +20,7 @@
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | T0 `4a2915e`; T1 `1bc2e12` |
+| Коммит реализации | T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b` |
 | Изменённый продуктовый код | Реестр browsers.ts и совместимый реэкспорт selection.ts; продуктовые сценарии не менялись |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
@@ -36,7 +36,7 @@
 |---|---|---|---|---|
 | T0 Baseline, inventory, критерии | done | accepted | n/a: документы | `4a2915e`; reviews.md |
 | T1 Реестр браузеров | done | accepted | accepted | `1bc2e12`; reviews.md |
-| T2 Projects и выбор пар | done | accepted | accepted | feat: plan selected cases across browser projects; reviews.md |
+| T2 Projects и выбор пар | done | accepted | accepted | `26e845b`; reviews.md |
 | T3 Аккаунты и сессии | not-started | not-started | not-started | — |
 | T4 Среды и preflight | not-started | not-started | not-started | — |
 | T5 Партии адаптации сценариев | not-started | not-started | not-started | — |
@@ -145,3 +145,5 @@ Uncommitted T2 code stable at report task-2-report.md; review diff task-2-review
 ## T2 closeout 2026-11-30T11:39:33.158992+00:00
 
 T2 accepted by independent spec and code reviewers after fixes for ordered --list and outside-plan setup role. Supported Playwright default flag now makes direct default Chrome; wildcard internal discovery still checks all six profiles and unexpected projects. Full service run before scoped fixes: 290 pass / 4 skip / 2 fail / 1 error (same baseline failures). Final scoped covering checks 44 pass / 800 assertions, typecheck 0, native lists and real no-browser synthetic worker checks pass. Product login, binary identity and publication remain unverified future stages. T3 scope is ready at task-3-scope.md; actual product pair order must remain RunPlan.expected, browser-scoped live health required after switching, single expiry receipt contract preserved. No active test processes.
+
+T2 committed as `26e845b`. The doc aggregation added an extra trailing blank line noted by diff --check; removed in this documentation-only checkpoint. No executable change after accepted reviews. Next implementation: T3, with actual product acceptance deferred until T4 runtime/lock readiness if unavailable.

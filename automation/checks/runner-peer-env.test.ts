@@ -10,6 +10,7 @@ test('a single actor can address a configured peer by display name without recei
     mkdirSync(join(root, 'automation/runner'), { recursive: true });
     mkdirSync(join(root, 'private'));
     cpSync(join(project, 'automation/runner/env.ts'), join(root, 'automation/runner/env.ts'));
+    cpSync(join(project, 'automation/runner/browsers.ts'), join(root, 'automation/runner/browsers.ts'));
     cpSync(join(project, 'automation/settings.env'), join(root, 'automation/settings.env'));
     symlinkSync(join(project, 'node_modules'), join(root, 'node_modules'), 'dir');
     const probe = `import { loadRunnerEnv, testEnv } from './automation/runner/env';

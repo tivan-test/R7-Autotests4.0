@@ -1,17 +1,20 @@
 """Host tests for the Git, installer, and image boundaries of native build."""
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -27,6 +30,13 @@ ENV = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
 PACKAGES = ("@playwright/test", "playwright", "playwright-core")
 SPEC_PATH = "tests/web-pc/smoke/SM-0001-example.spec.ts"
 HELPER_PATH = "tests/web-pc/fixtures/example.ts"
+
+
+def load_host(helper=HELPER):
+    spec = importlib.util.spec_from_file_location("verified_native_test", helper)
+    host = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(host)
+    return host
 
 
 def digest(data):
@@ -476,6 +486,975 @@ class RealNativeBuildTest(unittest.TestCase):
         self.assertEqual([item.name for item in store.iterdir()], [receipt["imageSha256"]])
         print(json.dumps({"receipt": receipt, "counts": {name: len(manifest[name])
                            for name in ("project", "deps", "payload")}}, sort_keys=True), flush=True)
+
+
+class HostLaunchTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="r7-t8-host-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.host = load_host()
+        self.data = make_data(self.root)
+        self.store = self.root / "store"
+        self.store.mkdir(mode=0o700)
+        self.targets = self.host.data_targets(self.data, self.store)
+        self.scratch = self.root / "scratch"
+        self.mount = self.scratch / "mount"
+        self.payload = self.mount / "payload"
+        (self.payload / "private").mkdir(parents=True)
+        for role, target in self.targets.items():
+            (self.payload / "private" / role).symlink_to(target)
+        self.image = self.root / "image.dmg"
+        self.image.write_bytes(b"synthetic immutable image")
+        self.image_digest = file_digest(self.image)
+        self.image_identity = self.host.identity(self.image.lstat())
+        self.devices = {("/dev/disk9876", None), ("/dev/disk9876s1", str(self.mount))}
+        self.manifests = {"payload": self.host.disk_manifest(self.payload)}
+        self.own = self.attachment(self.image, self.devices)
+
+    def attachment(self, image, pairs):
+        return {"image-path": str(image), "writeable": False, "system-entities": [
+            {"dev-entry": device, **({"mount-point": point} if point else {})} for device, point in pairs
+        ]}
+
+    def snapshot(self, *, mounts=None, attached=None, info=None, readonly=True, fd=None):
+        opened_here = fd is None
+        if opened_here:
+            fd = os.open(self.mount, os.O_RDONLY | os.O_DIRECTORY)
+        rows = [self.own] if info is None else info
+        paths = [(self.mount, "/dev/disk9876s1")] if mounts is None else mounts
+
+        def image_info(args, _env):
+            return {"images": rows} if args[0] == "info" else {"Format": "UDRO"}
+
+        exists = Path.exists
+        try:
+            with patch.object(self.host, "image_info", image_info), \
+                    patch.object(Path, "exists", lambda path: path.name != "PAYLOAD" and exists(path)), \
+                    patch.object(self.host, "mount_table", return_value=paths), \
+                    patch.object(self.host.os, "statvfs", return_value=SimpleNamespace(f_flag=os.ST_RDONLY)), \
+                    patch.object(self.host.os, "fstatvfs",
+                                 return_value=SimpleNamespace(f_flag=os.ST_RDONLY if readonly else 0)):
+                self.host.check_launch_mount(self.image, self.image_identity, self.image_digest, self.mount,
+                                             fd, self.manifests, self.targets, self.scratch, ENV,
+                                             self.devices if attached is None else attached)
+        finally:
+            if opened_here:
+                os.close(fd)
+
+    def test_snapshot_rejects_writable_shadow_overlay_and_attach_mismatch(self):
+        self.snapshot()
+        for modified, reason in (
+                ({"readonly": False}, "live read-only mount handle"),
+                ({"info": [{**self.own, "writeable": True}]}, "writable or has a shadow"),
+                ({"info": [{**self.own, "shadow-path": "unexpected"}]}, "writable or has a shadow"),
+                ({"attached": self.devices | {("/dev/disk555", None)}}, "attach/info mismatch"),
+                ({"mounts": [(self.mount, "/dev/disk42")]}, "kernel mount table"),
+                ({"mounts": []}, "kernel mount table")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(self.host.BuildError, reason):
+                self.snapshot(**modified)
+        for relative in ("tests/web-pc/fixtures", "playwright.config.ts", "node_modules"):
+            with self.subTest(relative=relative), self.assertRaisesRegex(self.host.BuildError, "nested mount"):
+                self.snapshot(mounts=[(self.mount, "/dev/disk9876s1"), (self.payload / relative, "/dev/disk19")])
+
+    def test_snapshot_rejects_replaced_image_path_digest_and_live_handle(self):
+        self.snapshot()
+        original = self.image.read_bytes()
+        self.image.write_bytes(b"wrong bits in the same file")
+        with self.assertRaisesRegex(self.host.BuildError, "wrong SHA-256"):
+            self.snapshot()
+        self.image.write_bytes(original)
+        self.snapshot()
+        previous = self.mount.rename(self.scratch / "old-mount")
+        self.mount.mkdir()
+        fd = os.open(previous, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with self.assertRaisesRegex(self.host.BuildError, "replaced the live"):
+                self.snapshot(fd=fd)
+        finally:
+            os.close(fd)
+        self.mount.rmdir()
+        previous.rename(self.mount)
+        replacement = self.image.with_name("same-name-replacement")
+        replacement.write_bytes(original)
+        replacement.replace(self.image)
+        with self.assertRaisesRegex(self.host.BuildError, "wrong SHA-256"):
+            self.snapshot()
+
+    def test_data_targets_cannot_be_private_alias_or_indirect_links(self):
+        check = lambda: self.host.check_data_links(self.payload, self.targets, self.scratch)
+        check()
+        link = self.payload / "private/auth"
+        link.unlink()
+        (self.root / "worktree-private").symlink_to(self.data)
+        link.symlink_to(self.root / "worktree-private/auth")
+        with self.assertRaisesRegex(self.host.BuildError, "Incorrect direct auth"):
+            check()
+        link.unlink()
+        link.symlink_to(self.targets["runs"])
+        with self.assertRaisesRegex(self.host.BuildError, "Incorrect direct auth"):
+            check()
+        private = self.payload / "private"
+        private.rename(self.payload / "old-private")
+        private.symlink_to(self.data)
+        with self.assertRaisesRegex(self.host.BuildError, "private directory is not a physical"):
+            check()
+
+    def test_cleanup_detaches_only_matching_image_device_and_mountpoint(self):
+        other_mount = self.root / "foreign-mount"
+        unrelated = self.attachment(self.image, {("/dev/disk9877", str(other_mount))})
+        another_image = self.attachment(self.root / "foreign" / "image.dmg",
+                                        {("/dev/disk9878", str(self.mount))})
+        rows = [self.own, unrelated, another_image]
+        calls = []
+
+        def detach(args, **_):
+            calls.append(args)
+            rows.remove(self.own)
+
+        with patch.object(self.host, "image_info", side_effect=lambda *_: {"images": rows}), \
+                patch.object(self.host, "invoke", detach):
+            self.host.detach_owned(self.image, self.mount, ENV, self.devices, by_mount=True)
+            self.host.detach_owned(self.image, self.mount, ENV, self.devices, by_mount=True)
+        self.assertEqual(calls, [[HDIUTIL, "detach", "/dev/disk9876"]])
+        self.assertEqual(rows, [unrelated, another_image])
+
+    def test_confirmation_requires_operation_phase_generation_and_both_observed_edges(self):
+        pid, cli, worker, short = 1001, 1002, 1003, 1004
+        bun = str(self.payload / "runtime/bin/bun")
+        start = {"version": 1, "nonce": "launch-only", "launchRef": "fresh", "pid": pid,
+                 "root": str(self.payload), "bun": bun, "cli": str(self.payload / "test.js"),
+                 "worker": str(self.payload / "worker.js"), "imageSha256": self.image_digest}
+        operation = "9a27ddb6-0354-4071-8c43-86b4a2d39081"
+        phase = "products-0001"
+        request = {**self.host.start_envelope(start), "operationId": operation,
+                   "phases": [{"phase": phase, "cliPid": cli, "workerPids": [worker, short]}]}
+        children = {pid: [cli], cli: [worker, short]}
+        images = {key: self.host.ProcessImage(key, parent, (1, key), bun)
+                  for key, parent in ((pid, os.getpid()), (cli, pid), (worker, cli), (short, cli))}
+        prefix = (bun, *self.host.bun_flags(self.payload))
+        scripts = {
+            pid: (*prefix, str(self.payload / "automation/runner/run.ts")),
+            cli: (*prefix, start["cli"], "test", "--config=" + str(self.payload / "playwright.config.ts"),
+                  f"--test-list={self.payload}/private/runs/run/fixture_{operation}/playwright-{phase}.txt"),
+            worker: (*prefix, start["worker"]),
+            short: (*prefix, start["worker"]),
+        }
+        reader = SimpleNamespace(image=images.get, children=lambda key: children.get(key, ()), arguments=scripts.get)
+        launch = self.host.LaunchProcesses(pid, bun, reader)
+        launch.sample()
+        del images[short]
+        launch.sample()
+        confirm = lambda value: self.host.confirm_request(value, start, launch)
+        self.assertEqual(confirm(request)["workers"], [{"phase": phase, "cliPid": cli, "workerPid": worker}])
+        for overrides in ({"nonce": "stale"}, {"launchRef": "stale"}, {"pid": 1100},
+                          {"operationId": "7474e827-dd4c-4c86-b40f-2ad0b75ef92f"},
+                          {"phases": [{**request["phases"][0], "phase": "products-0002"}]},
+                          {"phases": [{**request["phases"][0], "cliPid": 1101}]}):
+            with self.subTest(overrides=overrides), self.assertRaises(self.host.BuildError):
+                confirm({**request, **overrides})
+        images[worker] = images[worker]._replace(birth=(2, worker))
+        launch.sample()
+        self.assertEqual(confirm(request)["workers"], [])
+        images[pid] = images[pid]._replace(birth=(2, pid))
+        with self.assertRaisesRegex(self.host.BuildError, "generation"):
+            confirm(request)
+
+    def test_admission_is_regular_file_locked_to_full_project_identity_and_selected_pair(self):
+        path = self.store / "launch-admissions.json"
+        receipt = {"commit": "a" * 40, "projectManifestSha256": "b" * 64}
+        pair = {"id": "SM-0001", "project": "webkit", "file": SPEC_PATH}
+        catalog = {"SM-0001": {"file": SPEC_PATH}}
+        data = {"version": 1, "entries": [{**receipt, "scope": [pair]}]}
+        self.host.write_record(path, data)
+        self.assertEqual(self.host.load_admission(self.store, receipt, catalog), [pair])
+        with self.assertRaises(FileExistsError):
+            self.host.write_record(path, {"stale": True})
+        with self.assertRaisesRegex(self.host.BuildError, "No unique reviewed"):
+            self.host.load_admission(self.store, {**receipt, "projectManifestSha256": "c" * 64}, catalog)
+        with self.assertRaisesRegex(self.host.BuildError, "Invalid or duplicate"):
+            self.host.load_admission(self.store, receipt, {"SM-0001": {"file": "other.spec.ts"}})
+        elsewhere = path.rename(self.root / "other.json")
+        path.symlink_to(elsewhere)
+        with self.assertRaises(OSError):
+            self.host.load_admission(self.store, receipt, catalog)
+
+
+    def model_run(self, *, post_rows=None, attach_error=None, info_error=None, attach_result=None,
+                  detach_action=None, supervise_action=None, foreign_when="before-snapshot", foreign_pairs=None):
+        """Drive real host run and cleanup with only the OS mount boundary replaced."""
+        run_scratch = Path(tempfile.mkdtemp(prefix="run-scratch-", dir=self.root))
+        self.run_scratch = run_scratch
+        run_mount = run_scratch / "mount"
+        pairs = {("/dev/disk9876", None), ("/dev/disk9876s1", str(run_mount))}
+        foreign = self.attachment(self.image, foreign_pairs if foreign_pairs is not None else {
+            ("/dev/disk9875", None), ("/dev/disk9875s1", str(self.root / "existing-copy")),
+        })
+        mounted = self.attachment(self.image, pairs)
+        attempted = False
+        current = [foreign] if foreign_when == "before-snapshot" else []
+        self.remaining_attachments = current
+        self.foreign_attachment = foreign
+        self.detach_calls = []
+        self.pre_attach_info = 0
+
+        def image_info(args, _env, **_):
+            nonlocal attempted
+            if args[0] == "imageinfo":
+                return {"Format": "UDRO"}
+            if args[0] == "attach":
+                attempted = True
+                current.extend(post_rows if post_rows is not None else [mounted])
+                if foreign_when == "at-attach":
+                    current.append(foreign)
+                if attach_error:
+                    raise attach_error
+                return mounted if attach_result is None else attach_result
+            self.assertEqual(args, ["info", "-plist"])
+            if not attempted:
+                self.pre_attach_info += 1
+            if info_error and attempted:
+                raise info_error
+            return {"images": list(current)}
+
+        def detach(args, **_):
+            self.assertEqual(list(args[:2]), [HDIUTIL, "detach"])
+            self.detach_calls.append(args[2])
+            if detach_action:
+                detach_action()
+            current.remove(mounted)
+            if foreign_when == "after-detach":
+                current.append(foreign)
+
+        def mounts():
+            return [Path(point) for row in current for _, point in
+                    self.host.entity_pairs(row["system-entities"]) if point is not None and Path(point) == run_mount]
+
+        def supervise(*_):
+            if foreign_when == "during-run":
+                current.append(foreign)
+            return 0 if supervise_action is None else supervise_action()
+
+        with patch.object(self.host, "load_run_build", return_value=(self.image, self.image_identity,
+                          {"dataTargets": self.targets, "commit": "a" * 40, "projectManifestSha256": "b" * 64}, {}, [])), \
+                patch.object(self.host, "browser_cache", return_value=self.root), \
+                patch.object(self.host.tempfile, "mkdtemp", return_value=str(run_scratch)), \
+                patch.object(self.host, "image_info", image_info), \
+                patch.object(self.host, "invoke", detach), \
+                patch.object(self.host, "mountpoints", mounts), \
+                patch.object(self.host, "check_launch_mount"), \
+                patch.object(self.host, "run_inputs", return_value=(self.payload / "cli", self.payload / "worker", {})), \
+                patch.object(self.host, "supervise", supervise):
+            return self.host.run(self.store, self.image_digest, [])
+
+    def test_known_attachment_detaches_with_a_disjoint_same_image_copy(self):
+        for when in ("before-snapshot", "during-run", "after-detach"):
+            with self.subTest(foreign_attachment=when):
+                status = self.model_run(foreign_when=when, supervise_action=lambda: 75)
+                self.assertEqual(status, 75)
+                self.assertEqual(self.detach_calls, ["/dev/disk9876"])
+                self.assertEqual(self.remaining_attachments, [self.foreign_attachment])
+                self.assertFalse(self.run_scratch.exists())
+                self.assertEqual(self.pre_attach_info, 1)
+
+    def test_known_attachment_rejects_an_unattributed_partial_or_overlapping_copy(self):
+        for pairs in (
+                {("/dev/disk9875", None)},
+                {("/dev/disk9876", None), ("/dev/disk9876s2", str(self.root / "other-mount"))},
+                {("/dev/disk9875", None), ("/dev/disk9875s1", str(self.root / "other-mount")), ("/dev/disk9874s1", None)}):
+            with self.subTest(foreign_pairs=pairs):
+                with self.assertRaises(self.host.ProcessCleanupError):
+                    self.model_run(foreign_when="during-run", foreign_pairs=pairs)
+                receipt = json.loads((self.run_scratch / "cleanup.json").read_bytes())
+                self.assertEqual(receipt["state"], "retained")
+                self.assertEqual(self.remaining_attachments[-1], self.foreign_attachment)
+                self.assertEqual(self.detach_calls, [])
+
+    def test_missing_attach_receipt_keeps_concurrent_same_image_devices_for_review(self):
+        with self.assertRaises(self.host.ProcessCleanupError):
+            self.model_run(foreign_when="at-attach", attach_error=self.host.BuildError("fixture lost attach response"))
+        receipt = json.loads((self.run_scratch / "cleanup.json").read_bytes())
+        self.assertEqual(receipt["attachPairs"], [])
+        self.assertEqual(len(receipt["observedAttachments"]), 2)
+        self.assertIn("fixture lost attach response", receipt["launchError"])
+        self.assertEqual(len(self.remaining_attachments), 2)
+        self.assertEqual(self.detach_calls, [])
+
+    def test_partial_attach_retains_new_unmounted_device_and_leaves_existing_copy(self):
+        partial = self.attachment(self.image, {("/dev/disk9876", None)})
+        try:
+            self.model_run(post_rows=[partial], attach_error=self.host.BuildError("fixture incomplete attach"))
+        except (self.host.BuildError, self.host.ProcessCleanupError):
+            pass
+        self.assertTrue((self.run_scratch / "cleanup.json").is_file(), "new unmounted device requires a cleanup receipt")
+        receipt = json.loads((self.run_scratch / "cleanup.json").read_bytes())
+        self.assertIn("/dev/disk9876", json.dumps(receipt))
+        self.assertIn("/dev/disk9875", json.dumps(receipt))
+        self.assertIn("fixture incomplete attach", json.dumps(receipt))
+        self.assertEqual(self.detach_calls, [])
+        self.assertEqual(self.pre_attach_info, 1)
+
+    def test_failed_attach_with_only_existing_same_image_does_not_detach_or_retain_it(self):
+        with self.assertRaisesRegex(self.host.BuildError, "fixture rejected before allocation"):
+            self.model_run(post_rows=[], attach_error=self.host.BuildError("fixture rejected before allocation"))
+        self.assertFalse(self.run_scratch.exists())
+        self.assertEqual(self.detach_calls, [])
+        self.assertEqual(self.pre_attach_info, 1)
+
+    def test_bad_cleanup_info_retains_receipt_even_if_the_attach_returned_no_pairs(self):
+        for error in (ValueError("fixture malformed info"), plistlib.InvalidFileException("fixture unparseable info")):
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(self.host.ProcessCleanupError):
+                    self.model_run(post_rows=[], attach_error=self.host.BuildError("fixture incomplete attach"),
+                                   info_error=error)
+                receipt = json.loads((self.run_scratch / "cleanup.json").read_bytes())
+                self.assertIn(str(error), receipt["reason"])
+                self.assertIn("/dev/disk9875", json.dumps(receipt["beforeAttachments"]))
+                self.assertIsNone(receipt["observedAttachments"])
+                self.assertEqual(self.detach_calls, [])
+                self.assertEqual(self.pre_attach_info, 1)
+
+    def test_malformed_attach_response_preserves_the_observed_partial_device(self):
+        partial = self.attachment(self.image, {("/dev/disk9876", None)})
+        response = {"system-entities": [{"dev-entry": "/dev/disk9876"}, {"dev-entry": 9876}]}
+        with self.assertRaises(self.host.ProcessCleanupError):
+            self.model_run(post_rows=[partial], attach_result=response)
+        receipt = json.loads((self.run_scratch / "cleanup.json").read_bytes())
+        self.assertIn("Invalid hdiutil device or mountpoint", receipt["launchError"])
+        self.assertEqual(receipt["observedAttachments"][-1], [["/dev/disk9876", None]])
+        self.assertEqual(self.detach_calls, [])
+
+    def test_signal_during_successful_detach_controls_host_exit(self):
+        completed = self.data / "runs/result.json"
+        saved = b'{"outcome":"passed","exitCode":0}'
+
+        def supervisor_exit():
+            completed.write_bytes(saved)
+            return 0
+
+        status = self.model_run(supervise_action=supervisor_exit,
+                                detach_action=lambda: self.host.terminate(signal.SIGTERM, None))
+        self.assertEqual(status, 143)
+        self.assertEqual(completed.read_bytes(), saved)
+        self.assertEqual(self.detach_calls, ["/dev/disk9876"])
+        self.assertFalse(self.run_scratch.exists())
+
+    def test_signal_during_detach_invocation_retains_unconfirmed_mount_and_signal_exit(self):
+        original_invoke = self.host.invoke
+
+        def interrupted():
+            def launch(*_args, **_kwargs):
+                self.host.terminate(signal.SIGTERM, None)
+                return SimpleNamespace(pid=1001, returncode=None, stdin=None, stdout=None, stderr=None)
+
+            with patch.object(self.host.subprocess, "Popen", launch), patch.object(self.host, "terminate_command"):
+                original_invoke([HDIUTIL, "detach", "/dev/disk9876"], env=ENV)
+
+        try:
+            status = self.model_run(detach_action=interrupted)
+        except self.host.BuildInterrupted:
+            status = None
+        self.assertTrue((self.run_scratch / "cleanup.json").is_file(), "uncertain detach requires a cleanup receipt")
+        receipt = json.loads((self.run_scratch / "cleanup.json").read_bytes())
+        self.assertIn("/dev/disk9876", json.dumps(receipt))
+        self.assertEqual(status, 143)
+        self.assertEqual(self.detach_calls, ["/dev/disk9876"])
+
+    def test_cleanup_keeps_same_generation_after_exec_and_reparent_but_excludes_foreign_reuse(self):
+        coordinator, child, foreign = 1001, 1002, 1003
+        bun = str(self.payload / "runtime/bin/bun")
+        known = {coordinator: self.host.ProcessImage(coordinator, os.getpid(), (1, 1), bun),
+                 child: self.host.ProcessImage(child, coordinator, (1, 2), "/bin/sh"),
+                 foreign: self.host.ProcessImage(foreign, coordinator, (1, 3), "/bin/sh")}
+        reader = SimpleNamespace(image=lambda pid: known.get(pid) if pid in known and known[pid].image else None,
+                                 generation=lambda pid: known[pid].birth if pid in known else None,
+                                 children=lambda pid: [child, foreign] if pid == coordinator else [],
+                                 arguments=lambda _: (bun,))
+        processes = self.host.LaunchProcesses(coordinator, bun, reader)
+        processes.sample()
+        del known[coordinator]
+        known[child] = known[child]._replace(parent=1, image=bun)
+        known[foreign] = known[foreign]._replace(parent=1, birth=(2, 3))
+        processes.sample()
+        self.assertIsNone(processes.matches(child, coordinator, (bun,)))
+        expected = [(child, known[child].birth)]
+        for image in (bun, None):
+            with self.subTest(image=image):
+                known[child] = known[child]._replace(image=image)
+                self.assertEqual(list(processes.live()), expected)
+                with patch.object(self.host.os, "kill") as kill:
+                    self.host.signal_owned(processes, signal.SIGTERM)
+                kill.assert_called_once_with(child, signal.SIGTERM)
+
+
+class ProbeServer(BaseHTTPRequestHandler):
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_GET(self):
+        body = b"<html><title>Native launch fixture</title><p>loopback</p></html>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+SYNTHETIC_PROBE = r"""
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+const runs = new URL('../../../private/runs/', import.meta.url);
+const blocked = ['NODE_OPTIONS','NODE_PATH','BUN_CONFIG','BUN_OPTIONS','BUN_PRELOAD','DYLD_INSERT_LIBRARIES','BASH_ENV',
+  'WK_CHECKOUT_PATH','PW_TEST_SOURCE_TRANSFORM','PW_TEST_SOURCE_TRANSFORM_SCOPE','PW_TEST_CONNECT_WS_ENDPOINT',
+  'R7_NATIVE_CONTROL','R7_NATIVE_NONCE','JUXT_TOKEN','JUXT_TOKEN_CODEX','R7_USER2_LOGIN','R7_USER2_PASSWORD',
+  'R7_USER3_LOGIN','R7_USER3_PASSWORD','R7_USER3_FULL_NAME'];
+const cacheKeys = ['HOME','TMPDIR','PWTEST_CACHE_DIR','BUN_INSTALL_CACHE_DIR'];
+const require = createRequire(import.meta.url);
+const note = (kind, extra = {}) => appendFileSync(new URL('native-probe.jsonl', runs), JSON.stringify({
+  kind, pid: process.pid, ppid: process.ppid, execPath: process.execPath, cwd: process.cwd(), argv: process.argv,
+  flags: process.execArgv,
+  cache: Object.fromEntries(cacheKeys.map(k => [k, process.env[k]])),
+  transpiler: process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH, browserCache: process.env.PLAYWRIGHT_BROWSERS_PATH,
+  path: process.env.PATH, leakedKeys: blocked.filter(k => process.env[k] !== undefined),
+  primaryConfigured: process.env.R7_USER1_LOGIN === 'n2-dummy-primary-override' &&
+    process.env.R7_USER1_PASSWORD === 'n2 password with spaces' && process.env.R7_USER1_FULL_NAME === 'Dummy Primary',
+  primaryPresent: ['LOGIN','PASSWORD','FULL_NAME'].some(k => process.env['R7_USER1_' + k] !== undefined),
+  peerVisible: process.env.R7_USER2_FULL_NAME === 'Dummy Peer',
+  peerPresent: process.env.R7_USER2_FULL_NAME !== undefined,
+  packages: ['@playwright/test','playwright','playwright-core','dotenv'].map(k => require.resolve(k)),
+  ...extra,
+}) + '\n');
+
+note('loaded');
+
+export function stamp(info) {
+  info.annotations.push({ type: 'r7-native-source-v1', description: JSON.stringify({ pid: process.pid, ppid: process.ppid }) });
+  note('attempt', { project: info.project.name, file: info.file, retry: info.retry, workerIndex: info.workerIndex,
+    phase: JSON.parse(process.env.R7_ATTEMPT_PHASE) });
+}
+
+export function inspectReadOnly(file) {
+  return [file, new URL(import.meta.url)].map(path => {
+    try { writeFileSync(path, '', { flag: 'a' }); return 'writable'; }
+    catch (error) { return error.code; }
+  });
+}
+
+export function mode() { return readFileSync(new URL('mode', runs), 'utf8'); }
+export function released() {
+  try { return readFileSync(new URL('released', runs), 'utf8') === 'yes'; } catch { return false; }
+}
+"""
+
+SYNTHETIC_SETUP = r"""
+import { test, expect } from '@playwright/test';
+import { savePreparedState } from '../../../automation/runner/accounts';
+import { browserIdForProject } from '../../../automation/runner/selection';
+import { stamp } from '../fixtures/native-probe';
+test.use({ storageState: {cookies: [], origins: []} });
+test('SM-0000 Native launch fixture setup', {tag: ['@smoke','@accounts-1']}, async ({context, page}, info) => {
+  stamp(info);
+  await page.goto('/setup');
+  await context.addCookies([{ name: 'team-at', value: 'n2-dummy-cookie', domain: '127.0.0.1',
+    path: '/', expires: Math.floor(Date.now()/1000) + 3600, secure: false, httpOnly: true, sameSite: 'Lax' }]);
+  await savePreparedState(context, 1, browserIdForProject(info.project.name));
+  await expect(page).toHaveTitle('Native launch fixture');
+});
+"""
+
+SYNTHETIC_PRODUCT = r"""
+// Источник: синтетическая строка 00000000-0000-4000-8000-000000000022
+import { test, expect } from '@playwright/test';
+import { inspectReadOnly, mode, released, stamp } from '../fixtures/native-probe';
+
+test('SM-0001 Native launch fixture product', {tag: ['@smoke','@accounts-1']}, async ({page, context}, info) => {
+  stamp(info);
+  await page.goto('/product');
+  const cookies = await context.cookies();
+  expect(cookies.some(cookie => cookie.name === 'team-at' && cookie.value === 'n2-dummy-cookie')).toBe(true);
+  if (process.execPath.includes('/r7-native-run-')) {
+    expect(inspectReadOnly(info.file)).toEqual(['EROFS','EROFS']);
+  }
+  const behavior = mode();
+  if (behavior === 'wait') while (!released()) await Bun.sleep(25);
+  await test.step('fixture assertion for retry and PNG', async () => {
+    expect(behavior !== 'fail' && (behavior !== 'retry' || info.retry === 1)).toBe(true);
+  });
+});
+"""
+
+
+@unittest.skipUnless(os.environ.get("R7_T8_NATIVE_LAUNCH_ACCEPTANCE_REV"), "opt-in mounted native Runner")
+class RealNativeLaunchTest(unittest.TestCase):
+    def setUp(self):
+        self.owned = Path(tempfile.mkdtemp(prefix="r7-t8-n2-", dir="/private/tmp"))
+        self.addCleanup(self.clean_fixture)
+        self.data = make_data(self.owned)
+        self.store = self.owned / "store"
+        self.repo = self.owned / "candidate"
+        self.bun = Path(os.environ["R7_T8_NATIVE_LAUNCH_ACCEPTANCE_BUN"])
+        self.base = Path(os.environ["R7_T8_NATIVE_LAUNCH_ACCEPTANCE_REPO"])
+        self.revision = os.environ["R7_T8_NATIVE_LAUNCH_ACCEPTANCE_REV"]
+        self.git_env = {
+            **ENV, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Native launch fixture", "GIT_AUTHOR_EMAIL": "n2@example.invalid",
+            "GIT_COMMITTER_NAME": "Native launch fixture", "GIT_COMMITTER_EMAIL": "n2@example.invalid",
+        }
+        self.helper = self.base / "automation/native/verified.py"
+        self.host = load_host(self.helper)
+        self.procs = self.host.DarwinProcesses()
+        self.children = []
+        self.scratch = {}
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), ProbeServer)
+        self.server_thread = Thread(target=self.server.serve_forever, daemon=True)
+        self.server_thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.env = {
+            **ENV, "PLAYWRIGHT_BROWSERS_PATH": os.environ["R7_T8_NATIVE_LAUNCH_ACCEPTANCE_BROWSER_CACHE"],
+            "BASE_URL": self.origin, "R7_USER1_LOGIN": "n2-dummy-primary-override",
+            "R7_USER3_LOGIN": "n2-dummy-third-user", "JUXT_TOKEN_CODEX": "n2-dummy-ambient-token",
+        }
+        self.external = self.owned / "external"
+        self.external.mkdir()
+        (self.external / "bun").write_text(f"#!/bin/sh\ntouch '{self.external / 'path-executed'}'\n")
+        (self.external / "bun").chmod(0o700)
+        preload = self.external / "preload.cjs"
+        preload.write_text(f"require('node:fs').writeFileSync({json.dumps(str(self.external / 'preload-executed'))}, 'bad')")
+        self.env.update({
+            "PATH": str(self.external) + ":" + ENV["PATH"], "NODE_OPTIONS": f"--require={preload}",
+            "NODE_PATH": str(self.external), "BUN_OPTIONS": f"--preload={preload}",
+            "PW_TEST_SOURCE_TRANSFORM": str(preload), "PW_TEST_SOURCE_TRANSFORM_SCOPE": str(self.external),
+            "PWTEST_CACHE_DIR": str(self.external), "BUN_INSTALL_CACHE_DIR": str(self.external),
+            "BUN_RUNTIME_TRANSPILER_CACHE_PATH": str(self.external), "WK_CHECKOUT_PATH": str(self.external),
+        })
+        self.dotenv = (
+            "BASE_URL='invalid-on-purpose'\nCORP_LOGIN_HOST='127.0.0.1'\n"
+            "R7_USER1_LOGIN='n2-file-login'\nR7_USER1_PASSWORD='n2 password with spaces'\n"
+            'R7_USER1_FULL_NAME="Dummy Primary"\nR7_USER2_LOGIN=n2-dummy-peer-login\n'
+            "R7_USER2_PASSWORD=n2-dummy-peer-password\nR7_USER2_FULL_NAME=' Dummy Peer '\n"
+        )
+        self.secret_markers = ("n2-dummy-primary-override", "n2-dummy-ambient-token", "n2-dummy-peer-password",
+                               "n2 password with spaces", "n2-dummy-dotenv-token")
+        (self.data / ".env.r7").write_text(self.dotenv)
+        (self.data / ".env.juxt").write_text("JUXT_TOKEN='n2-dummy-dotenv-token'\n")
+        (self.data / "runs/mode").write_text("pass")
+        self.prepare_image()
+
+    def command(self, args, *, env=None, timeout=120):
+        print("+", shlex.join(map(str, args)), flush=True)
+        return subprocess.run(args, text=True, capture_output=True, env=env or self.git_env, timeout=timeout)
+
+    def git(self, *args):
+        reply = self.command([GIT, "-C", self.repo, *args])
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        return reply.stdout.strip()
+
+    def prepare_image(self):
+        candidate = self.command([GIT, "-C", self.base, "rev-parse", "HEAD"])
+        self.assertEqual(candidate.stdout.strip(), self.revision)
+        edited = self.command([GIT, "-C", self.base, "diff", "--name-only", "HEAD", "--",
+                               "automation/native/verified.py", "automation/native/toolchain.json"])
+        self.assertEqual(edited.returncode, 0, edited.stderr)
+        self.assertEqual(edited.stdout, "")
+        clone = self.command([GIT, "clone", "--quiet", "--shared", "--no-checkout", "--no-tags", self.base, self.repo])
+        self.assertEqual(clone.returncode, 0, clone.stderr)
+        self.git("checkout", "--detach", self.revision)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.revision)
+        catalog_path = self.repo / "automation/catalog/web-pc.json"
+        catalog = json.loads(catalog_path.read_bytes())
+        entries = [entry for entry in catalog["tests"] if entry["id"] in {"SM-0000", "SM-0001"}]
+        self.assertEqual([entry["id"] for entry in entries], ["SM-0000", "SM-0001"])
+        for entry in catalog["tests"] + catalog["campaignTests"]:
+            if entry["id"] not in {"SM-0000", "SM-0001"}:
+                (self.repo / entry["file"]).unlink()
+        for entry, content in zip(entries, (SYNTHETIC_SETUP, SYNTHETIC_PRODUCT)):
+            (self.repo / entry["file"]).write_text(content)
+            entry["sourceSha256"] = file_digest(self.repo / entry["file"])
+            if "sourceUuid" in entry:
+                entry["sourceUuid"] = "00000000-0000-4000-8000-000000000022"
+        catalog["tests"] = entries
+        catalog["campaignTests"] = []
+        catalog_path.write_text(json.dumps(catalog))
+        probe = self.repo / "tests/web-pc/fixtures/native-probe.ts"
+        probe.write_text(SYNTHETIC_PROBE)
+        self.git("add", "--", "automation/catalog/web-pc.json", "tests/web-pc")
+        self.git("commit", "--quiet", "-m", "Synthetic loopback launch acceptance")
+        revision = self.git("rev-parse", "HEAD")
+        build = self.command([
+            sys.executable, "-IB", self.helper, "build", "--repo", self.repo, "--revision", revision,
+            "--bun", self.bun, "--data-private", self.data, "--store", self.store,
+        ], timeout=600)
+        print(build.stderr, end="", flush=True)
+        self.assertEqual(build.returncode, 0, build.stderr)
+        output = json.loads(build.stdout)
+        self.image = output["imageSha256"]
+        self.receipt = json.loads(Path(output["receipt"]).read_bytes())
+        self.scope = [{"id": entry["id"], "file": entry["file"], "project": project}
+                      for entry, project in zip(entries, ("setup-webkit", "webkit"))]
+        self.admit(self.scope)
+        print(json.dumps({"candidateRevision": self.revision, "syntheticRevision": revision,
+                          "image": self.image, "receipt": self.receipt}, sort_keys=True), flush=True)
+        (self.repo / "private").symlink_to(self.data)
+        (self.repo / "node_modules").symlink_to(ROOT / "node_modules")
+
+    def admit(self, scope):
+        (self.store / "launch-admissions.json").write_text(json.dumps({
+            "version": 1, "entries": [{"commit": self.receipt["commit"],
+                                      "projectManifestSha256": self.receipt["projectManifestSha256"], "scope": scope}],
+        }))
+
+    def native_args(self, *args):
+        return [sys.executable, "-IB", self.helper, "run", "--store", self.store, "--build", self.image, "--", *args]
+
+    def start(self, args, cwd=None, env=None):
+        output = self.owned / f"child-{len(self.children)}.log"
+        print("+", shlex.join(map(str, args)), flush=True)
+        with output.open("wb") as stream:
+            child = subprocess.Popen(args, cwd=cwd, env=env or self.env, stdout=stream, stderr=subprocess.STDOUT)
+        self.children.append(child)
+        return child, output
+
+    def wait_for(self, read, child=None, output=None, timeout=45):
+        limit = time.monotonic() + timeout
+        while time.monotonic() < limit:
+            value = read()
+            if value:
+                return value
+            if child is not None and child.poll() is not None:
+                self.fail(f"Process exited {child.returncode}: {output.read_text(errors='replace')}")
+            time.sleep(0.01)
+        self.fail(f"Timed out waiting for fixture. {output.read_text(errors='replace') if output else ''}")
+
+    def read_start(self, child, output):
+        def read():
+            for record in Path("/private/tmp").glob("r7-native-run-*/control/start.json"):
+                try:
+                    value = json.loads(record.read_text())
+                except FileNotFoundError:
+                    continue
+                if value["imageSha256"] != self.image:
+                    continue
+                process = self.procs.image(value["pid"])
+                if process is not None and process.parent == child.pid and process.image == value["bun"]:
+                    args = self.procs.arguments(process.pid)
+                    self.assertEqual(args[:5], (value["bun"], *self.host.bun_flags(Path(value["root"])),
+                                                str(Path(value["root"]) / self.host.RUNNER)))
+                    mount = Path(value["root"]).parent
+                    attachment = self.host.owned_attachment(self.store / self.image / "image.dmg", mount, ENV,
+                                                           by_mount=True)
+                    if attachment:
+                        self.scratch[record.parent.parent] = (mount, attachment[2], process)
+                        self.assertEqual(record.parent.stat().st_mode & 0o777, 0o700)
+                        value["control"] = str(record.parent)
+                        value["device"] = attachment[1]
+                        value["stDev"] = mount.stat().st_dev
+                        value["coordinatorBirth"] = process.birth
+                        value["coordinatorArgvPrefix"] = args[:5]
+                        return value
+        return self.wait_for(read, child, output)
+
+    def phases(self):
+        path = self.data / "runs/native-probe.jsonl"
+        if not path.exists():
+            return []
+        rows = path.read_text().splitlines()
+        return [json.loads(row) for row in rows if row.endswith("}")]
+
+    def clear_probe(self, mode):
+        (self.data / "runs/native-probe.jsonl").unlink(missing_ok=True)
+        (self.data / "runs/released").unlink(missing_ok=True)
+        (self.data / "runs/mode").write_text(mode)
+
+    def operation_files(self):
+        return set((self.data / "runs/run").glob("*/result.json"))
+
+    def wait_result(self, before):
+        return self.wait_for(lambda: next(iter(self.operation_files() - before), None))
+
+    def read_receipt(self, control, name):
+        path = control / name
+        try:
+            return json.loads(path.read_bytes()), path.stat().st_mtime_ns
+        except FileNotFoundError:
+            return None
+
+    def save_evidence(self, label, start, request=None, confirmation=None, result=None, rows=()):
+        safe_start = {key: value for key, value in start.items() if key != "nonce"}
+        evidence = {"label": label, "start": safe_start, "request": request, "confirmation": confirmation,
+                    "operation": str(result) if result else None, "rows": list(rows)}
+        for name in ("request", "confirmation"):
+            if evidence[name]:
+                evidence[name] = {key: value for key, value in evidence[name].items() if key != "nonce"}
+        encoded = json.dumps(evidence, sort_keys=True)
+        for marker in self.secret_markers:
+            self.assertNotIn(marker, encoded)
+        print(encoded, flush=True)
+
+    def assert_clean_launch(self, start):
+        mount = Path(start["root"]).parent
+        scratch = mount.parent
+        self.assertFalse(scratch.exists(), f"owned scratch was retained: {scratch}")
+        self.assertFalse(any(point.is_relative_to(scratch) for point in self.host.mountpoints()))
+        self.assertIsNone(self.procs.image(start["pid"]))
+
+    def finish_child(self, child, output, expected, timeout=45):
+        self.assertEqual(child.wait(timeout=timeout), expected, output.read_text(errors="replace"))
+        self.assert_no_secret(output.read_text(errors="replace"))
+
+    def assert_no_secret(self, text):
+        for marker in self.secret_markers:
+            self.assertNotIn(marker, text)
+
+    def clean_fixture(self):
+        for child in getattr(self, "children", ()):
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=40)
+        for scratch, (mount, pairs, coordinator) in getattr(self, "scratch", {}).items():
+            if not scratch.exists():
+                continue
+            active = self.procs.image(coordinator.pid)
+            self.assertFalse(active and active.birth == coordinator.birth, f"Native fixture still active: {scratch}")
+            self.host.require_no_nested_mounts(mount)
+            self.host.detach_owned(self.store / self.image / "image.dmg", mount, ENV, pairs, by_mount=True)
+            self.assertFalse(any(point.is_relative_to(scratch) for point in self.host.mountpoints()))
+            shutil.rmtree(scratch)
+        for item in plistlib.loads(subprocess.check_output([HDIUTIL, "info", "-plist"], env=ENV))["images"]:
+            self.assertFalse(Path(item["image-path"]).is_relative_to(self.owned), f"Owned fixture mount still active: {self.owned}")
+        shutil.rmtree(self.owned)
+        print(f"Test fixture removed {self.owned}", flush=True)
+
+    def check_worker(self, row, start, control):
+        self.assertEqual(row["execPath"], start["bun"])
+        self.assertEqual(row["cwd"], start["root"])
+        self.assertEqual(row["flags"], list(self.host.bun_flags(Path(start["root"]))))
+        self.assertEqual(row["transpiler"], "0")
+        self.assertEqual(row["path"], ENV["PATH"])
+        self.assertEqual(row["browserCache"], self.env["PLAYWRIGHT_BROWSERS_PATH"])
+        self.assertEqual(row["leakedKeys"], [])
+        self.assertTrue(all(Path(path).is_relative_to(control) for path in row["cache"].values()))
+        self.assertTrue(all(Path(path).is_relative_to(Path(start["root"]) / "node_modules") for path in row["packages"]))
+        if row["kind"] == "attempt":
+            self.assertEqual(row["argv"], [start["bun"], start["worker"]])
+
+    def test_normal_runner_diagnostics_pass_retry_and_controls(self):
+        for options in (["--list", "--ids", "SM-0001", "--browsers", "webkit"], ["--check-env", "--browsers", "webkit"]):
+            env = {**self.env, "BASE_URL": "a deliberately invalid ambient origin"}
+            child, output = self.start(self.native_args(*options), env=env)
+            start = self.read_start(child, output)
+            self.finish_child(child, output, 0)
+            self.assertEqual(self.operation_files(), set())
+            self.assert_clean_launch(start)
+            self.save_evidence(options[0], start)
+        starts = []
+        for mode, expected, retries in (("pass", 0, [0]), ("retry", 0, [0, 1]), ("fail", 1, [0, 1])):
+            self.clear_probe(mode)
+            if mode != "pass":
+                (self.data / ".env.r7").write_text(self.dotenv.replace(" Dummy Peer ", " n2-dummy-peer-password "))
+            before = self.operation_files()
+            child, output = self.start(self.native_args("--ids", "SM-0001", "--browsers", "webkit", "--local"))
+            start = self.read_start(child, output)
+            starts.append(start)
+            control = Path(start["control"])
+            request, request_time = self.wait_for(lambda: self.read_receipt(control, "request.json"), child, output)
+            confirmation, confirmation_time = self.wait_for(lambda: self.read_receipt(control, "confirmation.json"), child, output)
+            result_file = self.wait_result(before)
+            self.finish_child(child, output, expected)
+            self.assert_clean_launch(start)
+            self.assertLessEqual(request_time, confirmation_time)
+            self.assertLessEqual(confirmation_time, result_file.stat().st_mtime_ns)
+            result = json.loads(result_file.read_bytes())
+            rows = self.phases()
+            self.save_evidence(mode, start, request, confirmation, result_file,
+                               [row for row in rows if row["kind"] == "attempt"])
+            self.assertEqual(result["operationId"], request["operationId"])
+            self.assertEqual(request["operationId"], confirmation["operationId"])
+            self.assertEqual(confirmation["nonce"], start["nonce"])
+            self.assertEqual(request["launchRef"], start["launchRef"])
+            self.assertEqual(confirmation["imageSha256"], self.image)
+            self.assertEqual(result["codeRevision"], None)
+            state = json.loads((self.data / "auth/webkit/1.json").read_bytes())
+            self.assertEqual(len(state["r7Binding"]), 64)
+            self.assertTrue(any(c["name"] == "team-at" for c in state["cookies"]))
+            self.assertEqual((self.repo / "private/auth/webkit/1.json").read_bytes(),
+                             (self.data / "auth/webkit/1.json").read_bytes())
+            self.assertEqual((self.repo / "private/runs/run" / result_file.parent.name / "result.json").read_bytes(),
+                             result_file.read_bytes())
+            discovery = [row for row in rows if row["kind"] == "loaded" and not row["primaryPresent"]]
+            self.assertTrue(discovery)
+            self.assertTrue(all(not row["peerPresent"] for row in discovery))
+            attempts = [row for row in rows if row["kind"] == "attempt"]
+            products = [item for item in attempts if item["project"] == "webkit"]
+            self.assertEqual([item["retry"] for item in products], retries)
+            self.assertEqual(len({item["pid"] for item in products}), len(retries))
+            self.assertEqual(len({item["workerIndex"] for item in products}), len(retries))
+            self.assertTrue(all(row["primaryConfigured"] for row in attempts))
+            self.assertTrue(all(row["peerVisible"] == (mode == "pass") for row in attempts))
+            for row in rows:
+                self.check_worker(row, start, control)
+            fresh_caches = {row["ppid"]: row["cache"]["HOME"] for row in attempts}
+            self.assertEqual(len(set(fresh_caches.values())), 2)
+            observed = {(row["phase"]["phase"], row["ppid"], row["pid"]) for row in attempts}
+            confirmed = {(row["phase"], row["cliPid"], row["workerPid"]) for row in confirmation["workers"]}
+            self.assertEqual(confirmed, observed)
+            for archived in result_file.parent.rglob("*.json"):
+                contents = archived.read_text()
+                self.assert_no_secret(contents)
+                self.assertNotIn("r7-native-source-v1", contents)
+            archived_phases = [json.loads(path.read_bytes()) for path in (result_file.parent / "phases").glob("*.json")]
+            self.assertTrue(all(fact["source"]["status"] == "unknown" and fact["revision"]["confirmed"] is None
+                                for phase in archived_phases for fact in phase["attemptFacts"]))
+            if mode != "pass":
+                self.assertTrue(list(result_file.parent.rglob("*.png")))
+        for key in ("launchRef", "nonce", "control"):
+            self.assertEqual(len({start[key] for start in starts}), len(starts))
+        self.assertFalse((self.data / "runs/.runner-active").exists())
+
+        before = self.operation_files()
+        self.admit(self.scope[:1])
+        refused = self.command(self.native_args("--ids", "SM-0001", "--browsers", "webkit", "--local"), env=self.env)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("нет допуска для SM-0001", refused.stderr)
+        self.assertEqual(self.operation_files(), before)
+        (self.store / "launch-admissions.json").write_text('{"version":1,"entries":[]}')
+        refused = self.command(self.native_args("--list", "--browsers", "webkit"), env=self.env)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("No unique reviewed project admission", refused.stderr)
+        self.admit(self.scope)
+        self.exercise_locks_and_signals()
+        self.exercise_host_loss()
+        self.assertEqual({path.name for path in self.external.iterdir()}, {"bun", "preload.cjs"})
+
+    def test_signal_while_waiting_for_host_confirmation(self):
+        opts = ["--ids", "SM-0001", "--browsers", "webkit", "--local"]
+        for sig, code in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            with self.subTest(signal=sig.name):
+                self.clear_probe("wait")
+                before = self.operation_files()
+                child, output = self.start(self.native_args(*opts))
+                start = self.read_start(child, output)
+                worker = self.wait_product(child, output)
+                control = Path(start["control"])
+                # Pause only the synthetic host we spawned, leaving the real Runner
+                # able to finish its phases and wait for an intentionally delayed answer.
+                supervisor = self.procs.image(child.pid)
+                self.assertEqual(supervisor.parent, os.getpid())
+                child.send_signal(signal.SIGSTOP)
+                try:
+                    (self.data / "runs/released").write_text("yes")
+                    request, _ = self.wait_for(lambda: self.read_receipt(control, "request.json"), child, output)
+                    self.assertIsNone(self.read_receipt(control, "confirmation.json"))
+                    self.assertEqual(self.operation_files(), before)
+                    coordinator = self.procs.image(start["pid"])
+                    self.assertEqual((coordinator.parent, coordinator.birth, coordinator.image),
+                                     (child.pid, start["coordinatorBirth"], start["bun"]))
+                    os.kill(coordinator.pid, sig)
+                    result_file = self.wait_result(before)
+                finally:
+                    current = self.procs.image(child.pid)
+                    if current and current.birth == supervisor.birth and current.parent == os.getpid():
+                        child.send_signal(signal.SIGCONT)
+                self.finish_child(child, output, code)
+                self.assert_clean_launch(start)
+                self.assertFalse((self.data / "runs/.runner-active").exists())
+                result = json.loads(result_file.read_bytes())
+                actual = {key: result[key] for key in ("signal", "exitCode", "outcome", "finished")}
+                print(json.dumps({"finalizationSignal": sig.name, "commandExit": child.returncode,
+                                  "operationId": result["operationId"], "saved": actual}), flush=True)
+                self.save_evidence("confirmation-wait-" + sig.name, start, request, result=result_file, rows=(worker,))
+                self.assertEqual(actual, {"signal": sig.name, "exitCode": code, "outcome": "incomplete", "finished": False})
+                self.assertEqual(result["operationId"], request["operationId"])
+                self.assertIn(f"Прогон прерван сигналом {sig.name}.", result["diagnostics"])
+                for case, project in (("SM-0000", "setup-webkit"), ("SM-0001", "webkit")):
+                    self.assertEqual(result["tests"][case][project]["status"], "passed")
+                    self.assertEqual([attempt["status"] for attempt in result["tests"][case][project]["attempts"]], ["passed"])
+
+
+    def wait_product(self, child, output):
+        return self.wait_for(lambda: next((row for row in self.phases() if row["kind"] == "attempt" and
+                                          row["project"] == "webkit"), None), child, output)
+
+    def checkout_options(self):
+        env = {**self.env, "PATH": str(self.bun.parent) + ":" + ENV["PATH"]}
+        for key in ("NODE_OPTIONS", "NODE_PATH", "BUN_OPTIONS", "PW_TEST_SOURCE_TRANSFORM",
+                    "PW_TEST_SOURCE_TRANSFORM_SCOPE", "PWTEST_CACHE_DIR", "BUN_INSTALL_CACHE_DIR",
+                    "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "WK_CHECKOUT_PATH"):
+            del env[key]
+        return [self.repo / "run-tests", "--runtime", "native"], env
+
+    def exercise_locks_and_signals(self):
+        lock = self.data / "runs/.runner-active"
+        opts = ["--ids", "SM-0001", "--browsers", "webkit", "--local"]
+        checkout, env = self.checkout_options()
+        self.clear_probe("wait")
+        ordinary, ordinary_output = self.start([*checkout, *opts], env=env)
+        worker = self.wait_product(ordinary, ordinary_output)
+        owner = (lock / "owner").read_bytes()
+        busy, busy_output = self.start(self.native_args(*opts))
+        mounted_busy = self.read_start(busy, busy_output)
+        self.finish_child(busy, busy_output, 75)
+        self.assertEqual(owner, (lock / "owner").read_bytes())
+        self.assert_clean_launch(mounted_busy)
+        (self.data / "runs/released").write_text("yes")
+        self.finish_child(ordinary, ordinary_output, 0)
+        self.assertFalse(lock.exists())
+        self.assertIsNone(self.procs.image(worker["pid"]))
+        self.save_evidence("ordinary-lock-rejects-mounted", mounted_busy, rows=(worker,))
+
+        for sig, code in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            self.clear_probe("wait")
+            before = self.operation_files()
+            child, output = self.start(self.native_args(*opts))
+            start = self.read_start(child, output)
+            worker = self.wait_product(child, output)
+            owner = (lock / "owner").read_bytes()
+            if sig == signal.SIGINT:
+                busy, busy_output = self.start([*checkout, *opts], env=env)
+                self.finish_child(busy, busy_output, 75)
+                self.assertEqual(owner, (lock / "owner").read_bytes())
+            child.send_signal(sig)
+            self.finish_child(child, output, code)
+            result_file = self.wait_result(before)
+            self.assertFalse(lock.exists())
+            self.assertIsNone(self.procs.image(worker["pid"]))
+            self.assertIsNone(self.procs.image(worker["ppid"]))
+            self.assert_clean_launch(start)
+            self.save_evidence(sig.name, start, result=result_file, rows=(worker,))
+
+    def exercise_host_loss(self):
+        self.clear_probe("wait")
+        before = self.operation_files()
+        child, output = self.start(self.native_args("--ids", "SM-0001", "--browsers", "webkit", "--local"))
+        start = self.read_start(child, output)
+        worker = self.wait_product(child, output)
+        child.kill()  # This is the exact synthetic supervisor we spawned.
+        self.finish_child(child, output, -signal.SIGKILL)
+        began = time.monotonic()
+        (self.data / "runs/released").write_text("yes")
+        result_file = self.wait_result(before)
+        self.assertLess(time.monotonic() - began, 20)
+        result = json.loads(result_file.read_bytes())
+        self.assertEqual(result["exitCode"], 0)
+        self.assertEqual(result["outcome"], "passed")
+        self.assertIsNone(result["codeRevision"])
+        request = self.read_receipt(Path(start["control"]), "request.json")
+        self.assertIsNotNone(request)
+        self.assertIsNone(self.read_receipt(Path(start["control"]), "confirmation.json"))
+        self.wait_for(lambda: self.procs.image(start["pid"]) is None)
+        self.assertFalse((self.data / "runs/.runner-active").exists())
+        self.assertIsNone(self.procs.image(worker["pid"]))
+        self.assertIsNone(self.procs.image(worker["ppid"]))
+        self.save_evidence("lost-supervisor", start, request[0], result=result_file, rows=(worker,))
 
 
 if __name__ == "__main__":

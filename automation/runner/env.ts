@@ -24,8 +24,9 @@ export function baseUrl(value = process.env.BASE_URL || standDefaults.BASE_URL):
   return url.origin;
 }
 
-export function loadRunnerEnv(accounts: readonly AccountNumber[]): Record<string, string> {
-  const path = join(ROOT, 'private', '.env.r7');
+export function loadRunnerEnv(accounts: readonly AccountNumber[],
+  settingsDirectory = join(ROOT, 'private')): Record<string, string> {
+  const path = join(settingsDirectory, '.env.r7');
   const file = process.env.R7_NO_DOTENV !== '1' && existsSync(path) ? parse(readFileSync(path)) : {};
   for (const key of [...standKeys, ...accounts.flatMap(accountKeys)]) {
     const value = process.env[key] || file[key] || standDefaults[key];
@@ -54,10 +55,10 @@ export function testEnv(accounts: readonly AccountNumber[]): Record<string, stri
   return { ...Object.fromEntries(keys.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]])), CI: '1', FORCE_COLOR: '0' };
 }
 
-export function loadNativeJuxtToken(): void {
+export function loadNativeJuxtToken(settingsDirectory = join(ROOT, 'private')): void {
   if (process.env.R7_RUNNER_RUNTIME === 'docker' || process.env.R7_NO_DOTENV === '1' ||
       process.env.JUXT_TOKEN_CODEX !== undefined || process.env.JUXT_TOKEN !== undefined) return;
-  const path = join(ROOT, 'private', '.env.juxt');
+  const path = join(settingsDirectory, '.env.juxt');
   if (!existsSync(path)) return;
   const file = parse(readFileSync(path));
   const token = file.JUXT_TOKEN_CODEX ?? file.JUXT_TOKEN;
@@ -67,7 +68,7 @@ export function loadNativeJuxtToken(): void {
 export function redact(text: string, additionalValues: readonly string[] = []): string {
   const plain = stripVTControlCharacters(text);
   const sensitive = Object.entries(process.env).flatMap(([key, value]) =>
-    value && (key === 'R7_YANDEX_EXECUTABLE' || key === verifiedYandexExecutableKey || credentialKeys.includes(key) ||
+    value && (key === 'JUXT_TOKEN_CODEX' || key === 'R7_YANDEX_EXECUTABLE' || key === verifiedYandexExecutableKey || credentialKeys.includes(key) ||
       (value.length >= 4 && /(?:TOKEN|KEY|PASSWORD|SECRET)$/.test(key))) ? [value] : []);
   const values = new Set([...sensitive, ...additionalValues].flatMap(value =>
     value ? [value, JSON.stringify(value).slice(1, -1)] : []));

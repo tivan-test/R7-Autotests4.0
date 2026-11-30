@@ -51,6 +51,16 @@ if [ "$diagnostic" -eq 1 ]; then
   unset R7_USER3_LOGIN R7_USER3_PASSWORD R7_USER3_FULL_NAME
   export R7_NO_DOTENV=1
 fi
+if [ "${R7_NATIVE_CONTROL+x}${R7_NATIVE_NONCE+x}" ]; then
+  root=$(pwd -P)
+  if [ "$runtime" != native ] || [ ! -x "$root/runtime/bin/bun" ]; then
+    echo 'Проверенный native-запуск: отсутствует ожидаемый runtime.' >&2
+    exit 1
+  fi
+  export R7_RUNNER_RUNTIME=native
+  exec "$root/runtime/bin/bun" --no-install --no-env-file \
+    --config="$root/automation/native/bunfig.toml" "$root/automation/runner/run.ts" "$@"
+fi
 if [ "$runtime" = native ]; then
   export R7_RUNNER_RUNTIME=native
   exec bun --no-env-file automation/runner/run.ts "$@"

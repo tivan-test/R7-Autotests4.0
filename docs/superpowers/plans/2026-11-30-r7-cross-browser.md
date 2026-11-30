@@ -20,7 +20,7 @@
 - `blocked`, `skipped`, `not-run`, `interrupted` не являются успешным продуктовым результатом.
 - Изменённые specs/setup требуют обновления SHA-256; секреты, state и raw результаты остаются в `private/`.
 - Полная основная приёмка требует актуальных результатов всех N × 4 пар; инфраструктурная готовность учитывается отдельно.
-- Все шаги реализации ниже открыты. Согласование архитектуры не означает, что команды уже работают или браузеры уже проверены.
+- Фактическое состояние отмечается чекбоксами и подтверждающими результатами ниже. Согласование архитектуры не означает, что команды уже работают или браузеры уже проверены.
 
 ## Review Focus
 
@@ -42,7 +42,7 @@
 
 ## Карта файлов
 
-Все пути ниже относительно **реального корня R7-Autotests4.0**. Этот пакет содержит только документы; существующие исходники в него не включены.
+Все пути ниже относительно **реального корня R7-Autotests4.0**. Документы и исходники ведутся в рабочем checkout; его абсолютный путь и актуальный HEAD записаны в handoff.
 
 | Файл | Действие и ответственность |
 |---|---|
@@ -328,8 +328,8 @@ expect(browserCheckbox('passed',false)).toBeUndefined();
 
 После выявленного в T7A2 ограничения Bun loader подтверждение native-исходника выполняется тремя последовательными партиями. Граница доверия — принятые локальные Git/OS/host helper, закреплённый Bun и frozen install. Вывод из неизменяемого образа хранится отдельно от непосредственно наблюдённых байтов; сам факт сборки не подтверждает попытку. Точный scope и интерфейсы — SDD `task-8-native-implementation-scope.md`, брифы партий и handoff.
 
-- [x] T8N1: buildhost — точная связь Git/archive/lock/deps/pinned Bun, полный manifest и read-only UDRO, отдельный store вне writable data, атомарная квитанция и собственная уборка. Независимые spec/code-review приняты после fix1: 4 замечания закрыты, 16 host pass и отдельная реальная candidate-сборка1pass/5799entries. Full patch ea90ff2d…; фактический commit — handoff/SDD task-8-native-build-commit.json. Candidate2eb4103c… не является итоговой канонической runtime-сборкой.
-- [ ] T8N2: штатный wrapper/Runner/stock CLI из свежего read-only подключения, bundled Bun, изоляция env/cache, прежние роли/сессии/lock, host nonce и привязка coordinator/CLI/worker перед сохранением результата. Пока source unknown и confirmed revision null. Отдельные независимые ревью и commit.
+- [x] T8N1: buildhost — точная связь Git/archive/lock/deps/pinned Bun, полный manifest и read-only UDRO, отдельный store вне writable data, атомарная квитанция и собственная уборка. Независимые spec/code-review приняты после fix1: 4 замечания закрыты, 16 host pass и отдельная реальная candidate-сборка1pass/5799entries. Full patch ea90ff2d…; коммит `00701f5d920b133ae9a8e77e958aac2d2b111f36`; handoff/SDD task-8-native-build-commit.json. Candidate2eb4103c… не является итоговой канонической runtime-сборкой.
+- [x] T8N2: штатный wrapper/Runner/stock CLI из свежего read-only подключения, bundled Bun, изоляция env/cache, прежние роли/сессии/lock и host-привязка реальных процессов приняты после двух независимых раундов. Пять исходных Important и одна регрессия закрыты; full90708d31… (9 source путей), final host32 + actual native2/0skip, TS/Bun неизменны после fix1 16pass/type0. Source unknown и confirmed revision null сохранены до N3. Отдельный коммит фиксирует этот пункт; точный SHA — handoff/SDD task-8-native-launch-commit.json.
 - [ ] T8N3: per-attempt source/revision, строгая persisted-схема/reader и общий accessor, защита от дублей/чужих попыток/неизвестных входов; сквозной gate на принятой редакции, включая warmed cache A/B и реальный synthetic retry. Только после этого адресный продуктовый запуск и дальнейшая матрица.
 
 - [ ] Написать `coverage requires every current pair`: для двух кейсов × двух браузеров expected=4; один pass даёт passed=1, missing=3, complete=false; duplicate evidence не увеличивает счётчик; flaky/blocked/not-applicable pass не дают complete. Более поздний fail той же пары имеет приоритет над прежним pass. Две записи с одинаковым временем и противоречивым исходом — unresolved, не произвольный зелёный выбор.

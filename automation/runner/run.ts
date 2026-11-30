@@ -10,6 +10,8 @@ import { baseUrl, loadNativeJuxtToken, loadRunnerEnv, redact, redactTestTitle, R
 import { executePreparedPlan, PreparationError, preparationState } from './preparation';
 import { ensureSessionLifetime, PRODUCT_PHASE_MS, SESSION_RESERVE_MS, sessionRemainingMs } from './session-lifetime';
 import { runPlaywrightProcess as playwright } from './process';
+import { finishNativeLaunch, nativeAnnotation, readNativeLaunch, takeNativeWorkerPid, validateNativeSelection,
+  type NativeLaunch, type NativePhaseProcesses } from './native-execution';
 import { RunJuxt } from './juxt-run';
 import { publishSaved, readPublishableArchive, readYandexCompatibility, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
@@ -28,10 +30,10 @@ import { isKnownProjectName, normalizeOnly, setupProjectName } from './selection
 
 export { makeRunPlan } from './planning';
 
-export async function loadProductCatalog(signal?: AbortSignal): Promise<ProductTest[]> {
+export async function loadProductCatalog(signal?: AbortSignal, launch?: NativeLaunch): Promise<ProductTest[]> {
   signal?.throwIfAborted();
   verifyProductFiles(ROOT);
-  const listed = await playwright(['--list', '--project=*', '--reporter=json'], testEnv([]), signal);
+  const listed = await playwright(['--list', '--project=*', '--reporter=json'], testEnv([]), signal, { launch });
   signal?.throwIfAborted();
   if (listed.code !== 0) throw new Error(listed.stderr.trim() || 'Playwright не смог получить каталог.');
   const report: JSONReport = JSON.parse(listed.stdout);
@@ -188,6 +190,7 @@ export function applyBrowserAvailability(plan: RunPlan, availability: readonly B
 }
 
 export async function main(args: string[], probe: Probe = probeBrowsers): Promise<number> {
+  const launch = readNativeLaunch();
   const options = optionsFromCli(args);
   return withRunnerSignals(async (signal, publishing, lock) => {
     if (options.checkEnv) {
@@ -206,18 +209,18 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
       if (before.kind !== current.kind || before.operationId !== current.operationId || before.resultSha256 !== current.resultSha256 ||
           before.reportSha256 !== current.reportSha256) throw Error('Исходные файлы Runner изменились во время проверки.');
       printTestOutcome(archive.result);
-      loadNativeJuxtToken();
+      loadNativeJuxtToken(launch?.settingsDirectory);
       publishing();
       return await publish(dir, archive, new RunJuxt());
     }
-    const plan = makeRunPlan(await loadProductCatalog(signal), options);
+    const plan = makeRunPlan(await loadProductCatalog(signal, launch), options);
     signal.throwIfAborted();
     console.log(`Проекты: ${plan.browsers.join(', ')}. Подготовка: ${plan.setupId}. Продуктовые тесты: ${plan.expectedProductIds.join(', ') || 'не выбраны'}.`);
 
     if (options.list) {
       const directory = mkdtempSync(join(tmpdir(), 'r7-list-'));
       try {
-        const listed = await runSelectedPlaywright(plan, directory, testEnv([]), true, signal);
+        const listed = await runSelectedPlaywright(plan, directory, testEnv([]), true, signal, launch);
         signal.throwIfAborted();
         if (listed.stderr) process.stderr.write(redact(listed.stderr));
         const output = listed.code === 0 ? formatPlanList(plan, parsePlaywrightReport(listed.stdout)) : listed.stdout;
@@ -228,12 +231,17 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
       }
     }
 
+    if (launch) validateNativeSelection(launch, [
+      ...plan.setupProjects.map(project => ({ id: plan.setupId, file: plan.setupFile, project })),
+      ...plan.expected,
+    ]);
     lock();
-    return runPlan(plan, options, probe, signal, publishing);
+    return runPlan(plan, options, probe, signal, publishing, launch);
   });
 }
 
-async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, probe: Probe, runSignal: AbortSignal, publishing: () => void) {
+async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, probe: Probe, runSignal: AbortSignal,
+  publishing: () => void, launch?: NativeLaunch) {
   const startedAt = new Date();
   const operationId = randomUUID();
   const runDir = join(RUN_RUNS, `${startedAt.toISOString().replace(/[:.]/g, '-')}_${operationId}`);
@@ -246,6 +254,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   let aggregateExitCode: number | null = null;
   let childSignal: string | null = null;
   let productPhase = 0;
+  const phaseProcesses: NativePhaseProcesses[] = [];
   const interruptedPairs = new Set<string>();
   let finished = false;
   const environment = browserRuntime();
@@ -277,7 +286,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     const before = phaseCodeRevision(environment.runtime);
     const sourceBoundary = capturePhaseSource(ROOT, phaseEnvelope, evidencePairs, webPcTests);
     const childEnv = { ...browserEnv, [phaseEvidenceKey]: JSON.stringify(phaseEnvelope) };
-    reply = await runSelectedPlaywright(selected, runDir, childEnv, false, runSignal, phase, phaseName);
+    reply = await runSelectedPlaywright(selected, runDir, childEnv, false, runSignal, launch, phase, phaseName);
     if (sourceBoundary) sourceBoundary.afterSha256 = phaseSourceDiskSha256(ROOT, sourceBoundary.scope);
     const after = phaseCodeRevision(environment.runtime);
     aggregateExitCode = aggregateExitCode || reply.code;
@@ -290,6 +299,17 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim(), redactPaths));
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
     const partial = parsePlaywrightReport(reply.stdout);
+    const workerPids = new Set<number>();
+    for (const spec of allSpecs(partial.suites)) for (const test of spec.tests) {
+      const selected = evidencePairs.some(pair => pair.file === spec.file && pair.project === test.projectName &&
+        spec.title.startsWith(pair.id + ' '));
+      for (const attempt of test.results) {
+        const pid = takeNativeWorkerPid(attempt, reply.pid);
+        if (selected && pid !== undefined) workerPids.add(pid);
+      }
+      test.annotations = test.annotations.filter(annotation => annotation.type !== nativeAnnotation);
+    }
+    if (launch) phaseProcesses.push({ phase: phaseName, cliPid: reply.pid, workerPids: [...workerPids] });
     const attemptFacts = collectPhaseAttemptFacts(phaseEnvelope, partial, evidencePairs, environment, sourceBoundary, { before, after });
     const evidence = new Map<string, PhaseAttemptFact>();
     for (const fact of attemptFacts) {
@@ -372,7 +392,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     await executePreparedPlan(runnable,{
       configure(role) {
         runSignal.throwIfAborted();
-        try { return loadRunnerEnv([role]); }
+        try { return loadRunnerEnv([role], launch?.settingsDirectory); }
         finally {
           try { stand = redact(baseUrl()); } catch { /* Invalid configuration is recorded as a preparation failure. */ }
         }
@@ -431,8 +451,11 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     diagnostics.push(redact(error instanceof Error ? error.message : String(error), redactPaths));
   }
 
+  // The host confirmation is kept in memory. Attempt-source attribution is a separate step.
+  if (launch) await finishNativeLaunch(launch, operationId, phaseProcesses, runSignal);
   const signal = (runSignal.reason as string | undefined) ?? childSignal;
-  if (signal) diagnostics.push(`Прогон прерван сигналом ${signal}.`);
+  const interruption = (value: string) => 'Прогон прерван сигналом ' + value + '.';
+  if (signal) diagnostics.push(interruption(signal));
   const failures = firstFailures(join(runDir, 'first-failure.jsonl'));
   if (!report) for (const failure of failures) {
     diagnostics.push(redact(`${failure.title} · ${failure.project} · попытка ${failure.retry + 1}. ${failure.step}: ${failure.message}`, redactPaths));
@@ -443,6 +466,14 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     playwrightExitCode: aggregateExitCode, signal, diagnostics, failures, interruptedPairs,
     environment, browserAvailability, phaseTests, yandexCompatibility, publicationState: local ? 'local' : 'deferred',
   });
+  if (runSignal.aborted && result.signal !== runSignal.reason) {
+    // The local registry read in buildRunResult can also yield to a signal before saving.
+    result.signal = runSignal.reason;
+    result.finished = false;
+    result.outcome = 'incomplete';
+    result.exitCode = signalExitCode(runSignal);
+    result.diagnostics.push(interruption(runSignal.reason));
+  }
   saveRunResult(runDir, result);
   if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments, redactPaths) + '\n');
   if (result.exitCode) {
@@ -457,11 +488,11 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   }
   console.log(`Материалы прогона: ${runDir}`);
   if (runSignal.aborted) return signalExitCode(runSignal);
-  if (!local && !signal) {
+  if (!local && !result.signal) {
     try {
       const archive = readPublishableArchive(runDir);
       printTestOutcome(archive.result);
-      loadNativeJuxtToken();
+      loadNativeJuxtToken(launch?.settingsDirectory);
       publishing();
       const publicationExit = await publish(runDir, archive, new RunJuxt());
       return result.exitCode || publicationExit;
@@ -532,7 +563,8 @@ function mergePhaseReports(setup: JSONReport, products: JSONReport): JSONReport 
 }
 
 async function runSelectedPlaywright(
-  plan: RunPlan, directory: string, env: Record<string, string>, list = false, signal?: AbortSignal, phase?: 'setup'|'products', phaseName: string | undefined = phase,
+  plan: RunPlan, directory: string, env: Record<string, string>,
+  list = false, signal?: AbortSignal, launch?: NativeLaunch, phase?: 'setup'|'products', phaseName: string | undefined = phase,
 ) {
   const testList = join(directory, phaseName ? `playwright-${phaseName}.txt` : 'playwright-tests.txt');
   const setupOnly = !plan.expected.length;
@@ -550,7 +582,7 @@ async function runSelectedPlaywright(
   ], {
     ...env,
     R7_FAILURE_DIAGNOSTICS_FILE: join(directory, 'first-failure.jsonl'),
-  }, signal, { timeoutMs: phase === 'products' ? PRODUCT_PHASE_MS : undefined });
+  }, signal, { launch, timeoutMs: phase === 'products' ? PRODUCT_PHASE_MS : undefined });
 }
 
 if (import.meta.main) {

@@ -1,11 +1,17 @@
 import { join } from 'node:path';
 import { ROOT } from './env';
+import { nativeBunFlags, nativePlaywrightEnv, type NativeLaunch } from './native-execution';
 
 export async function runPlaywrightProcess(args: string[], env: Record<string,string>, signal?: AbortSignal,
-  options: { cwd?: string; graceMs?: number; timeoutMs?: number } = {}) {
+  options: { cwd?: string; graceMs?: number; timeoutMs?: number; launch?: NativeLaunch } = {}) {
   signal?.throwIfAborted();
-  const child = Bun.spawn([process.execPath, '--no-env-file', join(ROOT,'node_modules/@playwright/test/cli.js'),'test',...args], {
-    cwd: options.cwd ?? ROOT, env, stdout:'pipe', stderr:'pipe', detached:process.platform!=='win32',
+  const { launch } = options;
+  const command = launch
+    ? [launch.bun, ...nativeBunFlags(launch.root), launch.cli, 'test', '--config=' + join(launch.root, 'playwright.config.ts'), ...args]
+    : [process.execPath, '--no-env-file', join(ROOT,'node_modules/@playwright/test/cli.js'),'test',...args];
+  const child = Bun.spawn(command, {
+    cwd: launch?.root ?? options.cwd ?? ROOT, env: launch ? nativePlaywrightEnv(launch, env) : env,
+    stdout:'pipe', stderr:'pipe', detached:process.platform!=='win32',
   });
   let stopped = false, timedOut = false, forced = false;
   let escalation: ReturnType<typeof setTimeout> | undefined;
@@ -38,7 +44,7 @@ export async function runPlaywrightProcess(args: string[], env: Record<string,st
   }, Math.max(0, options.timeoutMs - grace));
   try {
     const [code,stdout,stderr]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);
-    return {code,stdout,stderr,signal:child.signalCode===null?null:String(child.signalCode),timedOut};
+    return {pid:child.pid,code,stdout,stderr,signal:child.signalCode===null?null:String(child.signalCode),timedOut};
   } finally {
     clearTimeout(escalation);clearTimeout(deadline);
     if (stopped) forceStop();

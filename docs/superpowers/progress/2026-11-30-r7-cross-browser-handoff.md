@@ -1,6 +1,16 @@
 # R7 cross-browser: состояние и передача агенту
 
-Обновлено: 1 декабря 2026, 00:59 МСК (30 ноября 21:59 UTC). Это рабочий журнал, следующий исполнитель обновляет его после каждого законченного шага и перед остановкой.
+Обновлено: 1 декабря 2026, 02:03 МСК (30 ноября 23:03 UTC). Рабочий журнал обновляется после каждого законченного шага.
+
+## Текущий checkpoint — N2 принят, следующий N3
+
+N2 принят независимыми spec/code-review после двух раундов: пять исходных Important и одна регрессия fix1 закрыты. Финальный source patch `90708d31431d7d5b33c8e3bf0022c3f3ddcba608e32ceb06101971c5689be29e`, девять файлов; delta fix2 `1a04b99c0b8f5e8c1d1be6acede47c1bbcaac627be297db097716d374f2b3426`. Полные отчёты сохранены в reviews.md и SDD `task-8-native-launch-{spec,code}-rereview-2.md`. Открытых Critical/Important N2 нет; два Minor остаются в final-review-queue.md.
+
+Точная временная редакция `f8a9f7858b3e92e1750eee2dd3eca502b0894f54`: host 32 pass / 3 opt-in skip, оба N2 opt-in отдельно 2 pass / 0 skip за 86.428 с. TS/Bun не менялись после fix1 с 16 pass и typecheck 0. Отдельная N1 full-tree сборка в fix2 не повторялась. Одновременные два устройства одного image проверены моделью; реальная macOS вернула второму attach «ресурс занят». Все собственные ресурсы убраны; активных проверок/handles нет. Controller сверил файлы, патчи, пустой индекс и отсутствие R7 mounts.
+
+Первоначальный общий Bun-прогон: 439 pass / 55 skip / 1 унаследованная ошибка fixture; она воспроизведена на N1 и исправлена копированием реальной зависимости. Последующие направленные проверки прошли. Прежняя ошибка dotenv-теста и её исправление раскрыты в `task-8-native-launch-report.md`; реальные значения не выводились, не сохранялись и не использовались во внешних запросах. Это ограничение истории тестов не скрыто.
+
+Следующий шаг после отдельного коммита N2: N3 по `task-8-native-attempt-brief.md`, `task-8-native-attempt-preflight.md` и `task-8-native-attempt-rebase.md`. Готовый исполнитель Sol `/root/t8_native_attempt_preflight` пока выполнил только чтение; source GO следует после commit. N3 связывает конкретную попытку с образом, сохраняет строгий nativeExecution и выполняет warmed-cache A/B gate. N2 сам по себе оставляет source unknown и confirmed revision null. Продуктовые пары не запускались, галочки по синтетике не ставились.
 
 ## Читать сначала
 
@@ -13,19 +23,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | Пользователь возобновил работу до конца плана. T7B fe99c7d, T7C1 7b4c9a8; T7C2 принят после двух независимых раундов исправлений и закоммичен 43a2c34. T8 native buildhost source GO. Остальные партии и продуктовая приёмка T5 открыты |
+| Этап | Пользователь возобновил работу до конца плана. T7C2 принят и закоммичен 43a2c34, T8N1 — 00701f5. N2 принят после двух независимых раундов, подготовлен отдельный коммит. Следующий N3; остальные партии и продуктовая приёмка T5 открыты |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `43a2c3410a28fe844ac559e399e39aaf2528c81e`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c; T7A2 3133992; T7B fe99c7d; T7C1 7b4c9a8; T7C2 43a2c34 |
-| Незакоммиченные изменения | После коммита C2 отслеживаемое дерево и индекс чистые; 429 исторических untracked сохранены. T8N1 sole source writer начинает четыре объявленных файла; controller обновляет handoff/plan. Не добавлять исторические файлы |
+| Коммит реализации | HEAD `00701f5d920b133ae9a8e77e958aac2d2b111f36`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c; T7A2 3133992; T7B fe99c7d; T7C1 7b4c9a8; T7C2 43a2c34; T8N1 00701f5 |
+| Незакоммиченные изменения | N2 frozen: девять source-файлов и controller plan/handoff/reviews подготовлены к явному коммиту. Индекс пуст; 429 исторических untracked сохранены. Не добавлять исторические файлы |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | 30.11 20:44 UTC: добавлены только пустые boolean WebKit и Chromium в 3282; 357/367 полных строк и прежние схемы/связи совпали before/after. Receipt task-7-migration-receipt.json; независимый post-review PASS task-7-migration-readback-review.md. Browser-результаты не публиковались |
 | Независимое ревью реализации | T0–T4 и все перечисленные закоммиченные партии T5 приняты. Открытых Critical/Important этих партий нет; Minor — в `final-review-queue.md` |
-| Следующий точный шаг | T8N1 принят обоими scoped re-review1 (все4 замечания закрыты), full ea90ff2d… . Выполнить адресный коммит4source+3docs и сохранить task-8-native-build-commit.json. Затем fresh Sol source GO N2 по task-8-native-launch-brief.md + preflight/controller-notes; только запуск/transport, без N3/source promotion. Финальный runtime gate и продукт0/1424 остаются открыты |
+| Следующий точный шаг | Закоммитить принятый N2 по точному манифесту, записать SHA, дать N3 source GO исполнителю /root/t8_native_attempt_preflight по brief/preflight/rebase. Сохранять отдельные spec/code-review, actual synthetic gate и cleanup. До N3 продуктовая матрица остаётся not-run |
 | Блокеры выполнения | WebKit Linux не открывает native chooser; drawing SDK/DOM identity не подтверждены; для продуктового запуска нужен образ с актуальным кодом. Принуждение Chromium в 9 media specs исправлено в 446eab6 |
 
 Разрешение пользователя: «займи аккаунты если тебе нужно» после вопроса об эксклюзивности П1/П2/П3. Аккаунты разрешено занять для продуктовых прогонов; повторного разрешения не требуется. П1 занят штатной блокировкой на время setup-only операции b61bb0ee, затем освобождён: процесс завершён, lock отсутствует. П2/П3 в этой операции не использовались. Перед следующим запуском снова проверить локальные процессы и владельца общей блокировки; чужие процессы/lock не удалять. Разрешение не подтверждает техническую готовность или успешный продуктовый запуск.
@@ -51,7 +61,7 @@
 | T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | `ad2ed86`; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
 | T6 Яндекс spike / gate | source committed; product blocked | accepted round2 | accepted round2 | 06fffff; final T6+env34/34; совместимость не установлена |
 | T7 Juxt и история результатов | A1 96ecf4c; A2 diagnostics3133992; B fe99c7d; C1 7b4c9a8; C2 committed43a2c34 | C2 accepted round2 | C2 accepted round2 | Full783f5df7…; original8+new2 closed; affected210/type0, independentcode6/spec3; actual source unknown/revision null. Additive migration verified, live product/replay open |
-| T8 Полная матрица и документация | native buildhost accepted pending commit; BASE43a2c34 | not-started | not-started | task-8-native-build-brief.md/preflight; coverage preflight ready; full product0/1424 |
+| T8 Полная матрица и документация | N1 committed00701f5; N2 in-progress | not-started | not-started | task-8-native-build-brief.md/preflight; coverage preflight ready; full product0/1424 |
 
 Допустимые статусы: not-started, in-progress, blocked, awaiting-review, done. У T5 вести отдельную строку на каждую партию. У T6 разделять завершение исследования и подтверждение полной совместимости. `done` допускается только при выполненных условиях соответствующей задачи.
 
@@ -90,6 +100,12 @@ Expiry receipt / readyAfter / способ продолжения:
 | 30.11 21:05:57–21:06:36 UTC | b61bb0ee-a3de-4e7f-a55d-d390ff9e5362 | checkout 7b4c9a8, общие зависимости; source unknown, revision null | `./run-tests --runtime native --ids SM-0000 --browsers all --local` | Chrome159.0.8154.34, Edge158.0.4370.45, Firefox157.0, WebKit27.2 | setup4/4; product0/0 | exit0; 4 setup passed с первой попытки, evidenceApplicable=false | `private/runs/run/2026-11-30T21-05-57-755Z_b61bb0ee-a3de-4e7f-a55d-d390ff9e5362/`; SDD task-3-native-setup-observation.md | published=false |
 
 Полные результаты хранить в предусмотренных Runner каталогах `private/runs/`; в этот файл не копировать секреты и storageState. Для передачи между машинами обеспечить доступ к приватным артефактам разрешённым способом, иначе указать evidence unavailable. Отсутствующий артефакт нельзя заменить воспоминанием агента.
+
+## Последний synthetic runtime N2
+
+Владелец `/root/t8_native_launch` сообщил завершение extended integration-2 за 60.964с: pass/retry/fail, PNG, host confirmation, lock в обе стороны, сигналы130/143, потеря host с pass/unknown и cleanup. Прежний handle93397 относится к этому завершённому прогону. Финальные command/log/frozen hashes и проверка отсутствия собственных ресурсов ещё ожидаются в report; новые тестовые процессы могут принадлежать исполнителю. Продуктовый зачёт не создаётся.
+
+В добавочном dotenv unit-тесте ошибочный индекс argv передал undefined вместо temporary settingsDirectory и запустил штатное чтение private env в отдельном child. Исполнитель сообщил отсутствие вывода/сохранения реальных значений, внешних запросов и изменений; тест показывал только boolean и dummy-пробы. Исправляется guard явного временного пути и изоляция env harness. Production defaults сохраняются. Не перечитывать реальные env ради проверки этого события; безопасные команды и вывод записать в report. Аккаунты/SUT/Juxt в synthetic прогонах не использовались.
 
 ## Протокол продолжения
 

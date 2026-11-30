@@ -18,8 +18,8 @@
 | [CLIP-INVITE](#clip-invite) | 10 | pass, 4 профиля macOS и Linux | not-run | source accepted; product acceptance open |
 | [CLIP-MESSAGE](#clip-message) | 1 | pass, 4 isolated Linux profiles | not-run (4 пары) | source accepted; product acceptance open |
 | [CLIP-DESCRIPTION](#clip-description) | 1 | pass, 4 isolated Linux profiles | not-run (4 пары) | source accepted; product acceptance open |
-| [OFFICE-WORD-VIEW](#office-word-view) | 2 | not-run | not-run | not-assigned |
-| [OFFICE-SLIDE](#office-slide) | 1 | not-run | not-run | not-assigned |
+| [OFFICE-WORD-VIEW](#office-word-view) | 2 | pass, 4 isolated Linux profiles | not-run (8 пар) | source accepted; product acceptance open |
+| [OFFICE-SLIDE](#office-slide) | 1 | pass, 4 isolated Linux profiles | not-run (4 пары) | source accepted; product acceptance open |
 | [NATIVE-ATTACH](#native-attach) | 8 | Chrome/Edge/Firefox pass; WebKit native unavailable | not-run (32 пары) | source accepted; product acceptance open |
 | [NATIVE-AVATAR-DIALOG](#native-avatar-dialog) | 2 | Chrome/Edge/Firefox pass; WebKit native unavailable | not-run (8 пар) | source accepted; product acceptance open |
 | [NATIVE-AVATAR-FILTER](#native-avatar-filter) | 1 | Chrome/Edge/Firefox pass; WebKit native unavailable | not-run (4 пары) | source accepted; product acceptance open |
@@ -133,9 +133,9 @@
 
 ## OFFICE-WORD-VIEW
 
-`chat-events/word-editor.ts` `wordEditor` и `copyParagraphsFromWord`. Безусловные grants и clipboard из iframe в RG-0242. Удалить/подменить рабочую область или оставить в буфере sentinel — отказ. Вернуть точную область/имя. П2 видит требуемый editor, для persistence после сохранения и открытия П1 подтверждает фактически скопированные абзацы и их переносы. Нужен доступ к редактору и его штатному iframe.
+`chat-events/word-editor.ts` сохраняет проверку точного имени и видимого полотна с ненулевой площадью. `copyParagraphsFromWord` копирует из выбранной рабочей области клавишами и читает результат одной нативной вставкой в пустое локальное поле. До копирования уникальная контрольная строка подтверждается отдельной вставкой. Пустой результат и прежняя строка дают отказ. После сохранения П2 и открытия П1 сценарий требует целый ожидаемый абзац среди фактически скопированных строк; подстрока другой строки не подходит.
 
-Служебные проверки — [automation/checks/office-failure-evidence.test.ts](../../../automation/checks/office-failure-evidence.test.ts), [automation/checks/assertion-contracts.test.ts](../../../automation/checks/assertion-contracts.test.ts).
+Контракт — [cross-browser-office-clipboard.test.ts](../../../automation/checks/cross-browser-office-clipboard.test.ts), `R7_TEST_OFFICE_CLIPBOARD=1`, изолированный Linux. Проверены ошибочное имя при видимой рамке-приманке, диагностический PNG, отключённое копирование, подстрока вместо абзаца и восстановление точного результата. По умолчанию контракт пропускается; явное включение в неподдерживаемой среде завершается ошибкой. Сохранение и повторное открытие на реальном продукте остаются непроверенными. Дополнительная диагностика — [office-failure-evidence.test.ts](../../../automation/checks/office-failure-evidence.test.ts).
 
 Продуктовая команда — `./run-tests --ids RG-0241,RG-0242 --browsers all --local`.
 
@@ -146,9 +146,9 @@
 
 ## OFFICE-SLIDE
 
-`shared-files/revisions/49c8294f839c3253/diagram-editor.ts` `selectedSlideText` и `slidePosition`. Clipboard grant Chromium, содержание/позиция слайда и точный файл через редактор. Убрать surface/заголовок или оставить clipboard sentinel. Вернуть рабочую область и сохранить/открыть тот же слайд, П1 видит точный заголовок.
+`shared-files/revisions/49c8294f839c3253/diagram-editor.ts` сохраняет активный элемент выбранной рамки перед подготовкой буфера. `selectedSlideText` восстанавливает и подтверждает этот фокус, копирует клавишами и получает текст одной нативной вставкой. Результат после прежней нормализации сверяется с единственным title/center-title placeholder текущего слайда. SDK не подменяет прочитанный clipboard. `slidePosition` и идентичность файла остаются отдельными проверками сценария.
 
-Служебные проверки — [automation/checks/office-failure-evidence.test.ts](../../../automation/checks/office-failure-evidence.test.ts).
+Контракт — [cross-browser-office-clipboard.test.ts](../../../automation/checks/cross-browser-office-clipboard.test.ts), `R7_TEST_OFFICE_CLIPBOARD=1`, изолированный Linux. Проверены старый clipboard при правильном SDK title, скопированный body при неверном SDK title и восстановление заголовка в двух независимых контекстах. У каждой роли новая подтверждённая контрольная строка; видимая позиция — 3/3. Реальная работа Office SDK, сохранение, повторное открытие и сохранность выделения при переключении вкладок требуют продуктового прогона.
 
 Продуктовая команда — `./run-tests --ids RG-0292 --browsers all --local`.
 

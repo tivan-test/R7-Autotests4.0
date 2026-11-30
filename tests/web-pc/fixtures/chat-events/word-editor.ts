@@ -1,5 +1,6 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import { retainEditorFailure } from '../editor-evidence';
+import { copyFreshText } from '../native-clipboard-source';
 
 export async function wordEditor(page: Page, filename: string, info?: Pick<TestInfo, 'attach'>) {
   async function locate() {
@@ -38,18 +39,11 @@ export function paragraphsFromClipboard(text: string) {
 }
 
 export async function copyParagraphsFromWord(page: Page, filename: string, info?: Pick<TestInfo, 'attach'>) {
-  const { surface, frame } = await wordEditor(page, filename, info);
-  const origin = new URL(frame.url()).origin;
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-  const sentinel = 'TEST_Контроль_' + crypto.randomUUID();
-  await surface.click();
-  await frame.evaluate(value => navigator.clipboard.writeText(value), sentinel);
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.press('ControlOrMeta+c');
-  let copied = sentinel;
-  await expect.poll(async () => {
-    copied = await frame.evaluate(() => navigator.clipboard.readText());
-    return copied !== sentinel;
-  }).toBe(true);
+  const { surface } = await wordEditor(page, filename, info);
+  const copied = await copyFreshText(page, async () => {
+    await surface.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+c');
+  });
   return paragraphsFromClipboard(copied);
 }

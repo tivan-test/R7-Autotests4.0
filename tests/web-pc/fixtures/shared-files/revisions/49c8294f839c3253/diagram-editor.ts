@@ -1,4 +1,5 @@
 import { expect, type Frame, type Locator, type Page } from '@playwright/test';
+import { copyFreshText } from '../../../native-clipboard-source';
 
 type Cell = { id: string; vertex?: boolean };
 type DrawGraph = {
@@ -96,19 +97,21 @@ type SlideShape = {
 type SlidesSdk = { WordControl?: { m_oLogicDocument?: { GetCurrentSlide(): { cSld: { spTree: SlideShape[] } } } } };
 export async function selectedSlideText(frame: Frame) {
   const page = frame.page();
+  await page.bringToFront();
   await expect.poll(() => frame.evaluate(() => document.hasFocus())).toBe(true);
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(frame.url()).origin });
-  const sentinel = 'TEST_Контроль_' + crypto.randomUUID();
-  await frame.evaluate(v => navigator.clipboard.writeText(v), sentinel);
   const handle = await frame.evaluateHandle(() => document.activeElement);
+  let copied: string;
   try {
     const focused = handle.asElement();
     if (!focused) throw Error('Элемент с фокусом для чтения заголовка не найден.');
-    await focused.press('ControlOrMeta+a');
-    await focused.press('ControlOrMeta+c');
+    copied = (await copyFreshText(page, async () => {
+      await focused.focus();
+      await expect.poll(() => focused.evaluate(element =>
+        document.hasFocus() && document.activeElement === element)).toBe(true);
+      await focused.press('ControlOrMeta+a');
+      await focused.press('ControlOrMeta+c');
+    })).trim();
   } finally { await handle.dispose(); }
-  await expect.poll(() => frame.evaluate(() => navigator.clipboard.readText()).then(text => text !== sentinel)).toBe(true);
-  const copied = (await frame.evaluate(() => navigator.clipboard.readText())).trim();
   const titles = await frame.evaluate(() => {
     const win = window as Window & { editor?: SlidesSdk; Asc?: { editor?: SlidesSdk }; AscFormat?: { phType_title: number; phType_ctrTitle: number } };
     const presentation = (win.editor ?? win.Asc?.editor)?.WordControl?.m_oLogicDocument?.GetCurrentSlide();

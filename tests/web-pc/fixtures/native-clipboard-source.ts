@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-export async function withCopiedText(page: Page, text: string, body: () => Promise<void>) {
+export async function withCopiedText<T>(page: Page, text: string, body: (paste: () => Promise<string>) => Promise<T>) {
   const local = await page.context().newPage();
   try {
     const url = 'https://r7-clipboard-source.invalid/' + crypto.randomUUID();
@@ -18,8 +18,27 @@ export async function withCopiedText(page: Page, text: string, body: () => Promi
     await source.press('ControlOrMeta+v');
     await expect(source, 'Текст в буфере подтверждён контрольной вставкой').toHaveValue(text);
     await page.bringToFront();
-    await body();
+    return await body(async () => {
+      await local.bringToFront();
+      await source.clear();
+      await source.press('ControlOrMeta+v');
+      return await source.inputValue();
+    });
   } finally {
     await local.close();
+  }
+}
+
+export async function copyFreshText(page: Page, copy: () => Promise<void>) {
+  const sentinel = 'TEST_Контроль_' + crypto.randomUUID();
+  try {
+    return await withCopiedText(page, sentinel, async paste => {
+      await copy();
+      const copied = await paste();
+      if (!copied || copied === sentinel) throw Error('Не получен новый текст из буфера после копирования.');
+      return copied;
+    });
+  } finally {
+    if (!page.isClosed()) await page.bringToFront();
   }
 }

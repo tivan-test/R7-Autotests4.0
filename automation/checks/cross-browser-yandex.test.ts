@@ -14,6 +14,7 @@ import { normalizeBrowsers } from '../runner/browsers';
 import type { RunPlan } from '../runner/planning';
 import { publishSaved } from '../runner/publish-run';
 import type { RunResult } from '../runner/run-result';
+import { readSavedResult } from '../runner/saved-run-result';
 
 const project = join(import.meta.dir, '../..');
 const canonical = '/fixture/verified/yandex_browser';
@@ -301,6 +302,60 @@ test('the regular exact match retains its Yandex binding when a later pair verif
   expect(verification.filter(event => event.id === 'chrome').every(event => !event.executable)).toBe(true);
   expect(run.events.filter(event => event.name === 'login-or-renew' && event.id === 'yandex')
     .every(event => event.executable === canonical)).toBe(true);
+}));
+
+test('a later Yandex package drift preserves both outcomes and drops only the actual admission', () => temporary(root => {
+  const fixture = runnerFixture(root, [compatible]);
+  const run = fixture.run(['--browsers=chrome,yandex', '--ids=SM-0001', '--local'], 'actual-version-drift');
+  expect(run.code, run.output).toBe(0);
+  const dir = join(fixture.runs, readdirSync(fixture.runs)[0]);
+  const read = readSavedResult(readFileSync(join(dir, 'result.json')));
+  if (read.kind !== 'v2') throw Error('Expected a v2 result');
+  const { result } = read;
+  expect(result.preflight).toContainEqual({ id: 'yandex', status: 'available', product: 'Yandex Browser', engine: 'chromium',
+    browserVersion: '26.11.1.1112', engineVersion: '26.11.0.0' });
+  const prep = result.tests['SM-0000']['setup-yandex'], products = result.tests['SM-0001'];
+  expect(prep.attempts[0].yandexCompatibility).toEqual([{ os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64',
+    playwrightVersion: '1.64.1', browserVersion: '26.11.1.1112' }]);
+  expect(products.yandex.classification).toMatchObject({ outcome: 'flaky', evidenceApplicable: false });
+  expect(products.yandex.classification.reason).toContain('yandex-compatibility-unconfirmed');
+  for (const attempt of products.yandex.attempts) {
+    expect(attempt.yandexCompatibility).toEqual([]);
+    expect(attempt.evidence?.processes[0]).toMatchObject({ status: 'verified', browserVersion: '26.11.1.1113' });
+    expect(attempt.evidence?.source.status).toBe('unknown');
+  }
+  expect(products.chrome.classification.outcome).toBe('passed');
+}));
+
+for (const args of [[], ['--publish']]) test(`v2 ${args.length ? 'explicit' : 'default'} publication saves locally before loading the Bun token`, () => temporary(root => {
+  const fixture = runnerFixture(root);
+  const run = fixture.run(['--browsers=chrome', '--ids=SM-0001', ...args]);
+  expect(run.code, run.output).toBe(1);
+  expect(run.output).toMatch(/Публикация.*v2/);
+  expect(run.events.map(event => event.name)).not.toContain('token');
+  const dir = join(fixture.runs, readdirSync(fixture.runs)[0]);
+  const { result } = readSavedResult(readFileSync(join(dir, 'result.json')));
+  expect(result).toMatchObject({ schemaVersion: 2, publicationState: 'deferred', exitCode: 0, published: false });
+  expect(run.output).toContain(result.operationId);
+  const resumed = fixture.run(['--resume-publication', result.operationId]);
+  expect(resumed.code, resumed.output).toBe(1);
+  expect(resumed.output).toMatch(/Публикация.*v2/);
+  expect(resumed.events).toEqual([]);
+  expect(readdirSync(dir)).not.toContain('publication.json');
+  expect(readdirSync(dir)).not.toContain('juxt-create.pending');
+}));
+
+test('setup-only v2 retains the requested setup and an empty product plan', () => temporary(root => {
+  const fixture = runnerFixture(root);
+  const run = fixture.run(['--browsers=chrome', '--ids=SM-0000', '--local']);
+  expect(run.code, run.output).toBe(0);
+  const dir = join(fixture.runs, readdirSync(fixture.runs)[0]);
+  const { result } = readSavedResult(readFileSync(join(dir, 'result.json')));
+  expect(result).toMatchObject({ schemaVersion: 2, expectedProductIds: [], expected: [],
+    expectedSetup: [{ id: 'SM-0000', project: 'setup-chrome' }],
+    tests: { 'SM-0000': { 'setup-chrome': { classification: { outcome: 'passed', evidenceApplicable: false } } } },
+  });
+  expect(readFileSync(join(dir, 'report.md'), 'utf8')).toContain('Продуктовые пары — 0. Строгих проходов — 0.');
 }));
 
 for (const mode of ['unbound', 'unavailable', 'absent', 'interrupted']) {

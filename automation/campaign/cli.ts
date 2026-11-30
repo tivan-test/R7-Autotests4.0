@@ -13,6 +13,13 @@ import { CampaignJuxt } from './juxt';
 import { captureBaseline } from './state';
 
 const actions = ['init','open','claim','register','attach-run','close','sync-pending','resume','verify'] as const;
+
+function safeErrorMessage(error: unknown, loadedToken = ''): string {
+  const message = error instanceof Error ? error.message : 'Ошибка кампании.';
+  const knownTokens = [loadedToken, process.env.JUXT_TOKEN_CODEX ?? '', process.env.JUXT_TOKEN ?? ''];
+  return redact(redactor(knownTokens)(message));
+}
+
 export async function main(argv: string[]) {
   const [action,...args]=argv;
   if (!actions.some(a=>a===action)) throw Error('Команда кампании: ' + actions.join(', '));
@@ -30,14 +37,19 @@ export async function main(argv: string[]) {
     pushSha:v['push-sha'],proof:v['github-proof'], review:v.review, retryAccess:v['retry-access'] };
   const directory=join(ROOT,'private/campaigns',v.campaign), live=join(directory,'live-source');
   let token='';
-  if (!v.offline && action!=='resume') {
+  let client: CampaignJuxt | undefined;
+  let clientLoaded = false;
+  function loadClient() {
+    if (clientLoaded || v.offline || action === 'resume') return client;
+    clientLoaded = true;
     token=juxtToken();
     const privateFile=join(ROOT,'private','.env.juxt');
     if (!token && process.env.R7_NO_DOTENV!=='1' && existsSync(privateFile)) token=juxtToken(parse(readFileSync(privateFile)));
+    if (token) client = new CampaignJuxt(token, 18000);
+    return client;
   }
-  const client=token ? new CampaignJuxt(token,18000) : undefined;
   let fallback: string | undefined;
-  const result=await coordinate({root:ROOT,directory,campaignId:v.campaign,offline:v.offline,client,refreshBinding:async(id,uuid)=>{
+  const result=await coordinate({root:ROOT,directory,campaignId:v.campaign,offline:v.offline,loadClient,refreshBinding:async(id,uuid)=>{
     // The exporter must import the manifest after bindCatalog has published the new entry.
     const proc=Bun.spawn([process.execPath,'--no-env-file','automation/runner/export.ts'],{
       cwd:ROOT,env:{...process.env,JUXT_TOKEN_CODEX:token},stdout:'ignore',stderr:'pipe' });
@@ -48,16 +60,19 @@ export async function main(argv: string[]) {
     return current.directory;
   },capture:async()=>{
     let fresh=false;
-    if (client) try { await refreshSnapshot(live,client,undefined,[token]); fresh=true; }
+    const snapshotClient = loadClient();
+    if (snapshotClient) try { await refreshSnapshot(live,snapshotClient,undefined,[token]); fresh=true; }
     catch(error) { fallback=redactor([token])(redact(error instanceof Error?error.message:'Juxt недоступен')); }
     const pair=existsSync(join(live,'current.json')) ? await readCurrentSnapshot(live) : await readCurrentSnapshot();
     const codeSha=execFileSync('git',['rev-parse','HEAD'],{cwd:ROOT,encoding:'utf8'}).trim();
     return captureBaseline(v.campaign!,pair,{mode:fresh?'live':'verified-snapshot',directory:pair.directory,codeSha});
-  }},req);
+  }},req).catch(error => {
+    throw Error(safeErrorMessage(error, token));
+  });
   console.log(JSON.stringify({...result,...(fallback && {snapshotFallback:fallback})},null,2));
   return result.code;
 }
 if (import.meta.main) {
   try { process.exitCode=await main(process.argv.slice(2)); }
-  catch(error) { console.error(redactor([juxtToken()])(redact(error instanceof Error ? error.message : 'Ошибка кампании.'))); process.exitCode=1; }
+  catch(error) { console.error(safeErrorMessage(error)); process.exitCode=1; }
 }

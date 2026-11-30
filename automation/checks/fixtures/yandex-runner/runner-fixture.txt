@@ -10,6 +10,15 @@ const mode = process.env.FIXTURE_MODE;
 const record = (name, fields = {}) => appendFileSync('events.jsonl', JSON.stringify({ name, ...fields }) + '\n');
 const prepared = new Map<string, number>();
 const setSession = (account, id, minutes = 60) => prepared.set(`${account}:${id}`, Date.now() / 1000 + minutes * 60);
+const linux = { os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64', playwrightVersion: '1.64.1' };
+
+if (mode === 'actual-version-drift') {
+  const runtime = { ...await import('./browser-evidence') };
+  mock.module('./browser-evidence', () => ({
+    ...runtime,
+    browserRuntime(env) { return { ...runtime.browserRuntime(env), ...linux }; },
+  }));
+}
 
 const originalEnv = { ...await import('./env') };
 mock.module('./env', () => {
@@ -54,6 +63,7 @@ function spec(entry, projects, results = []) {
   const role = entry.role === 'setup' ? 'smoke' : entry.role;
   const count = entry.id === 'RG-0179' ? 3 : 1;
   return {
+    id: 'a'.repeat(20) + '-' + entry.id.slice(3).padStart(20, 'b'),
     title: entry.id + ' Fixture', file: entry.file.replace('tests/web-pc/', ''), line: 1, column: 1,
     tags: [role, 'accounts-' + count],
     tests: projects.map(projectName => ({ projectName, expectedStatus: 'passed', annotations: [], results })),
@@ -78,7 +88,19 @@ mock.module('./process', () => ({
         const results = listed ? [] : id === 'yandex' && !project.startsWith('setup-')
           ? [attempt(0, 'failed', [launchError]), attempt(1, 'passed')] : [attempt(0, 'passed')];
         if (!listed && id === 'yandex') stderr = launchError.message;
-        return spec(entry, [project], results);
+        const selected = spec(entry, [project], results);
+        if (!listed && id === 'yandex' && mode === 'actual-version-drift') for (const result of results) {
+          const { workerIndex, retry } = result;
+          const pid = 123 + retry;
+          result.annotations.push({ type: 'r7-browser-attempt-v1', description: JSON.stringify({
+            key: { ...JSON.parse(env.R7_ATTEMPT_PHASE), project, testId: selected.id, workerIndex, retry },
+            caseId: entry.id, file: selected.file, observedAt: '2026-11-30T09:00:00.000Z', runtime: linux,
+            processes: [{ ordinal: 1, role: 'worker', status: 'verified', actualBrowser: 'yandex', engine: 'chromium',
+              product: 'Yandex Browser', image: 'yandex_browser', browserVersion: project.startsWith('setup-') ? '26.11.1.1112' : '26.11.1.1113',
+              engineVersion: '26.11.0.0', versionSource: 'package', browserPid: pid, launchPid: pid }],
+          }) });
+        }
+        return selected;
       });
       if (listed && !specs.some(item => item.title.startsWith('SM-0000 '))) {
         const setup = manifest.tests.find(item => item.role === 'setup');
@@ -109,7 +131,7 @@ try {
     return ids.filter(id => !(id === 'yandex' && mode === 'absent')).map(id => {
       if (id === 'yandex' && mode === 'unavailable') return { id, status: 'blocked', reason: 'Fixture identity unavailable.' };
       const evidence: BrowserEvidence = {
-        ...options.runtime, os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64', playwrightVersion: '1.64.1',
+        ...options.runtime, ...linux,
         id, engine: 'chromium', product: id === 'yandex' ? 'Yandex Browser' : 'Google Chrome',
         browserVersion: '26.11.1.1112', engineVersion: '26.11.0.0',
         process: { pid: 123, executable: id === 'yandex' ? 'yandex_browser' : 'chrome' },

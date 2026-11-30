@@ -49,6 +49,7 @@ export function isYandexBrowserEvidence(actual: BrowserEvidence): boolean {
 }
 
 const compatibilityKeys = ['os', 'osVersion', 'arch', 'browserVersion', 'playwrightVersion'] as const;
+export type YandexCompatibilityTuple = Pick<YandexCompatibility, typeof compatibilityKeys[number]>;
 const knownValue = (value: unknown) =>
   typeof value === 'string' && value.trim() === value && value.length > 0 &&
   !/^(?:unknown|unspecified|unverified|n\/?a|none|null|undefined|неизвестно|не определ[её]н[ао]?|[-?]+)$/i.test(value);
@@ -68,9 +69,18 @@ export function parseYandexCompatibility(value: unknown): readonly YandexCompati
 }
 
 export function checkYandexCompatibility(actual: BrowserEvidence, records: readonly YandexCompatibility[]): boolean {
-  return isYandexBrowserEvidence(actual) && records.some(record =>
-    isYandexCompatibilityRecord(record) && record.status === 'compatible' &&
-    compatibilityKeys.every(key => actual[key] === record[key]));
+  return isYandexBrowserEvidence(actual) && !!compatibleYandexTuple(actual, records);
+}
+
+export function compatibleYandexTuple(actual: YandexCompatibilityTuple, records: readonly YandexCompatibility[]): YandexCompatibilityTuple | undefined {
+  const record = records.find(entry => isYandexCompatibilityRecord(entry) && entry.status === 'compatible' && sameYandexTuple(actual, entry));
+  if (!record) return;
+  const { os, osVersion, arch, browserVersion, playwrightVersion } = record;
+  return { os, osVersion, arch, browserVersion, playwrightVersion };
+}
+
+export function sameYandexTuple(actual: YandexCompatibilityTuple, accepted: YandexCompatibilityTuple): boolean {
+  return compatibilityKeys.every(key => actual[key] === accepted[key]);
 }
 
 function plist(path: string, field: string): string {

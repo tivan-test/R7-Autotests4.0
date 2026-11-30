@@ -13,22 +13,24 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T6 gate 06fffff, T7A1 96ecf4c. T7A2 fix1 принят обоими ревьюерами, подготовлен scoped commit диагностики с открытым source-proof blocker. Далее T7B; остальные партии и продуктовая приёмка T5 открыты |
+| Этап | T6 gate 06fffff, T7A1 96ecf4c, T7A2 diagnostics 3133992 с открытым source-proof blocker. T7B принят после fix2, scoped commit подготовлен; далее C1. Остальные партии и продуктовая приёмка T5 открыты |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `96ecf4cda00846369c2a2db86ec0c82abf5015a6`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c |
-| Незакоммиченные изменения | T7A2: 8 source путей (4 tracked + 4 new), итоговый patch9b3f4f17… принят обоими ревьюерами. Контроллер сохраняет reviews/plan/handoff. 429 прежних untracked записей сохраняются |
+| Коммит реализации | HEAD `31339928a9f3c62fb4b2627e96388a2a3c6a0381`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c; T7A2 3133992 |
+| Незакоммиченные изменения | T7B final15 source путей приняты обоими reviewers, full04018f50…; контроллер готовит ровно source + reviews/plan/handoff. Индекс пуст, 429 прежних untracked сохранены |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0–T4 и все перечисленные закоммиченные партии T5 приняты. Открытых Critical/Important этих партий нет; Minor — в `final-review-queue.md` |
-| Следующий точный шаг | Закоммитить ровно 8 проверенных source + reviews/plan/handoff T7A2, записать SHA. Затем GO original Sol `/root/t7b_result_implementation` по task-7b-implementation-scope.md и обновлённому preflight; actual source всегда unknown/no observedSha256, не выдумывать применимость. T7A положительное доказательство остаётся открытым |
+| Следующий точный шаг | Commit ровно15 принятых source +3 controller docs T7B; записать SHA, затем GO `/root/t7c1_publication_implementation` по task-7c-implementation-scope.md (C1) и task-7c1-preflight.md со сверкой принятого B. Оба fix2 re-review ACCEPTED, открытых замечаний B нет. C1 сохраняет explicit legacy-only gate кампании и exact rawhash binding исторической отправки; C2 отдельно |
 | Блокеры выполнения | Эксклюзивность П1/П2/П3 не подтверждена; WebKit Linux не открывает native chooser; drawing SDK/DOM identity не подтверждены; для продуктового запуска нужен образ с актуальным кодом. Принуждение Chromium в 9 media specs исправлено в 446eab6 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
+
+Подготовленные независимые задачи: SDD `task-5-named-stickers-scope.md` и `task-5-expiry-scope.md` готовы для последующих последовательных партий T5. Для T8 прочитаны `task-8-build-provenance-scope.md` и `task-8-source-proof-refinement.md`: будущий вывод из immutable image должен иметь отдельное основание, привязку worker `_requireFile` и `TestInfo.file`, изоляцию кэша и адресную квитанцию контейнера; его нельзя записывать как прямой `observedSha256`. Это только scope, без реализации/сборки/положительного доказательства. Rosetta guest-main-unverified остаётся отдельным блокером применимости.
 
 ## Трекер задач
 
@@ -46,7 +48,7 @@
 | T5 Office Word/Slides | source accepted; product blocked | accepted round1 | accepted, EOF round2 | `c5297e7`; 12/12 contracts; 12 product not-run |
 | T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | `ad2ed86`; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
 | T6 Яндекс spike / gate | source committed; product blocked | accepted round2 | accepted round2 | 06fffff; final T6+env34/34; совместимость не установлена |
-| T7 Juxt и история результатов | A1 committed96ecf4c; A2 diagnostics accepted with proof blocker; B/C not-started | A2 fix1 accepted | A2 fix1 accepted | Hook удалён; native16pass/1skip/548, Docker4pass/107, typecheck0; full patch9b3f4f17; source unknown, revision.confirmed=null |
+| T7 Juxt и история результатов | A1 committed96ecf4c; A2 diagnostics3133992 with proof blocker; B source accepted, C not-started | B accepted round2 | B accepted round2 | Full04018f50…; original8+new1 closed; finalaffected98/type0, independentCLI4+3; source unknown, revision.confirmed=null |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
 
 Допустимые статусы: not-started, in-progress, blocked, awaiting-review, done. У T5 вести отдельную строку на каждую партию. У T6 разделять завершение исследования и подтверждение полной совместимости. `done` допускается только при выполненных условиях соответствующей задачи.

@@ -963,3 +963,54 @@ Original full patch58cbbd09 was rejected by both independent reviewers for one o
 Постоянная регрессия в реальном worker меняет байты или удаляет файл, очищает собственную запись кэша и повторно запускает require, URL import и URL import с query. Она проверяет значение B, кодовую точку 128 для позднего байта 0x80, идентичность модуля для состоявшихся загрузок и совпадение штатной ошибки отсутствующего файла. До исправления три маршрута воспроизводили прежний дефект. После исправления все девять сочетаний прошли в native и в Docker. [RED](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-red.log), [native, 3 теста и 99 проверок](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-reload-green.log), [Docker, 4 теста и 107 проверок с Chromium](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-docker.log)
 
 Проверены сохранённые результаты native с Runner и реальным Chrome — 16 pass, 1 Docker-only skip, 548 проверок. После единственного последующего изменения, стираемой аннотации TypeScript в mock, typecheck вернул 0 и контроль коллектора прошёл 23 проверки. В этом повторном ревью успешные наборы повторно не запускались. Исправление рассматривалось по уточнённой границе контроллера. Положительные доказательства байтов исполненного сценария и всей редакции остаются открытыми задачами T7A. Исходная причина единичного Docker exit 137 до исправления остаётся неизвестной. [Общий native](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-native-green.log), [typecheck](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-typecheck-final.log), [коллектор](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-typed-collector.log)
+
+
+## T7B: self-contained v2 results and historical publication boundary
+
+Both independent reviews initially required fixes for eight unique findings: nested v2 accepted as legacy, actual CLI token access after rejection, inconsistent campaign wave selection, duplicate attempt keys across diagnostics, contradictory runtime/revision, wrong-phase planned result, mixed retry scope, and outside-plan filename secret disclosure. Fix1 closed all eight; both reviewers found one new early CLI redaction regression. Fix2 closed it without accessing the token provider or private file.
+
+Exact fix1 checks: target25/535, service128/1546, neighbors77/483 and typecheck0. Final two-path fix2: actual CLI4/30, campaign/redaction/safe-export98/827, typecheck0. No product, authentication, Juxt writes or source proof is claimed. V2 publication remains gated until C1 and campaign until C2; historical raw bytes, digest and receipts remain preserved. Full commands, failures and per-file manifests are in SDD task-7b-report.md.
+
+# T7B. Независимое повторное spec-review fix2
+
+**Вердикт — ACCEPTED.** Замечание P1 по раскрытию значения `JUXT_TOKEN_CODEX` в раннем stderr закрыто (ADDRESSED). Проверка изменённых обработчиков и точек их вызова не выявила новых нарушений спецификации. Восемь исходных замечаний двух независимых ревью были закрыты в fix1. [Предыдущее spec-review](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-spec-rereview-1.md) · [Отчёт разработчика](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-report.md).
+
+Проверены байты двух патчей и SHA-256 всех 15 рабочих файлов по манифестам разработчика и контроллера. База Git — `31339928a9f3c62fb4b2627e96388a2a3c6a0381`. База раунда — полный fix1 `51c0442b61ba7bc4834303986dbf217090e0897ad103d4bfac69725908a72734`.
+
+| Пакет | Пути | Байты | SHA-256 |
+| --- | ---: | ---: | --- |
+| [Только fix2](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-only.diff) | 2 | 6684 | `0ab229d480e49a2a9f4032a12ae49bd246a816c55df8589a65e1f4119aa32930` |
+| [Полный T7B](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-full.diff) | 15 | 211526 | `04018f50899bfb316974411a076333eca5b55286d8e10f57a899aa5b0d7ce97d` |
+
+В `automation/campaign/cli.ts` оба обработчика вызывают общий `safeErrorMessage`. Структурный redactor получает известные в памяти значения обоих имён переменной, а внутренний обработчик также получает токен, ранее загруженный после допуска. Форматтер применяет общую очистку Runner. В его пути отсутствуют вызовы accessor и открытие приватного env-файла.
+
+Независимо выполнены три запуска штатного `automation/campaign/cli.ts` через Bun, с временными ROOT и HOME, изолированным окружением и синтетическими маркерами. Исходная проверка fix1 воспроизведена с тем же непрозрачным значением. Во всех трёх случаях код процесса 1, нужная часть ошибки сохранена, значение в stderr отсутствует.
+
+| Вход | Сохранённая диагностика |
+| --- | --- |
+| Отсутствующий файл с синтетическим значением JUXT_TOKEN_CODEX в пути | ENOENT |
+| Тот же путь для JUXT_TOKEN | ENOENT |
+| Неизвестный флаг с синтетическим маркером формата sk-proj | Unknown option |
+
+В направленных тестах самого CLI preload отдельно регистрирует запрещённые вызовы accessor, поиск и чтение `.env.juxt`. Проверки ожидают отсутствие всех трёх обращений также на раннем отказе v2. Сравнение логов до и после fix2 показывает 2 pass / 2 fail → 4 pass / 30 assertions. Связанный набор кампании и редактирования дал 98 pass / 827 assertions, в отчёте typecheck указан exit 0. [RED](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-cli-red.log) · [CLI GREEN](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-focused-exact.log) · [Campaign и redaction](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-campaign-exact.log) · [Typecheck](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-typecheck-exact.log).
+
+Вердикт относится к замороженному T7B. Положительное свидетельство фактически загруженных байтов и подтверждённой редакции, writer v2, live replay и продуктовая матрица остаются за границей этого ревью. Реальные учётные данные, сервисы и продуктовые сценарии в проверках не использовались.
+
+# T7B — независимое повторное code review, раунд 2
+
+**Вердикт — APPROVED.** Замечание High из [первого повторного ревью](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-code-rereview-1.md) — **ADDRESSED**. Ранний отказ campaign CLI скрывает оба ранее воспроизведённых маркера и сохраняет диагностическое сообщение. Новых дефектов в двух изменённых файлах в рамках fix2 не обнаружено.
+
+Git-база `31339928a9f3c62fb4b2627e96388a2a3c6a0381`. База раунда — полный fix1, SHA-256 `51c0442b61ba7bc4834303986dbf217090e0897ad103d4bfac69725908a72734`. Независимо сверены:
+
+| Пакет | Пути | Байты | SHA-256 |
+| --- | ---: | ---: | --- |
+| [Только fix2](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-only.diff) | 2 | 6684 | `0ab229d480e49a2a9f4032a12ae49bd246a816c55df8589a65e1f4119aa32930` |
+| [Полный T7B](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-full.diff) | 15 | 211526 | `04018f50899bfb316974411a076333eca5b55286d8e10f57a899aa5b0d7ce97d` |
+
+Все 15 рабочих файлов совпали по SHA-256 с [манифестом fix2](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-source-manifest.json). Изменения раунда ограничены обработкой ошибок в campaign CLI и её процессными регрессиями.
+
+Оба обработчика используют safeErrorMessage. Структурный redactor скрывает токеноподобный фрагмент неизвестного флага. Явные варианты обоих значений токена из окружения и ранее загруженного токена скрывают непрозрачный секрет в путях и тексте ошибки. Форматтер использует уже доступные значения. Функция загрузки, создание клиента и доступ к приватному файлу на этом пути не требуются.
+
+В ревью независимо выполнена направленная команда `bun --no-env-file test ./automation/checks/campaign-publication.test.ts -t 'early CLI|blocks mixed campaign'` в очищенном окружении с `R7_NO_DOTENV=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`. Результат — **4 pass, 0 fail, 30 assertions, exit 0**. Дочерние процессы запускают настоящий CLI с временным HOME и явным fixture-окружением. Пройдены ENOENT для обоих вариантов переменной, Unknown option для структурного маркера и штатный отказ v2. Для всех четырёх случаев sentinel зафиксировал ноль вызовов accessor, поиска и чтения приватного файла. [Исходный RED](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-cli-red.log) дал два воспроизведения утечки. По отчёту реализации [смежный набор](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-campaign-exact.log) дал 98 pass / 827 assertions, [typecheck](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7b-fix2-typecheck-exact.log) завершился с кодом 0.
+
+Границы повторной проверки — fix2 и сохранность допуска для этих точек входа. Решения по восьми исходным замечаниям зафиксированы в предыдущем раунде. Проверки использовали временные файлы и синтетические значения. Ревью не включает реальные Juxt, авторизацию, продуктовые запуски, Docker, положительную аттестацию A2 или writer T7C.

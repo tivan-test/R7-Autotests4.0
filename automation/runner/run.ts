@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { JSONReport } from '@playwright/test/reporter';
+import type { JSONReport, JSONReportTest, JSONReportTestResult } from '@playwright/test/reporter';
 import { verifyProductFiles, webPcTests } from '../catalog/entries';
 import { prepareAccounts, readPreparedState, verifyPreparedAccount } from './accounts';
 import { baseUrl, loadNativeJuxtToken, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
@@ -13,9 +13,10 @@ import { runPlaywrightProcess as playwright } from './process';
 import { RunJuxt } from './juxt-run';
 import { publishSaved, readPublishableResult, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
-import { collectPhaseAttemptFacts, phaseEvidenceKey } from './phase-attempt-evidence';
+import { collectPhaseAttemptFacts, phaseEvidenceKey, type PhaseAttemptFact } from './phase-attempt-evidence';
 import { capturePhaseSource, phaseSourceDiskSha256 } from './attempt-source-evidence';
-import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
+import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic, type PhaseTestAssociation } from './run-result';
+import { observedAttemptKey } from './saved-run-result';
 import { normalizeBrowsers, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from './browsers';
 import {
   checkYandexCompatibility, isYandexBrowserEvidence, parseYandexCompatibility, probeBrowsers, type ProbeOptions,
@@ -210,6 +211,7 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
       const dir = savedRunDirectory(options.resume);
       readPublishableResult(dir);
       lock();
+      readPublishableResult(dir);
       loadNativeJuxtToken();
       publishing();
       await publish(dir, new RunJuxt());
@@ -242,8 +244,6 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   const startedAt = new Date();
   const operationId = randomUUID();
   const runDir = join(RUN_RUNS, `${startedAt.toISOString().replace(/[:.]/g, '-')}_${operationId}`);
-  if (!local) loadNativeJuxtToken();
-  const publisher = local ? undefined : new RunJuxt();
   const preparation = preparationState();
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   const diagnostics: string[] = [];
@@ -256,6 +256,9 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   const interruptedPairs = new Set<string>();
   let finished = false;
   const environment = browserRuntime();
+  const phaseTests = new WeakMap<JSONReportTest, PhaseTestAssociation>();
+  const yandexCompatibility = plan.browsers.includes('yandex') ? readYandexCompatibility() : [];
+  let browserAvailability: BrowserAvailability[] | undefined;
   const suppliedExecutable = plan.browsers.includes('yandex') ? process.env.R7_YANDEX_EXECUTABLE : undefined;
   let yandexExecutable: string | undefined;
   const redactPaths = suppliedExecutable ? [suppliedExecutable] : [];
@@ -295,6 +298,40 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
     const partial = parsePlaywrightReport(reply.stdout);
     const attemptFacts = collectPhaseAttemptFacts(phaseEnvelope, partial, evidencePairs, environment, sourceBoundary, { before, after });
+    const evidence = new Map<string, PhaseAttemptFact>();
+    for (const fact of attemptFacts) {
+      if (fact.key.operationId !== operationId || fact.key.phase !== phaseName || fact.requestedBrowser !== browserId) continue;
+      const key = observedAttemptKey(operationId, fact.key.project, fact.key);
+      if (key) evidence.set(key, fact);
+    }
+    const keys = new Map<JSONReportTestResult, string>();
+    const seen = new Set<string>(), duplicates = new Set<string>();
+    const rawTests = allSpecs(partial.suites).flatMap(spec => spec.tests.map(test => {
+      const id = /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0];
+      const selected = evidencePairs.some(pair => pair.id === id && pair.project === test.projectName && pair.file === spec.file);
+      for (const attempt of test.results) {
+        const key = observedAttemptKey(operationId, test.projectName, { phase: phaseName, testId: spec.id,
+          workerIndex: attempt.workerIndex, retry: attempt.retry });
+        if (!key) continue;
+        if (seen.has(key)) duplicates.add(key);
+        seen.add(key);
+        keys.set(attempt, key);
+      }
+      return { test, id, file: spec.file, selected };
+    }));
+    for (const { test, id, file, selected } of rawTests) {
+      const attempts = new Map<JSONReportTestResult, { evidence?: PhaseAttemptFact; duplicateKey?: true }>();
+      for (const attempt of test.results) {
+        const key = keys.get(attempt);
+        if (!key) continue;
+        if (duplicates.has(key)) attempts.set(attempt, { duplicateKey: true });
+        else if (selected) {
+          const fact = evidence.get(key);
+          if (fact && fact.caseId === id && fact.file === file) attempts.set(attempt, { evidence: fact });
+        }
+      }
+      phaseTests.set(test, { phase: phaseName, selected, attempts });
+    }
     diagnostics.push(...materializeInlinePngs(runDir, partial, phaseName));
     report = report ? mergePhaseReports(report, partial) : partial;
     const paths = new Map<string,string>();
@@ -314,7 +351,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     return partial;
   }
   try {
-    const browserAvailability = await probe(plan.browsers, {
+    browserAvailability = await probe(plan.browsers, {
       signal: runSignal, runtime: environment,
       onYandexExecutable(executable) {
         if (isAbsolute(executable)) {
@@ -332,7 +369,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
       if (observed?.status !== 'blocked') {
         if (!observed || !isYandexBrowserEvidence(observed.evidence) || !yandexExecutable) {
           reason = 'Отсутствует привязка к проверенному исполняемому файлу Яндекс Браузера.';
-        } else if (!experimental && !checkYandexCompatibility(observed.evidence, readYandexCompatibility())) {
+        } else if (!experimental && !checkYandexCompatibility(observed.evidence, yandexCompatibility)) {
           reason = 'Совместимость Яндекс Браузера с продуктовыми тестами не подтверждена.';
         }
       }
@@ -391,7 +428,8 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
         const pair = pairs[0];
         console.log(`[${plan.expected.indexOf(pair)+1}/${plan.expected.length}] ${pair.id} · ${pair.project}: запуск.`);
         const phase = await runPhase(pair.project, pairs, child, 'products');
-        const attempts=allSpecs(phase.suites).flatMap(spec=>spec.tests).flatMap(test=>test.results.filter(result=>result.workerIndex>=0));
+        const attempts = allSpecs(phase.suites).flatMap(spec => spec.tests).flatMap(test =>
+          phaseTests.get(test)?.selected ? test.results.filter(result => result.workerIndex >= 0) : []);
         console.log(`${pair.id} · ${pair.project}: ${attempts.at(-1)?.status ?? 'нет результата'}, попыток ${attempts.length}.`);
       },
     },preparation,runSignal);
@@ -410,6 +448,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     plan, runDir, operationId, startedAt, stand, report, ...preparation, finished: finished && !signal,
     codeRevision: environment.codeRevision, experimental, redactPaths,
     playwrightExitCode: aggregateExitCode, signal, diagnostics, failures, interruptedPairs,
+    environment, browserAvailability, phaseTests, yandexCompatibility, publicationState: local ? 'local' : 'deferred',
   });
   saveRunResult(runDir, result);
   if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments, redactPaths) + '\n');
@@ -425,13 +464,15 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   }
   console.log(`Материалы прогона: ${runDir}`);
   if (runSignal.aborted) return signalExitCode(runSignal);
-  if (publisher && !signal) {
-    publishing();
+  if (!local && !signal) {
     try {
-      await publish(runDir, publisher);
+      readPublishableResult(runDir);
+      loadNativeJuxtToken();
+      publishing();
+      await publish(runDir, new RunJuxt());
     } catch (error) {
       console.error('Публикация Juxt не завершена:', redact(error instanceof Error ? error.message : String(error)));
-      console.error(`Продолжить без запуска тестов: ./run-tests --resume-publication ${operationId}`);
+      console.error(`Сохранённая операция — ${operationId}.`);
       return result.exitCode || 1;
     }
   }

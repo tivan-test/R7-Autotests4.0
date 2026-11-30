@@ -6,21 +6,29 @@ import type { JSONReport, JSONReportSpec, JSONReportSuite, JSONReportTest, JSONR
 import { readCurrentSnapshot } from './backup';
 import { redact, redactTestTitle } from './env';
 import type { FirstFailure } from './failure-reporter';
-import { isKnownProjectName, isSetupProjectName } from './selection';
+import { browserProjectIds, isKnownProjectName, isSetupProjectName, setupProjectName } from './selection';
 import type { PreparationFact } from './preparation';
 import { CLEANUP_FAILURE } from './test-cleanup';
+import { compatibleYandexTuple } from './browser-environment';
+import type { BrowserAvailability, BrowserRuntime } from './browser-evidence';
+import type { YandexCompatibility } from './browsers';
+import { isAttemptTestId, type PhaseAttemptFact } from './phase-attempt-evidence';
+import {
+  attemptFactLabel, classifyPair, isVersion2, isVersion2Attempt, isVersion2Pair, pairFactLabel, pairSummary,
+  type AttemptV2, type BrowserResultV2, type Preflight, type RunResultV2,
+} from './saved-run-result';
 
-type TestPair = { id: string; project: string; file: string };
+export type TestPair = { id: string; project: string; file: string };
 type Plan = {
   setupId: 'SM-0000'; setupFile: string; setupProjects?: readonly string[]; expected: TestPair[]; expectedProductIds: string[]; browsers: string[];
 };
 type AttemptStatus = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted';
 type PairStatus = AttemptStatus | 'blocked' | 'missing';
-type Attempt = {
+export type Attempt = {
   number: number; status: AttemptStatus; startTime: string; ms: number; step: string; error: string;
   reason?: string; expectation?: string; cleanupErrors: string[]; artifacts: string[];
 };
-type BrowserResult = {
+export type BrowserResult = {
   role: 'setup' | 'product'; file: string; title: string; status: PairStatus; reason?: string;
   passed: boolean; flaky: boolean; retryCount: number; ms: number; step: string; error: string; shots: string[];
   registryRowId?: string; expectation?: string; outsidePlan?: true; attempts: Attempt[];
@@ -80,7 +88,8 @@ export function parsePlaywrightReport(stdout: string): JSONReport {
               !Array.isArray(result.attachments) || !validAnnotations(result.annotations) ||
               !result.attachments.every(attachment => attachment && typeof attachment.name === 'string' &&
                 typeof attachment.contentType === 'string' && optionalString(attachment.path) && optionalString(attachment.body)) ||
-              typeof result.startTime !== 'string' || !Number.isFinite(result.duration)) throw Error();
+              typeof result.startTime !== 'string' || !Number.isFinite(Date.parse(result.startTime)) ||
+              !Number.isFinite(result.duration) || result.duration < 0) throw Error();
         }
       }
     }
@@ -210,24 +219,61 @@ type RunInput = {
   diagnostics: string[]; failures: FirstFailure[];
   blocked?: ReadonlyMap<string,string>; preparation?: PreparationFact[];
   interruptedPairs?: ReadonlySet<string>;
+  environment?: BrowserRuntime;
+  browserAvailability?: readonly BrowserAvailability[];
+  publicationState?: RunResultV2['publicationState'];
+  phaseTests?: WeakMap<JSONReportTest, PhaseTestAssociation>;
+  yandexCompatibility?: readonly YandexCompatibility[];
 };
 
-export async function buildRunResult(input: RunInput): Promise<{ result: RunResult; attachments: Map<string, string> }> {
+export type PhaseTestAssociation = {
+  phase: string;
+  selected: boolean;
+  attempts: ReadonlyMap<JSONReportTestResult, { evidence?: PhaseAttemptFact; duplicateKey?: true }>;
+};
+
+function storedPreflight(availability: BrowserAvailability, scrub: (text: string) => string): Preflight {
+  const { id } = availability;
+  if (availability.status === 'blocked') return { id, status: 'blocked', reason: scrub(availability.reason) };
+  const { product, engine, engineVersion, browserVersion, channel, build } = availability.evidence;
+  return { id, status: 'available', product, engine, engineVersion, browserVersion,
+    ...(channel && { channel }), ...(build && { build }) };
+}
+
+function storedAttempt(input: RunInput, result: JSONReportTestResult, rawId: unknown, phaseTest: PhaseTestAssociation | undefined,
+  fileVisible: boolean, detail: Attempt): AttemptV2 {
+  const association = phaseTest?.attempts.get(result);
+  const testId = isAttemptTestId(rawId) ? rawId : null;
+  const evidence = fileVisible ? association?.evidence ?? null : null;
+  const attempt = { ...detail, startTime: new Date(detail.startTime).toISOString(), retry: result.retry,
+    workerIndex: result.workerIndex, testId, phase: phaseTest?.phase ?? null, evidence };
+  if (!evidence) return { ...attempt, evidenceMissing: !phaseTest ? 'phase-unavailable'
+    : association?.duplicateKey ? 'duplicate-attempt-key' : !phaseTest.selected ? 'phase-pair-unselected'
+    : !testId ? 'test-id-unavailable' : 'phase-correlation-unavailable' };
+  if (evidence.requestedBrowser !== 'yandex') return attempt;
+  const admitted = evidence.processes.flatMap(process => {
+    if (process.status !== 'verified') return [];
+    const tuple = compatibleYandexTuple({ ...evidence.runtime, browserVersion: process.browserVersion }, input.yandexCompatibility ?? []);
+    return tuple ? [tuple] : [];
+  });
+  return { ...attempt, yandexCompatibility: [...new Map(admitted.map(tuple => [tuple.browserVersion, tuple])).values()] };
+}
+
+export async function buildRunResult(input: RunInput): Promise<{ result: RunResultV2; attachments: Map<string, string> }> {
   const inlineErrors = input.report ? materializeInlinePngs(input.runDir, input.report) : [];
   const { plan, runDir, operationId, startedAt, finished, stand, report, playwrightExitCode, signal, failures } = input;
   const scrub = (text: string) => redact(text, input.redactPaths);
   const actual = (report ? allSpecs(report.suites) : []).flatMap(spec => spec.tests.map(test => ({
     id: /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0] ?? null,
-    file: spec.file, project: test.projectName, title: spec.title, test,
+    file: spec.file, project: test.projectName, title: spec.title, testId: spec.id, test, phaseTest: input.phaseTests?.get(test),
   })));
   const setupProjects = plan.setupProjects ?? ['setup'];
-  const expected = [
-    ...setupProjects.map(project => ({ id: plan.setupId, file: plan.setupFile, project })),
-    ...plan.expected,
-  ];
+  const expectedSetup = setupProjects.map(project => ({ id: plan.setupId, file: plan.setupFile, project }));
+  const expected = [...expectedSetup, ...plan.expected];
   const claimed = new Set<typeof actual[number]>();
   const planned = expected.map(pair => {
-    const matches = actual.filter(item => item.id === pair.id && item.file === pair.file && item.project === pair.project);
+    const matches = actual.filter(item => (!input.phaseTests || item.phaseTest?.selected) &&
+      item.id === pair.id && item.file === pair.file && item.project === pair.project);
     const match = matches.length === 1 ? matches[0] : undefined;
     if (match) claimed.add(match);
     return { ...pair, match, duplicate: matches.length > 1, planned: true };
@@ -238,8 +284,8 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
   }))];
   const registryIds = [...new Set([plan.setupId, ...plan.expectedProductIds, ...extra.flatMap(item => item.id ? [item.id] : [])])];
   const { registry, links } = await registryLinks(registryIds);
-  const tests: RunResult['tests'] = Object.create(null);
-  const unmatchedTests: RunResult['unmatchedTests'] = [];
+  const tests: RunResultV2['tests'] = Object.create(null);
+  const unmatchedTests: RunResultV2['unmatchedTests'] = [];
   const diagnostics = [...input.diagnostics, ...inlineErrors, ...(report?.errors.map(error => scrub(error.message ?? error.value ?? 'Ошибка Playwright без сообщения.')) ?? [])];
   const attachments = new Map<string, string>();
   const executed = new Set<string>();
@@ -249,10 +295,12 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
   for (const [pairIndex, item] of assessments.entries()) {
     const { id, file, project, match, duplicate } = item;
     const role = id === plan.setupId && isSetupProjectName(project) ? 'setup' : 'product';
-    const projectLabel = isKnownProjectName(project) ? project : scrub(project);
+    const knownProject = isKnownProjectName(project);
+    const projectLabel = knownProject ? project : scrub(project);
     const setupProject = plan.setupProjects ? `setup-${project}` : 'setup';
     const setupStatus = tests[plan.setupId]?.[setupProject]?.status;
-    const fileLabel = item.planned ? file : scrub(file);
+    const fileLabel = item.planned || (scrub(file) === file && /^(?:[\w.-]+\/)*[\w.-]+$/.test(file) &&
+      file.split('/').every(part => part !== '.' && part !== '..')) ? file : '';
     const title = match ? redactTestTitle(match.title, input.redactPaths) : id ?? '';
     const observed = match?.test.results.filter(result => result.workerIndex >= 0) ?? [];
     const final = observed.at(-1);
@@ -262,13 +310,14 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     const attempts = observed.map(attempt => {
       const diagnostic = ambiguous ? undefined : failures.find(entry => entry.project === project && entry.retry === attempt.retry &&
         entry.title === title);
-      return summarizeAttempt(attempt, diagnostic, attempt.status === 'skipped' ? skipped?.reason : undefined,
+      const detail = summarizeAttempt(attempt, diagnostic, attempt.status === 'skipped' ? skipped?.reason : undefined,
         registryRow?.expectation, scrub, (source, index, contentType) => {
           const saved = saveAttachment(runDir, pairIndex + 1, attempt.retry, index, source, contentType);
           if (saved) attachments.set(source, saved);
           else diagnostics.push(`${id ?? title} · ${projectLabel} · попытка ${attempt.retry + 1}: вложение недоступно в каталоге этого прогона.`);
           return saved;
         });
+      return storedAttempt(input, attempt, match?.testId, match?.phaseTest, !!fileLabel, detail);
     });
     let status: PairStatus = final?.status ?? 'missing';
     let reason: string | undefined;
@@ -299,19 +348,21 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     if (status === 'missing' || status === 'blocked' || status === 'interrupted') incomplete = true;
     if (status === 'failed' || status === 'timedOut') failed = true;
     const passed = status === 'passed';
-    const flaky = passed && attempts.slice(0, -1).some(attempt => attempt.status !== 'passed');
     const retryCount = Math.max(0, ...observed.map(attempt => attempt.retry));
-    const summary: BrowserResult = { ...registryRow, role, file: fileLabel, title,
-      status, ...(reason && { reason }), ...(!item.planned && { outsidePlan: true as const }), passed, flaky, retryCount,
+    const pair = { status, ...(reason && { reason }), ...(!item.planned && { outsidePlan: true as const }), attempts };
+    const classification = classifyPair(pair);
+    const requestedBrowser = browserProjectIds.find(browser => project === browser || project === setupProjectName(browser)) ?? null;
+    const summary: BrowserResultV2 = { ...registryRow, role, file: fileLabel, title, ...pair,
+      requestedBrowser, classification, passed, flaky: classification.outcome === 'flaky', retryCount,
       ms: attempts.reduce((duration, attempt) => duration + attempt.ms, 0),
       step: passed ? '' : attempts.at(-1)?.step ?? '', error: passed ? '' : attempts.at(-1)?.error ?? reason ?? '',
-      shots: attempts.flatMap(attempt => attempt.artifacts.filter(path => path.endsWith('.png'))), attempts };
+      shots: attempts.flatMap(attempt => attempt.artifacts.filter(path => path.endsWith('.png'))) };
     if (!item.planned) {
       failed = true;
       const details = id ? `${id} · ${projectLabel}` : `Некорректный ID у «${title}» · ${projectLabel}`;
-      diagnostics.push(`Фактическая попытка вне плана — ${details}, файл ${fileLabel}.`);
+      diagnostics.push(`Фактическая попытка вне плана — ${details}, файл ${fileLabel || 'не указан'}.`);
     }
-    if (id && !Object.hasOwn(tests[id] ?? {}, projectLabel)) {
+    if (id && knownProject && !Object.hasOwn(tests[id] ?? {}, projectLabel)) {
       (tests[id] ??= Object.create(null))[projectLabel] = summary;
     } else {
       unmatchedTests.push({ id, project: projectLabel, test: summary });
@@ -319,7 +370,11 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
   }
 
   const exitCode = signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : playwrightExitCode || Number(failed || incomplete);
+  const { codeRevision: _candidate, ...environment } = input.environment ?? {};
   return { attachments, result: {
+    schemaVersion: 2, expectedSetup, environment: input.environment ? environment as RunResultV2['environment'] : null,
+    ...(input.browserAvailability && { preflight: input.browserAvailability.map(item => storedPreflight(item, scrub)) }),
+    publicationState: input.publicationState ?? 'local',
     operationId, finished, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
     codeRevision: input.codeRevision ?? null, stand,
     ...(input.experimental && { experimental: input.experimental }),
@@ -338,7 +393,7 @@ const descriptions: Record<PairStatus, string> = {
   interrupted: 'прерван', blocked: 'заблокирован', missing: 'попытка отсутствует',
 };
 
-function reportMarkdown(result: RunResult): string {
+function reportMarkdown(result: RunResult | RunResultV2): string {
   const labels = { passed: 'пройден', failed: 'с ошибками', incomplete: 'неполный' };
   const listed = Object.entries(result.tests).flatMap(([id, projects]) =>
     Object.entries(projects).map(([project, test]) => ({ id, project, test })));
@@ -348,9 +403,10 @@ function reportMarkdown(result: RunResult): string {
   const lines = [
     '# Локальный прогон web-pc', '',
     ...(result.experimental ? ['**Экспериментальный прогон Яндекс Браузера. Публикация в Juxt недоступна.**', ''] : []),
-    `**Всего проверок с подготовкой — ${planned.length}. Прошли — ${passed}. Упали — ${failed}. Остальные — ${planned.length - passed - failed}.**`,
+    ...(isVersion2(result) ? pairSummary(result).map(summary => `**${summary}**`)
+      : [`**Всего проверок с подготовкой — ${planned.length}. Прошли — ${passed}. Упали — ${failed}. Остальные — ${planned.length - passed - failed}.**`]),
     '', `Операция — ${result.operationId}`,
-    `Редакция — ${result.codeRevision ?? 'непроверенная'}`,
+    isVersion2(result) ? `Кандидат редакции — ${result.codeRevision ?? 'не определён'}` : `Редакция — ${result.codeRevision ?? 'непроверенная'}`,
     `Начало — ${result.startedAt}. Окончание — ${result.finishedAt}.`,
     `Контур — ${markdown(result.stand ?? 'не определён')}. Браузеры — ${result.browsers.join(', ')}.`,
     `Исход — ${labels[result.outcome]}. Код выхода Runner — ${result.exitCode}.`,
@@ -358,6 +414,9 @@ function reportMarkdown(result: RunResult): string {
     `ID, проверка которых выполнялась — ${result.executedProductIds.join(', ') || 'нет'}.`,
     `Снимок web-pc — ${result.registry.snapshot ? markdown(result.registry.snapshot) : 'недоступен'}.`,
   ];
+  if (isVersion2(result)) lines.push(
+    `Код выхода Playwright — ${result.playwrightExitCode ?? 'недоступен'}. Сигнал — ${markdown(result.signal ?? 'нет')}.`,
+    result.publicationState === 'local' ? 'Публикация — локальный прогон.' : 'Публикация отложена до поддержки формата v2 в Juxt.');
   if (result.journal) lines.push('', `[Документ прогона в Juxt](${result.journal}) · ${result.published ? 'публикация подтверждена' : 'обновление реестра не завершено'}.`);
   if (result.registry.uncheckedIds.length) lines.push(
     `UUID не проверены для ${result.registry.uncheckedIds.join(', ')}. ${markdown(result.registry.reason ?? '')}`);
@@ -374,8 +433,10 @@ function reportMarkdown(result: RunResult): string {
     if (test.registryRowId) lines.push(`UUID — ${test.registryRowId}.`);
     if (test.expectation) lines.push(`Ожидание из снимка для теста ${id} — ${markdown(test.expectation)}`);
     if (test.reason) lines.push(markdown(test.reason));
+    if (isVersion2(result) && isVersion2Pair(test)) lines.push(markdown(pairFactLabel(test)));
     for (const attempt of test.attempts) {
       lines.push('', `### Попытка ${attempt.number} · ${descriptions[attempt.status]}`, '');
+      if (isVersion2(result) && isVersion2Attempt(attempt)) lines.push(markdown(attemptFactLabel(attempt)));
       if (attempt.step) lines.push(`Шаг — ${markdown(attempt.step)}`);
       if (attempt.expectation) lines.push(`Ожидание шага — ${markdown(attempt.expectation)}`);
       if (attempt.error) lines.push(`Фактически — ${markdown(attempt.error)}`);
@@ -403,7 +464,7 @@ export function writeAtomic(file: string, content: string | Uint8Array): void {
   } finally { rmSync(temp, { force: true }); }
 }
 
-export function saveRunResult(runDir: string, result: RunResult): void {
+export function saveRunResult(runDir: string, result: RunResult | RunResultV2): void {
   const report = reportMarkdown(result);
   writeAtomic(join(runDir, 'report.md'), report);
   writeAtomic(join(runDir, 'result.json'), JSON.stringify(result, null, 2) + '\n');

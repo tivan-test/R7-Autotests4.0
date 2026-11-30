@@ -1,7 +1,7 @@
 import { readNativeMarkdown } from './native-journal-fixture';
 import { afterAll, afterEach, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readCurrentSnapshot } from '../runner/backup';
@@ -11,8 +11,8 @@ import { captureBaseline, compareCampaignInput, initializeCampaign } from '../ca
 import { CampaignJuxt, fields } from '../campaign/juxt';
 import type { Request } from '../campaign/coordinator';
 import manifest from '../catalog/web-pc.json';
-import { journalBody } from '../runner/publish-run';
-import { saveRunResult, type RunResult } from '../runner/run-result';
+import { artifactHashes, journalBody } from '../runner/publish-run';
+import { buildRunResult, saveRunResult, type RunResult } from '../runner/run-result';
 
 // Резервирование импортирует каталог при загрузке модуля. Этот checkout моделирует
 // начало кампании до первой регистрации, в том числе для отдельного процесса CLI.
@@ -159,32 +159,180 @@ async function ready() {
       fileSha256: JSON.parse(readFileSync(join(f.root,'automation/catalog/web-pc.json'),'utf8')).campaignTests[0].sourceSha256, disposition: 'automated' }] }));
   return { ...f, run, review, close: () => f.execute({ action: 'close', wave: 1, review }) };
 }
-test('потерянные ответы Runner и агента восстанавливаются по разным операциям и папкам', async () => {
-  const f = await ready();
-  f.client.lose = '3300';
-  expect((await f.execute({ action: 'attach-run', wave: 1, result: f.run.path })).code).toBe(2);
-  await f.execute({ action: 'sync-pending' });
-  expect(f.input().data[fields.status]).toBe('В работе');
-  f.client.lose = '3299';
-  expect((await f.close()).code).toBe(2);
-  expect((await f.execute({ action: 'sync-pending' })).code).toBe(0);
-  expect(f.input().data[fields.status]).toBe('Готово');
-  expect(f.input().data[fields.links]).toEqual([{ id: f.registry().id, label: f.id }]);
-  expect(f.client.docs.map(d=>d.parentId)).toEqual([3300, 3299]);
-  const writes = f.client.writes.length;
-  expect((await f.execute({ action: 'sync-pending' })).code).toBe(0);
+
+async function blockedWave(n = 1) {
+  const f = await fixture(n), reason = 'Проверка заблокирована ограничением фикстуры.';
+  expect((await f.open()).code).toBe(0);
+  for (const source of f.uuids) expect((await f.execute({ action: 'claim', source, blockedReason: reason })).code).toBe(0);
+  const review = join(f.root, 'review.json');
+  writeFileSync(review, JSON.stringify({
+    campaignId: 'fixture', waveId: 1, model: 'gpt-6.2-sol', testedSha: null, specification: 'accepted', quality: 'accepted',
+    rows: f.baseline.sources.filter(row => f.uuids.includes(row.sourceUuid)).map(row => ({
+      sourceUuid: row.sourceUuid, sourceRevision: row.sourceRevision, disposition: 'blocked',
+    })),
+  }));
+  return { ...f, reason, review, close: () => f.execute({ action: 'close', wave: 1, review }) };
+}
+
+async function rejectsArchiveTransition(f: Awaited<ReturnType<typeof fixture>>, req: Request = { action: 'close', wave: 1 }) {
+  const ledger = join(f.directory, 'waves.json');
+  const bytes = readFileSync(ledger), writes = f.client.writes.length, docs = f.client.docs.length;
+  await expect(f.execute(req)).rejects.toThrow(/Исторический результат Runner/);
+  expect(readFileSync(ledger)).toEqual(bytes);
   expect(f.client.writes).toHaveLength(writes);
+  expect(f.client.docs).toHaveLength(docs);
+}
+
+test('unsupported saved execution is rejected before campaign initialization or capture', async () => {
+  const f = await ready();
+  writeFileSync(f.run.path, JSON.stringify({ ...f.run.result, schemaVersion: 3 }));
+  const directory = join(f.root, 'new-campaign');
+  let captures = 0;
+  await expect(coordinate({ root: f.root, directory, campaignId: 'fixture', capture: async () => {
+    captures++;
+    throw Error('capture reached');
+  } }, { action: 'attach-run', wave: 1, result: f.run.path })).rejects.toThrow(/верс/i);
+  expect(captures).toBe(0);
+  expect(existsSync(directory)).toBe(false);
+});
+
+test('a direct close selected by source applies the same archival admission as a wave number', async () => {
+  const f = await ready();
+  expect((await f.execute({ action: 'attach-run', wave: 1, result: f.run.path })).code).toBe(0);
+  const ledger = join(f.directory, 'waves.json'), bytes = readFileSync(ledger);
+  let calls = 0;
+  const sentinel = () => { calls++; throw Error('fixture external access'); };
+  await expect(coordinate({ root: f.root, directory: f.directory, campaignId: 'fixture', loadClient: sentinel, capture: sentinel },
+    { action: 'close', source: f.uuid, review: f.review })).rejects.toThrow(/Исторический результат Runner/);
+  expect(calls).toBe(0);
+  expect(readFileSync(ledger)).toEqual(bytes);
+});
+
+function earlyCampaignCli(root: string, args: string[], variables: Record<string, string> = {}) {
+  const preload = join(checkout, 'campaign-early-preload.ts');
+  const touched = join(root, 'private-access.log');
+  writeFileSync(preload, `
+    import { mock } from 'bun:test';
+    const fs = { ...await import('node:fs') };
+    const env = { ...await import('./automation/runner/env') };
+    const juxt = { ...await import('./automation/runner/juxt') };
+    function forbidden(kind) {
+      fs.appendFileSync(${JSON.stringify(touched)}, kind + '\\n');
+      throw Error('Fixture private access: ' + kind);
+    }
+    const tokenFile = ${JSON.stringify(join(root, 'private', '.env.juxt'))};
+    mock.module('node:fs', () => ({
+      ...fs,
+      existsSync(path) {
+        if (path === tokenFile) forbidden('token file lookup');
+        return fs.existsSync(path);
+      },
+      readFileSync(path, ...args) {
+        if (path === tokenFile) forbidden('token file read');
+        return fs.readFileSync(path, ...args);
+      },
+    }));
+    mock.module('./automation/runner/env', () => ({ ...env, ROOT: ${JSON.stringify(root)} }));
+    mock.module('./automation/runner/juxt', () => ({ ...juxt, juxtToken() { forbidden('token accessor'); } }));
+  `);
+  const cli = Bun.spawnSync([process.execPath, '--no-env-file', '--preload', preload, 'automation/campaign/cli.ts', ...args],
+    { cwd: checkout, env: { PATH: process.env.PATH, HOME: root, ...variables } });
+  expect(existsSync(touched)).toBe(false);
+  return { code: cli.exitCode, stderr: cli.stderr.toString() };
+}
+
+for (const key of ['JUXT_TOKEN_CODEX', 'JUXT_TOKEN'] as const) {
+  test(`early CLI path error masks the available ${key} value`, async () => {
+    const { root } = await fixture();
+    const secret = 'fixture_opaque_value_j3s8m9';
+    const cli = earlyCampaignCli(root, ['attach-run', '--campaign', 'fixture', '--wave', '1',
+      '--result', join(root, 'archives', secret, 'missing.json')], { [key]: secret });
+    expect(cli.code).toBe(1);
+    expect(cli.stderr).toMatch(/ENOENT.*missing\.json/);
+    expect(cli.stderr).not.toContain(secret);
+  });
+}
+
+test('early CLI argument error masks a structured credential outside the environment', async () => {
+  const { root } = await fixture();
+  const secret = 'sk-proj-synthetic1234567890';
+  const cli = earlyCampaignCli(root, ['open', '--campaign', 'fixture', '--wave', '1', '--' + secret]);
+  expect(cli.code).toBe(1);
+  expect(cli.stderr).toContain('Unknown option');
+  expect(cli.stderr).not.toContain(secret);
+});
+
+test('one v2 candidate blocks mixed campaign replay, close and verify before the client', async () => {
+  const f = await ready();
+  expect((await f.execute({ action: 'attach-run', wave: 1, result: f.run.path })).code).toBe(0);
+  const operationId = randomUUID();
+  const runDir = join(f.root, 'private/runs/run/run_' + operationId);
+  const file = f.file.replace('tests/web-pc/', '');
+  const { result } = await buildRunResult({
+    plan: { setupId: 'SM-0000', setupFile: 'setup/SM-0000-login.setup.ts', setupProjects: ['setup-chrome'],
+      expected: [{ id: f.id, project: 'chrome', file }], expectedProductIds: [f.id], browsers: ['chrome'] },
+    runDir, operationId, startedAt: new Date(), finished: false, stand: null,
+    diagnostics: [], failures: [], signal: null, playwrightExitCode: null,
+  });
+  saveRunResult(runDir, result);
+  const resultPath = join(runDir, 'result.json');
+  let tokenReads = 0;
+  const execute = (req: Request) => coordinate({ root: f.root, directory: f.directory, campaignId: 'fixture',
+    loadClient: () => { tokenReads++; throw Error('token reached'); },
+  }, req);
+  const ledgerPath = join(f.directory, 'waves.json');
+  const bytesBefore = readFileSync(ledgerPath);
+  await expect(execute({ action: 'attach-run', wave: 1, result: resultPath })).rejects.toThrow(/v2/);
+  expect(readFileSync(ledgerPath)).toEqual(bytesBefore);
+
+  const ledger = f.state();
+  const legacy = ledger.waves[0].runs[0];
+  ledger.waves[0].runs.push({ ...legacy, ...artifactHashes(runDir), result: resultPath, operationId, published: true });
+  const mixed = Buffer.from(JSON.stringify(ledger, null, 2) + '\n');
+  writeFileSync(ledgerPath, mixed);
+  for (const action of ['sync-pending', 'close', 'verify'] as const) {
+    await expect(execute({ action, wave: 1 })).rejects.toThrow(/v2/);
+    expect(readFileSync(ledgerPath)).toEqual(mixed);
+  }
+  const history = await execute({ action: 'resume' });
+  expect(history.waves[0].runs.map(run => run.operationId)).toEqual([legacy.operationId, operationId]);
+  expect(tokenReads).toBe(0);
+  expect(f.client.docs).toHaveLength(1);
+  expect(existsSync(join(runDir, 'publication.json'))).toBe(false);
+  expect(existsSync(join(runDir, 'juxt-create.pending'))).toBe(false);
+
+  const cli = earlyCampaignCli(f.root, ['attach-run', '--campaign', 'fixture', '--wave', '1', '--result', resultPath]);
+  expect(cli.code).toBe(1);
+  expect(cli.stderr).toMatch(/Публикация.*v2/);
+  expect(readFileSync(ledgerPath)).toEqual(mixed);
+});
+test('потерянные ответы Runner и агента восстанавливаются по разным операциям и папкам', async () => {
+  const archived = await ready();
+  archived.client.lose = '3300';
+  expect((await archived.execute({ action: 'attach-run', wave: 1, result: archived.run.path })).code).toBe(2);
+  expect((await archived.execute({ action: 'sync-pending' })).code).toBe(0);
+  await rejectsArchiveTransition(archived);
+  expect(archived.client.docs.map(doc => doc.parentId)).toEqual([3300]);
+
+  const independent = await blockedWave();
+  independent.client.lose = '3299';
+  expect((await independent.close()).code).toBe(2);
+  expect((await independent.execute({ action: 'sync-pending' })).code).toBe(0);
+  expect(independent.input().data[fields.status]).toBe('Ошибка');
+  expect(independent.client.docs.map(doc => doc.parentId)).toEqual([3299]);
+  const writes = independent.client.writes.length;
+  expect((await independent.execute({ action: 'sync-pending' })).code).toBe(0);
+  expect(independent.client.writes).toHaveLength(writes);
 });
 
 for (const during of [false, true]) test('изменение авторской редакции ' + (during ? 'во время' : 'до') + ' записи итога', async () => {
-  const f = await ready();
-  await f.execute({ action: 'attach-run', wave: 1, result: f.run.path });
+  const f = await blockedWave();
   const edit = () => { f.input().data.qbe5rf0z1gmw9u2ms4 = 'Изменённый сценарий'; };
-  if (during) f.client.beforeUpdate = (_uuid, data) => { if (data[fields.status] === 'Готово') edit(); };
+  if (during) f.client.beforeUpdate = (_uuid, data) => { if (data[fields.status] === 'Ошибка') edit(); };
   else edit();
   expect((await f.close()).code).toBe(2);
   expect(f.input().data[fields.status]).toBe('В работе');
-  expect(f.client.writes.some(w=>w.data[fields.status] === 'Готово')).toBe(during);
+  expect(f.client.writes.some(w=>w.data[fields.status] === 'Ошибка')).toBe(during);
   expect(f.input().data.qbe5rf0z1gmw9u2ms4).toBe('Изменённый сценарий');
 });
 
@@ -202,8 +350,24 @@ test('сохранённое исполнение учитывается при 
   expect(f.client.docs).toHaveLength(0);
   expect((await f.execute({action:'sync-pending'})).code).toBe(0);
   expect(f.client.docs.map(x=>x.parentId)).toEqual([3300]);
-  expect((await f.execute({action:'close',wave:1})).code).toBe(2);
+  await rejectsArchiveTransition(f);
   expect(f.input().data[fields.status]).toBe('В работе');
+});
+
+test('sync completes an independent pending claim on a wave with a historical journal', async () => {
+  const f = await fixture(2);
+  await f.open();
+  await f.claim();
+  await f.register();
+  const run = localRun(f), source = f.uuids[1];
+  expect((await f.execute({ action: 'attach-run', wave: 1, result: run.path })).code).toBe(0);
+  expect((await f.execute({ action: 'claim', source, kind: 'smoke' }, true)).code).toBe(2);
+  const before = structuredClone(f.registry().data);
+  const synced = await f.execute({ action: 'sync-pending' });
+  expect(synced.code).toBe(0);
+  expect(synced.waves[0].rows.find(row => row.sourceUuid === source)).toMatchObject({ status: 'В работе', testId: 'SM-0030' });
+  expect(f.registry().data).toEqual(before);
+  expect(f.client.docs.map(doc => doc.parentId)).toEqual([3300]);
 });
 
 test('неизвестный исход регистрации с отсутствующим кандидатом не посылает повторное создание', async () => {
@@ -214,14 +378,14 @@ test('неизвестный исход регистрации с отсутст
   expect(f.client.writes.filter(w=>w.doc===3282)).toHaveLength(1);
 });
 
-test('терминальное изменение сохраняет авторские заметки и подтверждённую предыдущую ссылку', async () => {
+test('исторический прогон сохраняет авторские заметки и подтверждённую предыдущую ссылку', async () => {
   const f=await ready();
   const existing=f.baseline.activeTests[3];
   f.input().data[fields.links]=[{id:existing.registryRowId,label:existing.id}];
   f.input().data[fields.feedback]='Заметка сверху\n'+f.input().data[fields.feedback]+'\nЗаметка снизу';
   await f.execute({action:'attach-run',wave:1,result:f.run.path});
-  await f.close();
-  expect(f.input().data[fields.links]).toEqual([{id:existing.registryRowId,label:existing.id},{id:f.registry().id,label:f.id}]);
+  await rejectsArchiveTransition(f);
+  expect(f.input().data[fields.links]).toEqual([{id:existing.registryRowId,label:existing.id}]);
   expect(String(f.input().data[fields.feedback])).toStartWith('Заметка сверху\n');
   expect(String(f.input().data[fields.feedback])).toEndWith('\nЗаметка снизу');
   expect(f.client.writes.filter(x=>x.doc===3288).every(x=>Object.keys(x.data).every(k=>[String(fields.status),fields.feedback,fields.links].includes(k)))).toBe(true);
@@ -234,29 +398,31 @@ test('если официальный прогон провалил setup, от�
   product.status='blocked';product.passed=false;product.attempts=[];r.executedProductIds=[];r.outcome='incomplete';
   saveRunResult(dirname(f.run.path),r);
   expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
-  expect((await f.close()).code).toBe(2);
+  await rejectsArchiveTransition(f);
   expect(f.registry().data[fields.at]).toBeUndefined();
   expect(f.registry().data[fields.git]).toBeUndefined();
   expect(f.input().data[fields.status]).toBe('В работе');
 });
 
-test('flaky ожидает чистого подтверждения, а красный результат хранит реальную ссылку и конкретную причину', async () => {
+test('исторические flaky и падение сохраняют попытки и не дают Git code или итоговый статус', async () => {
   const f=await ready(),r=f.run.result;
   const p=r.tests[f.id].chromium;
   p.attempts.unshift({...p.attempts[0],status:'failed',step:'2. Найти карточку',error:'пустой список'});p.flaky=true;p.retryCount=1;
-  saveRunResult(dirname(f.run.path),r);await f.execute({action:'attach-run',wave:1,result:f.run.path});expect((await f.close()).code).toBe(2);
-  expect(f.input().data[fields.status]).toBe('В работе');
+  saveRunResult(dirname(f.run.path),r);
+  expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
+  await rejectsArchiveTransition(f);
+  expect(f.client.docs[0].markdown).toContain('пустой список');
   const g=await ready(),red=localRun(g,'failed');
   const fallen=red.result.tests[g.id].chromium;
   fallen.attempts.push({...fallen.attempts[0],number:2}); fallen.retryCount=1;
   saveRunResult(dirname(red.path),red.result);
   const review=JSON.parse(readFileSync(g.review,'utf8'));review.rows[0].disposition='product-failure';writeFileSync(g.review,JSON.stringify(review));
-  await g.execute({action:'attach-run',wave:1,result:red.path});expect((await g.close()).code).toBe(0);
-  expect(g.registry().data[fields.git]).toContain(red.sha);
-  expect(g.input().data[fields.status]).toBe('Ошибка');
-  expect(g.input().data[fields.feedback]).toContain('скрыто');
+  expect((await g.execute({action:'attach-run',wave:1,result:red.path})).code).toBe(0);
+  await rejectsArchiveTransition(g, {action:'close',wave:1,review:g.review});
+  expect(g.registry().data[fields.git]).toBeUndefined();
+  expect(g.input().data[fields.status]).toBe('В работе');
+  expect(g.client.docs[0].markdown).toContain('скрыто');
 });
-
 
 async function fixtureOrigin(f: Awaited<ReturnType<typeof fixture>>) {
   const {execFileSync}=await import('node:child_process');
@@ -296,7 +462,7 @@ test('запоздалый отчёт сохраняет более свежую
   f.registry().data[fields.git]='https://github.com/tivan-test/R7-Autotests4.0/blob/'+'f'.repeat(40)+'/'+f.file;
   const prior=structuredClone(f.registry().data);
   await f.execute({action:'attach-run',wave:1,result:f.run.path});
-  expect((await f.close()).code).toBe(2);
+  await rejectsArchiveTransition(f);
   expect(f.registry().data).toEqual(prior);
   expect(f.client.docs.map(d=>d.parentId)).toEqual([3300]);
 });
@@ -310,23 +476,24 @@ test('без реестрового UUID attach-run отвергает даже 
   expect(b.client.docs).toHaveLength(0);
 });
 
-test('потерянный ответ после записи Git code проверяется чтением без повторной записи',async()=>{
+test('исторический журнал и повтор кампании не инициируют Git code', async () => {
   const f=await ready();
-  const patch=f.client.patch.bind(f.client);let lost=false;
+  const patch=f.client.patch.bind(f.client);let gitWrites=0;
   f.client.patch=async(doc,uuid,data)=>{
+    if (Object.hasOwn(data,fields.git)) gitWrites++;
     await patch(doc,uuid,data);
-    if(!lost && Object.hasOwn(data,fields.git)){lost=true;throw Error('lost reply');}
   };
-  expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(2);
+  expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
   expect((await f.execute({action:'sync-pending'})).code).toBe(0);
-  expect(f.client.writes.filter(w=>Object.hasOwn(w.data,fields.git))).toHaveLength(1);
+  await rejectsArchiveTransition(f);
+  expect(gitWrites).toBe(0);
+  expect(f.client.docs.map(doc => doc.parentId)).toEqual([3300]);
 });
-
 
 test('повторно принятая авторская редакция сохраняет резерв и UUID, требует новое исполнение и переиспользует одобренные поля', async()=>{
   const f=await ready(); await f.execute({action:'attach-run',wave:1,result:f.run.path});
   f.input().data.qbe5rf0z1gmw9u2ms4='Новая авторская формулировка';
-  expect((await f.close()).code).toBe(2);
+  await rejectsArchiveTransition(f);
   const {compareCampaignInput}=await import('../campaign/state');
   const revision=compareCampaignInput(f.baseline,f.client.tables.input).changedRevisions.find(x=>x.sourceUuid===f.uuid)!.after;
   const before=f.registry().id;
@@ -340,12 +507,12 @@ test('повторно принятая авторская редакция со
 });
 
 
-test('одиночное падение с вердиктом без подтверждающей попытки ожидает воспроизведения',async()=>{
+test('одиночное архивное падение сохраняет историю без актуального вердикта',async()=>{
   const f=await ready(),run=localRun(f,'failed');
   const review=JSON.parse(readFileSync(f.review,'utf8'));review.rows[0].disposition='product-failure';writeFileSync(f.review,JSON.stringify(review));
   await f.execute({action:'attach-run',wave:1,result:run.path});
-  expect((await f.close()).code).toBe(2);
-  expect(f.registry().data[fields.git]).toContain(run.sha);
+  await rejectsArchiveTransition(f);
+  expect(f.registry().data[fields.git]).toBeUndefined();
   expect(f.input().data[fields.status]).toBe('В работе');
 });
 
@@ -398,11 +565,12 @@ test('чужое «Новое» после отказа open сохраняет 
   expect(f.input().data[fields.status]).toBe('Новое');
   expect(f.client.writes).toHaveLength(0);
 });
-test('авторская правка после регистрации откладывает публикацию текущих полей', async () => {
+test('исторический журнал при авторской правке не публикует текущие поля', async () => {
   const f=await ready();
   f.input().data.qbe5rf0z1gmw9u2ms4='Новая редакция после регистрации';
   const out=await f.execute({action:'attach-run',wave:1,result:f.run.path});
-  expect(out.code).toBe(2);
+  expect(out.code).toBe(0);
+  expect(f.input().data.qbe5rf0z1gmw9u2ms4).toBe('Новая редакция после регистрации');
   expect(f.registry().data[fields.at]).toBeUndefined();
   expect(f.registry().data[fields.git]).toBeUndefined();
 });
@@ -411,23 +579,33 @@ test('урезанный журнал Runner останавливает close и
 
   expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
   f.client.docs.find(d=>d.parentId===3300)!.markdown='Operation ID: '+f.run.result.operationId;
-  expect((await f.close()).code).toBe(2);
+  await rejectsArchiveTransition(f);
   expect(f.input().data[fields.status]).toBe('В работе');
-  expect((await f.execute({action:'verify'})).code).toBe(2);
+  expect((await f.execute({action:'verify'})).problems.join(' ')).toMatch(/журнал/i);
 });
-test('verify обнаруживает изменённый исход и браузер при прежней дате', async () => {
+test('verify только читает прежний реестр и выявляет изменённый архивный результат', async () => {
   const f=await ready();
   expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
-  expect((await f.close()).code).toBe(0);
+  // Restore the shape of an already-published legacy ledger and its former row values.
+  const ledger=f.state();
+  delete ledger.waves[0].runs[0].historical;
+  writeFileSync(join(f.directory,'waves.json'),JSON.stringify(ledger));
+  const setup=f.client.tables.webPc.rows.find(row=>row.data[fields.id]==='SM-0000')!;
+  for (const row of [setup,f.registry()]) Object.assign(row.data,{
+    [fields.at]:'2026-11-25T03:00:00.020Z', h9fp9cgh4vemwic8ta0:true, qa94f4huiq8mw9toztj:'Работает',
+  });
+  const writes=f.client.writes.length;
+  expect((await f.execute({action:'verify'})).problems).toEqual([]);
   f.registry().data.h9fp9cgh4vemwic8ta0=false;
   f.registry().data.qa94f4huiq8mw9toztj='Упал';
-  expect((await f.execute({action:'verify'})).code).toBe(2);
+  expect((await f.execute({action:'verify'})).problems.join(' ')).toContain('фактическим результатом');
+  expect(f.client.writes).toHaveLength(writes);
 });
+
 test('новая редакция узнаёт свою корректировку после потери ответа', async () => {
-  const f=await ready();
-  expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
+  const f=await blockedWave();
   f.client.beforeUpdate=(_id,data)=>{
-    if (data[fields.status]==='Готово') f.input().data.qbe5rf0z1gmw9u2ms4='Новая редакция одновременно со статусом';
+    if (data[fields.status]==='Ошибка') f.input().data.qbe5rf0z1gmw9u2ms4='Новая редакция одновременно со статусом';
   };
   const patch=f.client.patch.bind(f.client);
   f.client.patch=async(doc,uuid,data)=>{
@@ -438,7 +616,7 @@ test('новая редакция узнаёт свою корректировк
   expect(f.input().data[fields.status]).toBe('В работе');
   const revision=f.state().waves[0].rows[0].recheckRevision;
   f.client.patch=patch;
-  expect((await f.execute({action:'claim',source:f.uuid,kind:'smoke',revision})).code).toBe(0);
+  expect((await f.execute({action:'claim',source:f.uuid,blockedReason:f.reason,revision})).code).toBe(0);
   expect(f.state().waves[0].rows[0].sourceRevision).toBe(revision);
 });
 test('незавершённый close остаётся в verify до ревью', async () => {
@@ -458,13 +636,12 @@ test('attach-run отклоняет план с отсутствующим за�
   expect(f.input().data[fields.status]).toBe('В работе');
 });
 test('повтор после потери ответа отвергает урезанный отчёт агента', async () => {
-  const f=await ready();
-  expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
+  const f=await blockedWave();
   f.client.lose='3299';
   expect((await f.close()).code).toBe(2);
   const doc=f.client.docs.find(d=>d.parentId===3299)!;
   const operation=doc.markdown.split('\n').find(line=>line.startsWith('Operation ID: '))!;
-  doc.markdown=f.uuid+'\n'+f.file+'\n'+f.client.docs.find(d=>d.parentId===3300)!.id+'\n'+operation;
+  doc.markdown=f.uuid+'\n'+operation;
   expect((await f.execute({action:'sync-pending'})).code).toBe(2);
   expect(f.input().data[fields.status]).toBe('В работе');
 });
@@ -472,36 +649,33 @@ test('повтор после потери ответа отвергает ур�
 test('публикация переживает потерю ответа и сохраняет исходные файлы Runner побайтово',async()=>{
   const f=await ready(), files=['result.json','report.md','report.html'].map(n=>join(dirname(f.run.path),n));
   const originals=files.map(path=>readFileSync(path));
+  const { docId: _doc, journal: _url, published: _published, ...immutable } = JSON.parse(originals[0].toString('utf8'));
+  const digest = new Bun.CryptoHasher('sha256').update(JSON.stringify(immutable)).digest('hex');
   f.client.lose='3300';
   expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(2);
   expect((await f.execute({action:'sync-pending'})).code).toBe(0);
   expect(files.map(path=>readFileSync(path))).toEqual(originals);
+  expect(f.state().waves[0].runs[0].digest).toBe(digest);
   expect(JSON.parse(readFileSync(join(dirname(f.run.path),'publication.json'),'utf8')).published).toBe(true);
   writeFileSync(files[1],'Подменённый отчёт Runner');
-  expect((await f.close()).code).toBe(2);
+  await expect(f.close()).rejects.toThrow(/publication.json/);
   expect(f.input().data[fields.status]).toBe('В работе');
 });
 
-test('отложенный push использует согласованный SHA, одну ветку и после подтверждения не создаёт новых операций', async()=>{
+test('исторический SHA не создаёт намерение push в кампании', async()=>{
   const f=await ready();
   const {git,sha}=await fixtureOrigin(f), ref='refs/heads/coverage/web-pc-campaign';
   f.run.result.codeRevision=sha; saveRunResult(dirname(f.run.path),f.run.result);
-  const intent=await f.execute({action:'attach-run',wave:1,result:f.run.path,pushSha:sha},true);
-  expect(intent.code).toBe(2);
+  await rejectsArchiveTransition(f, {action:'attach-run',wave:1,result:f.run.path,pushSha:sha});
   expect(git('ls-remote','origin',ref)).toBe('');
-  const pending=f.state().waves[0].pushes[0];
-  expect(pending).toMatchObject({sha,ref});
-  expect((await f.execute({action:'sync-pending'})).code).toBe(0);
-  expect(git('ls-remote','origin',ref)).toBe(sha+'\t'+ref);
-  expect((await f.execute({action:'sync-pending'})).code).toBe(0);
-  expect(f.state().waves[0].pushes).toHaveLength(1);
-  expect(f.state().waves[0].pushes[0]).toMatchObject({id:pending.id,confirmed:true,remoteTip:sha});
+  expect(f.state().waves[0].pushes).toBeUndefined();
 });
 
 test('изменение файла после регистрации оставляет реестр без новой фактической даты',async()=>{
   const f=await ready();
   writeFileSync(join(f.root,f.file),'// Источник: Juxt, строка '+f.uuid+'\n// другой тест\n');
-  expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(2);
+  expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
+  await rejectsArchiveTransition(f);
   expect(f.registry().data[fields.at]).toBeUndefined();
   expect(f.registry().data[fields.git]).toBeUndefined();
 });
@@ -603,27 +777,28 @@ async function twoRegisteredRows() {
   return {f,source,second,registry,run,path};
 }
 
-test('общий исторический журнал сохраняет оба ID, а конфликты откладывают только спорную строку', async()=>{
-  const {f,second,registry,run,path}=await twoRegisteredRows();
+test('общий исторический журнал хранит оба ID и не мутирует ни одну строку при конфликте автора', async()=>{
+  const {f,second,registry,run}=await twoRegisteredRows();
   const description=f.client.tables.input.schema.columns.find(c=>c.name==='Описание')!.id;
   f.input().data[description]='author updated first case';
+  const writes=f.client.writes.length;
   const attached=await f.execute({action:'attach-run',wave:1,result:run.path});
-  expect(attached.code).toBe(2);
+  expect(attached.code).toBe(0);
   expect(f.client.docs).toHaveLength(1);
   expect(f.client.docs[0].markdown).toContain(f.id);
   expect(f.client.docs[0].markdown).toContain(second);
-  expect(registry.data[fields.at]).toBeDefined();
-  expect(registry.data[fields.git]).toContain(path);
-  expect(f.registry().data[fields.at]).toBeUndefined();
-  expect(f.registry().data[fields.git]).toBeUndefined();
-  expect(f.state().waves[0].runs[0].deferred[f.id]).toContain('редакц');
-  const writes=f.client.writes.length;
-  expect((await f.execute({action:'sync-pending'})).code).toBe(2);
+  expect(f.state().waves[0].runs[0]).toMatchObject({historical:true,ids:[f.id,second]});
+  for (const data of [registry.data,f.registry().data]) {
+    expect(data[fields.at]).toBeUndefined();
+    expect(data[fields.git]).toBeUndefined();
+  }
+  expect((await f.execute({action:'sync-pending'})).code).toBe(0);
+  expect(f.input().data[description]).toBe('author updated first case');
   expect(f.client.docs).toHaveLength(1);
   expect(f.client.writes).toHaveLength(writes);
 });
 
-test('итог ожидает все журналы, включая Firefox из предыдущего полного запуска', async()=>{
+test('сверка истории включает Firefox из полного запуска и оба последующих журнала Chromium', async()=>{
   const f=await fixture(2);
   await f.open(); await f.claim(); await f.register();
   const source=f.uuids[1];
@@ -659,27 +834,20 @@ test('итог ожидает все журналы, включая Firefox из
   const fullDoc=f.client.docs.find(d=>d.parentId===3300 && d.markdown.includes(full.operationId))!;
   const saved=fullDoc.markdown;
   fullDoc.markdown='Operation ID: '+full.operationId;
-  const review=join(f.root,'review.json');
-  writeFileSync(review,JSON.stringify({campaignId:'fixture',waveId:1,model:'gpt-6.2-sol',testedSha:complete.sha,specification:'accepted',quality:'accepted',
-    rows:f.state().waves[0].rows.map((r:any)=>({sourceUuid:r.sourceUuid,sourceRevision:r.sourceRevision,fileSha256:r.fileSha256,disposition:'automated'}))}));
-  const closed=await f.execute({action:'close',wave:1,review});
-  expect(closed.code).toBe(2);
+  await rejectsArchiveTransition(f);
+  expect((await f.execute({action:'verify'})).problems.join(' ')).toMatch(/журнал/i);
   for (const uuid of f.uuids) {
     const row=f.client.tables.input.rows.find(r=>r.id===uuid)!;
     expect(row.data[fields.status]).toBe('В работе');
-    expect(row.data[fields.feedback]).not.toContain('docId=6000');
+    expect(row.data[fields.feedback]).not.toContain('docId='+fullDoc.id);
   }
-  expect(f.client.docs.filter(d=>d.parentId===3299)).toHaveLength(0);
   fullDoc.markdown=saved;
-  f.registry().data.l80kuax8h4nmwic99l4=false;
-  expect((await f.execute({action:'close',wave:1,review})).code).toBe(2);
-  expect(f.input().data[fields.status]).toBe('В работе');
-  f.registry().data.l80kuax8h4nmwic99l4=true;
-  expect((await f.execute({action:'close',wave:1,review})).code).toBe(0);
-  expect(f.input().data[fields.feedback]).toContain('docId='+fullDoc.id);
+  expect((await f.execute({action:'verify'})).problems).toEqual([]);
+  expect(saved).toContain('firefox');
+  expect(f.client.docs.map(doc=>doc.parentId)).toEqual([3300,3300,3300]);
 });
 
-test('итог ошибки перечитывает журнал первой из двух подтверждающих попыток',async()=>{
+test('сверка истории обнаруживает изменённый ранний журнал из двух падений',async()=>{
   const f=await ready();
   const runs=[localRun(f,'failed'),localRun(f,'failed')];
   const later=runs[1], pair=later.result.tests[f.id].chromium;
@@ -687,26 +855,27 @@ test('итог ошибки перечитывает журнал первой �
   pair.attempts[0].startTime='2026-11-25T04:00:00.000Z';
   saveRunResult(dirname(later.path),later.result);
   for (const run of runs) expect((await f.execute({action:'attach-run',wave:1,result:run.path})).code).toBe(0);
-  const review=JSON.parse(readFileSync(f.review,'utf8'));
-  review.rows[0].disposition='product-failure'; writeFileSync(f.review,JSON.stringify(review));
   const first=f.client.docs.find(d=>d.markdown.includes(runs[0].result.operationId))!;
   const saved=first.markdown;
   first.markdown='Operation ID: '+runs[0].result.operationId;
-  expect((await f.close()).code).toBe(2);
-  expect(f.input().data[fields.status]).toBe('В работе');
-  expect(f.client.docs.filter(d=>d.parentId===3299)).toHaveLength(0);
+  const broken=await f.execute({action:'verify'});
+  expect(broken.problems.join(' ')).toContain(runs[0].result.operationId);
   first.markdown=saved;
-  expect((await f.close()).code).toBe(0);
-  expect(f.input().data[fields.feedback]).toContain('docId='+first.id);
-  expect(f.input().data[fields.status]).toBe('Ошибка');
+  expect((await f.execute({action:'verify'})).problems).toEqual([]);
+  await rejectsArchiveTransition(f);
+  expect(f.input().data[fields.status]).toBe('В работе');
+  expect(f.client.docs.map(doc=>doc.parentId)).toEqual([3300,3300]);
 });
 
-test('правка журнала во время терминального PATCH восстанавливает только собственный статус',async()=>{
-  const f=await ready();
-  expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
-  const report=f.client.docs[0],saved=report.markdown;
+test('правка отчёта агента во время терминального PATCH восстанавливает только собственный статус',async()=>{
+  const f=await blockedWave();
+  let original='';
   f.client.beforeUpdate=(_id,data)=>{
-    if (data[fields.status]==='Готово') report.markdown='Operation ID: '+f.run.result.operationId;
+    if (data[fields.status]==='Ошибка') {
+      const report=f.client.docs.find(doc=>doc.parentId===3299)!;
+      original=report.markdown;
+      report.markdown=original.split('\n').find(line=>line.startsWith('Operation ID: '))!;
+    }
   };
   const patch=f.client.patch.bind(f.client);
   f.client.patch=async(doc,id,data)=>{
@@ -718,9 +887,9 @@ test('правка журнала во время терминального PAT
   expect(f.input().data[fields.feedback]).toContain('повторная сверка');
   f.client.beforeUpdate=undefined;
   f.client.patch=patch;
-  report.markdown=saved;
+  f.client.docs[0].markdown=original;
   expect((await f.close()).code).toBe(0);
-  expect(f.input().data[fields.status]).toBe('Готово');
+  expect(f.input().data[fields.status]).toBe('Ошибка');
 });
 
 test('повтор Chromium для единственного ID сохраняет результат и журнал Firefox общего запуска',async()=>{
@@ -735,19 +904,18 @@ test('повтор Chromium для единственного ID сохраня�
   later.result.tests[f.id].chromium.attempts[0].startTime='2026-11-25T04:00:00.000Z';
   saveRunResult(dirname(later.path),later.result);
   expect((await f.execute({action:'attach-run',wave:1,result:later.path})).code).toBe(0);
-  expect((await f.close()).code).toBe(0);
-  expect(f.input().data[fields.feedback]).toContain('firefox');
-  expect(f.input().data[fields.feedback]).toContain('docId='+f.client.docs[0].id);
+  await rejectsArchiveTransition(f);
+  expect(f.client.docs[0].markdown).toContain('firefox');
+  expect(f.client.docs[1].markdown).not.toContain(f.run.result.operationId);
+  expect(f.registry().data[fields.at]).toBeUndefined();
+  expect(f.input().data[fields.feedback]).not.toContain('docId='+f.client.docs[0].id);
 });
 
 for (const moment of ['до отчёта','после проверки дерева','при смене маркера','после отчёта','с потерей ответа'] as const) {
   test('конфликт владельца '+moment+' сохраняет чужую строку и позволяет закрыть соседнюю',async()=>{
-    const {f,source,second,registry,run}=await twoRegisteredRows();
-    expect((await f.execute({action:'attach-run',wave:1,result:run.path})).code).toBe(0);
-    const review=join(f.root,'review.json');
-    writeFileSync(review,JSON.stringify({campaignId:'fixture',waveId:1,model:'gpt-6.2-sol',testedSha:run.sha,
-      specification:'accepted',quality:'accepted',rows:f.state().waves[0].rows.map((r:{sourceUuid:string;sourceRevision:string;fileSha256:string})=>({
-        sourceUuid:r.sourceUuid,sourceRevision:r.sourceRevision,fileSha256:r.fileSha256,disposition:'automated'}))}));
+    const f=await blockedWave(2), source=f.uuids[1], review=f.review;
+    const second=f.client.tables.input.rows.find(row=>row.id===source)!;
+    const previousLinks=structuredClone(second.data[fields.links]);
     const previousFeedback=f.input().data[fields.feedback];
     const interfere=()=>{
       if (moment==='при смене маркера') f.input().data[fields.feedback]='Заметка другого владельца';
@@ -775,12 +943,10 @@ for (const moment of ['до отчёта','после проверки дере�
     expect(close.code).toBe(2);
     const result=moment==='с потерей ответа' ? await f.execute({action:'sync-pending'}) : close;
     const next=f.client.tables.input.rows.find(r=>r.id===source)!;
-    expect(next.data[fields.status]).toBe('Готово');
-    expect(next.data[fields.links]).toEqual([{id:registry.id,label:second}]);
+    expect(next.data[fields.status]).toBe('Ошибка');
+    expect(next.data[fields.links]).toEqual(previousLinks);
     const report=f.client.docs.find(doc=>doc.parentId===3299)!;
-    const runner=f.client.docs.find(doc=>doc.parentId===3300)!;
     expect(next.data[fields.feedback]).toContain('docId='+report.id);
-    expect(next.data[fields.feedback]).toContain('docId='+runner.id);
     expect(f.input().data[fields.status]).toBe(moment==='при смене маркера' ? 'В работе' : 'Новое');
     expect(f.input().data[fields.feedback]).toBe(moment==='при смене маркера' ? 'Заметка другого владельца' : previousFeedback);
     expect(f.client.writes.slice(writes).some(w=>w.uuid===f.uuid)).toBe(false);
@@ -793,7 +959,7 @@ for (const moment of ['до отчёта','после проверки дере�
     const synced=await f.execute({action:'sync-pending'});
     expect(synced.waves[0].pending.map(r=>r.sourceUuid)).toEqual([f.uuid]);
     expect(f.client.writes).toHaveLength(done);
-    expect(f.client.docs).toHaveLength(2);
+    expect(f.client.docs).toHaveLength(1);
   });
 }
 
@@ -823,26 +989,25 @@ test('регистрация, публикация и аудит допуска�
   expect((await f.register()).code).toBe(0);
   expect(f.client.writes).toHaveLength(before);
   expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
-  expect((await f.close()).code).toBe(0);
-  expect((await f.execute({action:'verify'})).code).toBe(0);
+  await rejectsArchiveTransition(f);
+  expect((await f.execute({action:'verify'})).problems).toEqual([]);
   for (const [id,value] of formatted) expect(registry[id]).toBe(value);
 });
 
 for (const change of ['нет','статус','операция','редакция'] as const) {
   test('потерянный ответ терминальной записи, последующее изменение — '+change,async()=>{
-    const f=await ready();
-    expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
+    const f=await blockedWave();
     const apply=f.client.patch.bind(f.client);
     f.client.patch=async(doc,uuid,data)=>{
       await apply(doc,uuid,data);
-      if (uuid===f.uuid && data[fields.status]==='Готово') throw Error('lost terminal PATCH reply');
+      if (uuid===f.uuid && data[fields.status]==='Ошибка') throw Error('lost terminal PATCH reply');
     };
     expect((await f.close()).code).toBe(2);
-    expect(f.input().data[fields.status]).toBe('Готово');
+    expect(f.input().data[fields.status]).toBe('Ошибка');
     expect(f.state().waves[0].rows[0].terminal.confirmed).toBe(false);
     f.client.patch=apply;
     const data=f.input().data;
-    if (change==='статус') data[fields.status]='Ошибка';
+    if (change==='статус') data[fields.status]='Готово';
     if (change==='операция') data[fields.feedback]=String(data[fields.feedback]).replace(/op=[\da-f-]+/,'op='+randomUUID());
     if (change==='редакция') data[fields.feedback]=String(data[fields.feedback]).replace(/rev=[\da-f]+/,'rev=0000000000000000');
     const saved=structuredClone(data), writes=f.client.writes.length;
@@ -851,85 +1016,48 @@ for (const change of ['нет','статус','операция','редакци
     expect(synced.waves[0].finalized).toBe(change==='нет' ? 1 : 0);
     expect(f.input().data).toEqual(saved);
     expect(f.client.writes).toHaveLength(writes);
-    expect(f.client.docs).toHaveLength(2);
+    expect(f.client.docs).toHaveLength(1);
   });
 }
 
-test('independent review: terminal response lost while a neighboring publication is deferred', async()=>{
+test('legacy sync leaves a pending terminal response and neighboring historical confirmations untouched', async()=>{
   const {f,source,second,run}=await twoRegisteredRows();
-  const desc=f.client.tables.input.schema.columns.find(c=>c.name==='Описание')!.id;
-  f.input().data[desc]='author updated first case';
-  expect((await f.execute({action:'attach-run',wave:1,result:run.path})).code).toBe(2);
-  const originalRun=f.state().waves[0].runs[0];
-  expect(originalRun.published).toBe(false);
-  expect(originalRun.confirmedIds).toContain(second);
-  const review=join(f.root,'review.json');
-  writeFileSync(review,JSON.stringify({campaignId:'fixture',waveId:1,model:'gpt-6.2-sol',testedSha:run.sha,
-    specification:'accepted',quality:'accepted',rows:f.state().waves[0].rows.map((r:{sourceUuid:string;sourceRevision:string;fileSha256:string})=>({
-      sourceUuid:r.sourceUuid,sourceRevision:r.sourceRevision,fileSha256:r.fileSha256,disposition:'automated'}))}));
-  const apply=f.client.patch.bind(f.client);
-  f.client.patch=async(doc,uuid,data)=>{
-    await apply(doc,uuid,data);
-    if (uuid===source && data[fields.status]==='Готово') throw Error('lost terminal PATCH reply');
-  };
-  expect((await f.execute({action:'close',wave:1,review})).code).toBe(2);
-  const next=f.client.tables.input.rows.find(r=>r.id===source)!;
-  expect(next.data[fields.status]).toBe('Готово');
-  expect(f.state().waves[0].rows[1].terminal.confirmed).toBe(false);
-  f.client.patch=apply;
-  const writes=f.client.writes.length;
-  const synced=await f.execute({action:'sync-pending'});
-  expect(synced.code).toBe(2);
-  const syncRun=f.state().waves[0].runs[0];
-  expect(syncRun.deferred[second]).toBeUndefined();
-  expect(syncRun.confirmedIds).toContain(second);
-  expect(synced.waves[0].finalized).toBe(1);
-  expect(synced.waves[0].pending.map(r=>r.sourceUuid)).toEqual([f.uuid]);
-  expect(f.client.writes).toHaveLength(writes);
-  expect(f.client.docs).toHaveLength(2);
+  expect((await f.execute({action:'attach-run',wave:1,result:run.path})).code).toBe(0);
+  const localReceipt=join(dirname(run.path),'publication.json');
+  const receipt=JSON.parse(readFileSync(localReceipt,'utf8'));
+  delete receipt.historicalJournal;
+  Object.assign(receipt,{published:false,confirmedIds:[second],deferred:{[f.id]:'prior owner conflict'}});
+  const archived=Buffer.from(JSON.stringify(receipt,null,3)+'\n');
+  writeFileSync(localReceipt,archived);
+
+  const state=f.state(), wave=state.waves[0];
+  const saved=wave.runs[0];
+  delete saved.historical;
+  Object.assign(saved,{published:false,confirmedIds:[second],deferred:{[f.id]:'prior owner conflict'}});
+  wave.closeRequested=true;
+  const sibling=wave.rows.find((row:{sourceUuid:string})=>row.sourceUuid===source);
+  sibling.terminal={id:randomUUID(),sent:true,confirmed:false};
+  writeFileSync(join(f.directory,'waves.json'),JSON.stringify(state));
+  await rejectsArchiveTransition(f,{action:'sync-pending'});
+  expect(readFileSync(localReceipt)).toEqual(archived);
+  expect(f.state().waves[0].runs[0].confirmedIds).toEqual([second]);
+  expect(f.state().waves[0].runs[0].deferred).toEqual({[f.id]:'prior owner conflict'});
 });
 
-test('каждый SHA волны сохраняет собственное доказательство GitHub, в том числе для старой ведомости', async () => {
-  const { f, second, run, path } = await twoRegisteredRows();
-  const sha1 = run.sha, sha2 = 'b'.repeat(40);
-  const receipt = (sha: string, id: string, file: string) => {
-    const folder = join(f.directory, 'github-proofs', sha);
-    mkdirSync(folder, { recursive: true });
-    const path = join(folder, 'manifest.json');
-    const doc = { url: 'https://github.com/tivan-test/R7-Autotests4.0/blob/' + sha + '/' + file,
-      httpStatus: 200, contentBase64: readFileSync(join(f.root, file)).toString('base64') };
-    writeFileSync(join(folder, id + '.json'), JSON.stringify(doc));
-    return { path, id, doc };
-  };
-  const a = receipt(sha1, f.id, f.file), b = receipt(sha1, second, path), c = receipt(sha2, f.id, f.file);
-  writeFileSync(a.path, JSON.stringify({ files: { [a.id]: a.id + '.json', [b.id]: b.id + '.json' } }));
-  writeFileSync(c.path, JSON.stringify({ files: { [c.id]: c.id + '.json' } }));
-  const execute = (req: Request) => coordinate({ root: f.root, directory: f.directory, campaignId: 'fixture', client: f.client,
-    gitFile: async (sha, file, digest, proof) => {
-      const url = 'https://github.com/tivan-test/R7-Autotests4.0/blob/' + sha + '/' + file;
-      if (proof) {
-        const doc = JSON.parse(readFileSync(proof, 'utf8'));
-        if (doc.url !== url || doc.httpStatus !== 200 || new Bun.CryptoHasher('sha256').update(Buffer.from(doc.contentBase64, 'base64')).digest('hex') !== digest)
-          throw Error('Страница GitHub не подтверждена.');
-      }
-      return url;
-    } }, req);
-  expect((await execute({ action: 'attach-run', wave: 1, result: run.path, proof: a.path })).code).toBe(0);
-  const later = localRun(f);
-  later.result.codeRevision = sha2;
-  later.result.finishedAt = '2026-11-25T04:00:01.000Z';
-  later.result.tests[f.id].chromium.attempts[0].startTime = '2026-11-25T04:00:00.000Z';
-  saveRunResult(dirname(later.path), later.result);
-  expect((await execute({ action: 'attach-run', wave: 1, result: later.path, proof: c.path })).code).toBe(0);
-  expect(f.state().waves[0].proofs).toEqual({ [sha1]: a.path, [sha2]: c.path });
-  const legacy = f.state();
-  delete legacy.waves[0].proofs;
-  legacy.waves[0].proof = c.path;
-  writeFileSync(join(f.directory, 'waves.json'), JSON.stringify(legacy));
-  expect((await execute({ action: 'sync-pending' })).code).toBe(0);
-  writeFileSync(join(dirname(a.path), b.id + '.json'), JSON.stringify({ ...b.doc, url: b.doc.url.replace(sha1, sha2) }));
-  expect((await execute({ action: 'sync-pending' })).code).toBe(2);
-  expect(f.state().waves[0].runs[0].gitPending[second]).toContain('Страница GitHub не подтверждена');
+test('несколько архивных SHA не подтверждают новое намерение использовать GitHub proof', async () => {
+  const {f,run}=await twoRegisteredRows();
+  const later=localRun(f);
+  later.result.codeRevision='b'.repeat(40);
+  saveRunResult(dirname(later.path),later.result);
+  for (const entry of [run,later]) {
+    const proof=join(f.root,entry.result.codeRevision!+'.json');
+    writeFileSync(proof,JSON.stringify({url:'https://github.com/tivan-test/R7-Autotests4.0/blob/'+entry.result.codeRevision+'/'+f.file}));
+    await rejectsArchiveTransition(f,{action:'attach-run',wave:1,result:entry.path,proof});
+    expect((await f.execute({action:'attach-run',wave:1,result:entry.path})).code).toBe(0);
+  }
+  expect(f.state().waves[0].runs.map((e:{sha:string})=>e.sha)).toEqual([run.sha,later.result.codeRevision]);
+  expect(f.state().waves[0].proofs).toBeUndefined();
+  expect((await f.execute({action:'verify'})).problems).toEqual([]);
 });
 
 for (const alteration of ['native','label','target','host','op','rev','uuid','prose','duplicate','foreign','image','cas-format','cas-external'] as const) {
@@ -988,12 +1116,11 @@ for (const alteration of ['native','label','target','host','op','rev','uuid','pr
 
 for (const lost of [false,true]) {
   test('штатная разметка ссылки после записи результата, потеря ответа '+lost,async()=>{
-    const f=await ready();
-    expect((await f.execute({action:'attach-run',wave:1,result:f.run.path})).code).toBe(0);
+    const f=await blockedWave();
     const apply=f.client.patch.bind(f.client);
     f.client.patch=async(doc,uuid,data)=>{
       await apply(doc,uuid,data);
-      if (uuid===f.uuid && data[fields.status]==='Готово') {
+      if (uuid===f.uuid && data[fields.status]==='Ошибка') {
         const raw=String(f.input().data[fields.feedback]);
         const rendered=raw.replace(/https:\/\/juxtaboard\.com\/projects\/oVQ5He\/navigator\?explorerMode=docs&docId=\d+/g,
           url=>'['+url.replace('&','&amp;')+']('+url+')');

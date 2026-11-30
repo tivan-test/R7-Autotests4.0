@@ -1,12 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { sourceUuidFromSpec } from '../catalog/entries';
-import { isRowId } from '../runner/juxt';
-import type { RunResult } from '../runner/run-result';
-import { artifactHashes } from '../runner/publish-run';
+import { readPublishableArchive } from '../runner/publish-run';
 import { writeAtomic } from '../runner/run-result';
 import { browserNames } from '../runner/selection';
 
@@ -108,15 +106,18 @@ export async function publishedFile(root: string, sha: string, file: string, dig
 }
 
 export type RunEvidence = { operationId: string; result: string; report: string; sha: string; digest: string;
-  resultSha256: string; reportSha256: string; ids: string[]; executedIds: string[]; finishedAt: string; reason?: string; confirmedIds?:string[]; superseded?:string[]; deferred?:Record<string,string>; gitPending?:Record<string,string>; published?: boolean; docId?: number; newer?: string[] };
+  resultSha256: string; reportSha256: string; ids: string[]; executedIds: string[]; finishedAt: string; reason?: string; confirmedIds?:string[]; superseded?:string[]; deferred?:Record<string,string>; gitPending?:Record<string,string>; published?: boolean; docId?: number; newer?: string[]; historical?: true };
 export type RunSource = { testId?: string; registryUuid?: string; file?: string };
-export function readEvidence(root: string, path: string, sources: RunSource[]) {
+export function readCampaignSavedResult(root: string, path: string) {
   const absolute = realpathSync(resolve(root, path));
   const dir = dirname(absolute), runs = realpathSync(join(root, 'private/runs/run'));
-  const result: RunResult = json(absolute);
-  if (dirname(dir) !== runs || basename(absolute) !== 'result.json' || !isRowId(result.operationId) ||
-    !basename(dir).endsWith('_' + result.operationId) || !existsSync(join(dir,'report.md')) ||
-    !fullSha(result.codeRevision) || !Number.isFinite(Date.parse(result.finishedAt)) ||
+  if (dirname(dir) !== runs || basename(absolute) !== 'result.json') throw Error('Требуется исходный result.json в каталоге прогона Runner.');
+  if (realpathSync(join(dir, 'report.md')) !== join(dir, 'report.md')) throw Error('Требуется исходный report.md в каталоге прогона Runner.');
+  return { dir, ...readPublishableArchive(dir) };
+}
+export function readEvidence(root: string, path: string, sources: RunSource[]) {
+  const { dir, result, publication } = readCampaignSavedResult(root, path);
+  if (!fullSha(result.codeRevision) ||
     !Array.isArray(result.expectedProductIds) || !result.expectedProductIds.length ||
     result.setupId !== 'SM-0000' || new Set(result.expectedProductIds).size !== result.expectedProductIds.length ||
     !Array.isArray(result.expected) || !Array.isArray(result.browsers) || !result.browsers.length ||
@@ -158,6 +159,7 @@ export function readEvidence(root: string, path: string, sources: RunSource[]) {
   const { docId: _doc, journal: _url, published: _published, ...immutable } = result;
   const record: RunEvidence = { operationId: result.operationId, result: relative(root, resolve(root,path)),
     report: join(dirname(relative(root, resolve(root,path))), 'report.md'), sha: result.codeRevision,
-    ...artifactHashes(dir), ids: result.expectedProductIds, executedIds: result.executedProductIds, finishedAt: result.finishedAt, digest: hash(JSON.stringify(immutable)) };
+    resultSha256: publication.resultSha256, reportSha256: publication.reportSha256,
+    ids: result.expectedProductIds, executedIds: result.executedProductIds, finishedAt: result.finishedAt, digest: hash(JSON.stringify(immutable)) };
   return { result, record, dir };
 }

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import manifest from '../catalog/web-pc.json';
 import { allSpecs, buildRunResult, parsePlaywrightReport } from '../runner/run-result';
-import { completedRows } from '../runner/publish-run';
+import { completedRows, journalBody } from '../runner/publish-run';
+import { readSavedResult } from '../runner/saved-run-result';
 
 const revision = '1234567890abcdef1234567890abcdef12345678';
 const project = join(import.meta.dir, '../..');
@@ -62,8 +63,10 @@ test('selected Runner operations retain setup, every attempt and their private d
         if (process.env.BASE_URL.endsWith(':16')) process.kill(process.ppid, 'SIGTERM');
         const port = new URL(process.env.BASE_URL).port;
         if (port === '21') appendFileSync(import.meta.path, '// fixture dependency drift\\n');
-        if (!['12', '13', '14', '15', '19'].includes(port)) return;
+        if (!['12', '13', '14', '15', '19', '22', '23', '24'].includes(port)) return;
         const setupOnly=process.argv.includes('--project=setup-chromium');
+        const phase = JSON.parse(process.env.R7_ATTEMPT_PHASE).phase;
+        if (['22', '23'].includes(port) && phase === 'products-0002') process.exit(17);
         if (setupOnly) await savePreparedState({ storageState: async () => ({
           cookies: [{ name: 'team-at', value: 'fixture', domain: '127.0.0.1', path: '/', secure: false, expires: Date.now() / 1000 + 900 }],
           origins: [],
@@ -91,6 +94,12 @@ test('selected Runner operations retain setup, every attempt and their private d
           setup.tests[0].annotations.push(observed);
           setup.tests[0].results[0].annotations.push(observed);
         }
+        const neighbor = port === '22' ? spec('SM-0003 Fixture', 'smoke/SM-0003-contacts-section.spec.ts', 'chromium')
+          : spec('SM-0002 Fixture', 'smoke/SM-0002-calls-section.spec.ts', 'chromium');
+        if (port === '24') {
+          product.id = 'a'.repeat(20) + '-' + 'b'.repeat(20);
+          neighbor.id = product.id;
+        }
         const extras = port === '13' ? [
           spec('SM-0002 Fixture', 'smoke/SM-0002-calls-section.spec.ts', 'chromium'),
           spec('SM-0001 Fixture', file, 'firefox'),
@@ -98,8 +107,8 @@ test('selected Runner operations retain setup, every attempt and their private d
           spec('SM-0001 Second record', file, 'chromium'),
           spec('Invalid title echo SM', 'smoke/unknown.spec.ts', '__proto__'),
           spec('SM-0999 Unknown ID', 'smoke/SM-0999-unknown.spec.ts', 'chromium'),
-        ] : [];
-        process.stdout.write(JSON.stringify({ errors: [], suites: [{ specs: setupOnly?[setup]:[product,...extras] }],
+        ] : ['22', '23', '24'].includes(port) ? [neighbor] : [];
+        process.stdout.write(JSON.stringify({ errors: [], suites: [{ specs: setupOnly ? [setup] : port === '23' ? extras : [product,...extras] }],
           stats:{startTime:'2026-11-24T08:00:00.000Z',duration:1,expected:1,unexpected:0,flaky:0,skipped:0} }));
         process.exit(0);
       };
@@ -173,14 +182,14 @@ test('selected Runner operations retain setup, every attempt and their private d
       expect(existsSync(runs)).toBe(false);
     }
     const operations = new Set<string>();
-    function run(port: number, code: number, prepared = true, buildRevision = revision, ids = ['SM-0001'], browsers = 'chromium', expectedRevision: string | null = null) {
+    function run(port: number, code: number | undefined, prepared = true, buildRevision = revision, ids = ['SM-0001'], browsers = 'chromium', expectedRevision: string | null = null) {
       const env = { ...system, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}`,
         R7_BUILD_REVISION: buildRevision, CORP_LOGIN_HOST: '127.0.0.1',
         R7_USER1_LOGIN: 'fixture-user', R7_USER1_PASSWORD: 'SM', ...(prepared ? { R7_USER1_FULL_NAME: 'Fixture Person' } : {}) };
       const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'fixture-run.ts', '--local', '--browsers', browsers, '--ids', ids.join(',')],
         { cwd: root, env, timeout: 20_000 });
       const output = proc.stdout.toString() + proc.stderr.toString();
-      expect(proc.exitCode, output).toBe(code);
+      if (code !== undefined) expect(proc.exitCode, output).toBe(code);
       expect(existsSync(join(root, 'private/runs/.runner-active'))).toBe(false);
       const dirs = readdirSync(runs).filter(name => !operations.has(name));
       expect(dirs).toHaveLength(1);
@@ -188,13 +197,15 @@ test('selected Runner operations retain setup, every attempt and their private d
       const dir = join(runs, dirs[0]);
       const json = readFileSync(join(dir, 'result.json'), 'utf8');
       const report = readFileSync(join(dir, 'report.md'), 'utf8');
-      const saved = JSON.parse(json);
+      const readBack = readSavedResult(Buffer.from(json));
+      expect(readBack.kind).toBe('v2');
+      const saved = readBack.result;
       expect(dirs[0]).toEndWith(saved.operationId);
       expect(report).toContain(saved.operationId);
       expect(output + json + report).not.toContain('echo SM');
       expect(saved).toMatchObject({ codeRevision: expectedRevision, expectedProductIds: ids, setupId: 'SM-0000',
         published: false, docId: 0, journal: '' });
-      return { dir, saved, report, setup: saved.tests['SM-0000']['setup-chromium'], product: saved.tests[ids[0]].chromium };
+      return { dir, saved, report, output, exitCode: proc.exitCode, setup: saved.tests['SM-0000']['setup-chromium'], product: saved.tests[ids[0]].chromium };
     }
 
     const success = run(2, 0);
@@ -214,8 +225,39 @@ test('selected Runner operations retain setup, every attempt and their private d
         source: { status: 'unknown' }, revision: { confirmed: null },
       }] });
     }
-    expect(success.saved).not.toHaveProperty('schemaVersion');
+    expect(success.saved).toMatchObject({
+      schemaVersion: 2, publicationState: 'local',
+      expectedSetup: [{ id: 'SM-0000', project: 'setup-chromium' }],
+      preflight: [{ id: 'chromium', status: 'available', browserVersion: '1' }],
+    });
+    expect(success.product).toMatchObject({
+      requestedBrowser: 'chromium', classification: { outcome: 'passed', evidenceApplicable: false },
+      attempts: [{ number: 1, retry: 0, workerIndex: 0, phase: 'products-0001', evidence: {
+        key: { phase: 'products-0001', project: 'chromium' },
+        source: { status: 'unknown', reason: 'source-loader-unavailable' }, revision: { confirmed: null },
+      } }],
+    });
+    expect(success.setup.attempts).toMatchObject([{ phase: 'setup-chromium', evidence: {
+      key: { project: 'setup-chromium' }, caseId: 'SM-0000',
+    } }]);
     expect(readdirSync(join(success.dir,'phases')).filter(name=>name.endsWith('.json')).sort()).toEqual(['products-0001.json','setup-chromium.json']);
+    const resultBytes = readFileSync(join(success.dir, 'result.json'));
+    for (const change of [
+      (data: any) => { data.tests['SM-0001'].chromium.attempts[0].evidence.key.phase = 'setup-chromium'; },
+      (data: any) => { data.tests['SM-0001'].chromium.attempts[0].evidence.file = 'smoke/SM-0002-calls-section.spec.ts'; },
+      (data: any) => { data.tests['SM-0001'].chromium.attempts[0].evidence.source.observedSha256 = 'a'.repeat(64); },
+      (data: any) => { data.tests['SM-0001'].chromium.classification.evidenceApplicable = true; },
+      (data: any) => { data.expectedSetup.push(data.expectedSetup[0]); },
+    ]) {
+      const damaged = JSON.parse(resultBytes.toString('utf8'));
+      change(damaged);
+      expect(() => readSavedResult(Buffer.from(JSON.stringify(damaged)))).toThrow(/повреждён/i);
+    }
+    rmSync(join(success.dir, 'plan.json'));
+    rmSync(join(success.dir, 'phases'), { recursive: true });
+    expect(readSavedResult(resultBytes).result.tests['SM-0001'].chromium).toMatchObject({
+      classification: { outcome: 'passed', evidenceApplicable: false },
+    });
 
     // Copy the runner and config into a clean Git root. Its symlinked Playwright
     // packages still lack byte provenance, even at a stable tracked HEAD.
@@ -290,10 +332,14 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(Date.parse(failed.saved.startedAt) - Date.parse(success.saved.startedAt)).toBeLessThan(60_000);
     expect(failed.product.attempts.map(({ number, status }: { number: number; status: string }) => [number, status]))
       .toEqual([[1, 'failed'], [2, 'failed']]);
+    expect(failed.report).toContain('fixture cleanup failure');
+    const summary = 'Продуктовые пары — 1. Строгих проходов — 0. Прошли по Playwright с первой попытки — 0. Нестабильных — 0. Упало — 1.';
+    for (const body of [failed.report, journalBody(failed.saved), readFileSync(join(failed.dir, 'report.html'), 'utf8')]) {
+      expect(body).toContain(summary);
+      expect(body).toContain('fixture cleanup failure');
+    }
     expect(failed.product.attempts[0]).toMatchObject({ step: '2. Авторский шаг', expectation: expect.stringContaining('открыт раздел «Чаты»'), error: expect.stringContaining('echo ***'),
       cleanupErrors: ['fixture cleanup failure'] });
-    expect(failed.report).toContain('fixture cleanup failure');
-    expect(failed.report).toContain('Всего проверок с подготовкой — 2. Прошли — 1. Упали — 1.');
     const html = readFileSync(join(failed.dir, 'report.html'), 'utf8');
     for (const attempt of failed.product.attempts) {
       const images = attempt.artifacts.filter((path: string) => path.endsWith('.png'));
@@ -371,6 +417,32 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(extra.saved.tests['SM-0001'].firefox).toMatchObject({ status: 'passed', outsidePlan: true, attempts: [{ number: 1, status: 'passed' }] });
     expect(extra.report).toContain('вне плана');
 
+    const wrongPhase = [22, 23].map(port => {
+      try {
+        const id = port === 22 ? 'SM-0003' : 'SM-0002';
+        const state = run(port, undefined, true, revision, ['SM-0001', id]);
+        return { port, exitCode: state.exitCode, current: state.product.status, neighbor: state.saved.tests[id].chromium.status,
+          loggedPass: state.output.includes('SM-0001 · chromium: passed'),
+          extra: state.saved.unmatchedTests.map(row => ({ id: row.id, outsidePlan: row.test.outsidePlan,
+            status: row.test.status, phase: (row.test.attempts[0] as { phase?: string }).phase })),
+        };
+      } catch (error) {
+        return { port, error: String(error) };
+      }
+    });
+    const neighboringObservation = { outsidePlan: true, status: 'passed', phase: 'products-0001' } as const;
+    expect(wrongPhase).toEqual([
+      { port: 22, exitCode: 17, current: 'passed', neighbor: 'missing', loggedPass: true, extra: [{ id: 'SM-0003', ...neighboringObservation }] },
+      { port: 23, exitCode: 1, current: 'missing', neighbor: 'blocked', loggedPass: false, extra: [{ id: 'SM-0002', ...neighboringObservation }] },
+    ]);
+
+    const duplicateKey = run(24, 1);
+    for (const id of ['SM-0001', 'SM-0002']) {
+      expect(duplicateKey.saved.tests[id].chromium.attempts[0]).toMatchObject({
+        phase: 'products-0001', evidence: null, evidenceMissing: 'duplicate-attempt-key',
+      });
+    }
+
     const conflicting = run(15, 1);
     expect(conflicting.product).toMatchObject({ status: 'missing', attempts: [] });
     expect(conflicting.saved.executedProductIds).toEqual(['SM-0001', 'SM-0999']);
@@ -389,7 +461,7 @@ test('selected Runner operations retain setup, every attempt and their private d
 
     rmSync(join(root, 'automation/snapshots'));
     const noSnapshot = run(2, 0, true, '');
-    expect(noSnapshot.report).toContain('непроверенная');
+    expect(noSnapshot.report).toContain('Кандидат редакции — не определён');
     expect(noSnapshot.report).toContain('UUID');
     expect(noSnapshot.product.registryRowId).toBeUndefined();
   } finally {

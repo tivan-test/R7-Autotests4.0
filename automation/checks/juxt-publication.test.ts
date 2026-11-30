@@ -346,7 +346,7 @@ test('resume adds a saved PNG to its failed attempt and verifies it without dupl
     f.client.dropImages = true;
     await expect(publishSaved(f.dir, f.client)).rejects.toThrow('не подтвердил изображения');
     expect(f.read().published).toBe(false);
-    expect(f.client.writes).toHaveLength(3);
+    expect(f.client.writes).toHaveLength(0);
     f.client.dropImages = false;
     await publishSaved(f.dir, f.client);
     await publishSaved(f.dir, f.client);
@@ -447,29 +447,25 @@ test('resume preserves edits to the existing journal', async () => {
     const doc = f.client.docs[0];
     doc.markdown = doc.markdown.replace('Fixture', '_Fixture_');
     f.client.dropImages = false;
-    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('Текст журнала изменился');
+    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('Изменилось содержимое журнала Runner');
     expect(doc.markdown).toContain('_Fixture_');
     expect(f.client.imageWrites).toBe(1);
   } finally { f.cleanup(); }
 });
 
-test('report precedes registry writes; resume confirms rather than repeating a successful operation', async () => {
+test('historical replay creates one journal and leaves every existing registry value intact', async () => {
   const f = fixture();
   try {
-    f.client.failAt = 'SM-0002';
-    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('write unavailable');
-    expect(f.read()).toMatchObject({ docId: 11, published: false });
-    expect(f.client.writes).toEqual(['SM-0000', 'SM-0001']);
-    f.client.failAt = '';
+    f.client.table[2].data[chrome] = true;
+    const original = structuredClone(f.client.table);
     await publishSaved(f.dir, f.client);
-    await publishSaved(f.dir, f.client);
+    expect(await publishSaved(f.dir, f.client)).toMatchObject({ historical: true, confirmed: 0 });
     expect(f.read().published).toBe(true);
     expect(f.client.docs).toHaveLength(1);
     expect(f.client.docs[0].markdown).toContain('Received: hidden');
-    expect(f.client.writes).toEqual(['SM-0000', 'SM-0001', 'SM-0002']);
-    expect(f.client.table[2].data).toMatchObject({ [status]: 'Упал', [chrome]: false, [at]: '2026-11-25T10:11:12.125Z' });
-    expect(f.client.table[3].data[at]).toBeUndefined();
-    expect(f.client.table[4].data[at]).toBeUndefined();
+    expect(f.client.docs[0].markdown).toContain('Исторический журнал');
+    expect(f.client.writes).toEqual([]);
+    expect(f.client.table).toEqual(original);
   } finally { f.cleanup(); }
 });
 
@@ -479,10 +475,12 @@ test('lost create response is reconciled, and older attempts preserve newer regi
     f.client.loseCreateReply = true;
     await expect(publishSaved(f.dir, f.client)).rejects.toThrow('lost response');
     f.client.table[1].data[at] = '2026-11-26T10:00:00Z';
+    const preserved = structuredClone(f.client.table);
     const restored = await publishSaved(f.dir, f.client);
-    expect(restored.newer).toEqual(['SM-0001']);
+    expect(restored).toMatchObject({ historical: true, confirmed: 0 });
     expect(f.client.docs).toHaveLength(1);
-    expect(f.client.writes).toEqual(['SM-0000', 'SM-0002']);
+    expect(f.client.writes).toEqual([]);
+    expect(f.client.table).toEqual(preserved);
   } finally { f.cleanup(); }
 });
 
@@ -490,9 +488,11 @@ test('a changed UUID cannot receive the result of a different test', async () =>
   const f = fixture();
   try {
     f.client.table[0].id = operationId;
-    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('UUID');
+    const preserved = structuredClone(f.client.table);
+    await publishSaved(f.dir, f.client);
     expect(f.client.writes).toEqual([]);
-    expect(f.read().published).toBe(false);
+    expect(f.read().published).toBe(true);
+    expect(f.client.table).toEqual(preserved);
   } finally { f.cleanup(); }
 });
 

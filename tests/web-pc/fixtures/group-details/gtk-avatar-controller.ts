@@ -53,18 +53,40 @@ channels = bind(pixels, 'gdk_pixbuf_get_n_channels', integer, ptr)
 data = bind(pixels, 'gdk_pixbuf_get_pixels', ptr, ptr)
 unref = bind(obj, 'g_object_unref', None, ptr)
 
+atom = bind(x, 'XInternAtom', word, ptr, string, integer)
+property_value = bind(x, 'XGetWindowProperty', integer, ptr, word, word, c.c_long, c.c_long,
+                      integer, word, ref(word), ref(integer), ref(word), ref(word), ref(ptr))
+owner = int(os.environ['R7_NATIVE_OWNER'])
+
+def prop(win, name):
+    kind, fmt, count, remaining, value = word(), integer(), word(), word(), ptr()
+    key = atom(display, name.encode(), 0)
+    if property_value(display, win, key, 0, 128, 0, 0, c.byref(kind), c.byref(fmt),
+                      c.byref(count), c.byref(remaining), c.byref(value)) != 0:
+        return None
+    try:
+        if not value or not count.value: return None
+        if fmt.value == 8: return c.string_at(value, count.value)
+        if fmt.value == 32: return c.cast(value, ref(word))[0]
+    finally:
+        if value: free(value)
+
 def dialog():
     parent, returned, children, count = word(), word(), ref(word)(), c.c_uint()
     assert tree(display, root, c.byref(returned), c.byref(parent), c.byref(children), c.byref(count))
     try:
         for win in children[:count.value]:
-            name=string()
-            if title(display,win,c.byref(name)) and name:
-                try:
-                    if name.value in (b'Open File',b'Open Files'):
-                        info = WindowAttributes()
-                        if attributes(display,win,c.byref(info)) and info.map_state == IsViewable:
-                            return win, name.value.decode()
+            if prop(win, 'WM_WINDOW_ROLE') != b'GtkFileChooserDialog': continue
+            if prop(win, '_NET_WM_WINDOW_TYPE') != atom(display,b'_NET_WM_WINDOW_TYPE_DIALOG',0): continue
+            parent_win = prop(win, 'WM_TRANSIENT_FOR')
+            if not parent_win or prop(win, '_NET_WM_PID') != owner or prop(parent_win, '_NET_WM_PID') != owner: continue
+            info = WindowAttributes()
+            if not attributes(display,win,c.byref(info)) or info.map_state != IsViewable: continue
+            # These actions use the Adwaita scale-1 list and bottom action area.
+            if info.width < 440 or info.height < 270: continue
+            name = string()
+            if title(display, win, c.byref(name)) and name:
+                try: return win, name.value.decode('utf-8', errors='replace')
                 finally: free(name)
     finally:
         if children: free(children)
@@ -84,10 +106,10 @@ def key(name):
     fake_key(display,code,1,0);fake_key(display,code,0,0);sync(display,0)
     time.sleep(.12)
 
-def signature():
+def signature(bounds):
     # The private X server has a fixed 1280x960 viewport/GTK theme.
     # Compare only the painted filename glyphs inside the selected row.
-    pix=capture(screen,176,60,230,130)
+    pix=capture(screen,bounds.x+176,bounds.y+60,230,130)
     assert pix
     try:
         line=stride(pix); n=channels(pix); rgb=c.string_at(data(pix),line*130)
@@ -105,14 +127,21 @@ def signature():
 def select(which):
     win,_=wait_dialog(True)
     raise_window(display,win);focus(display,win,2,0);sync(display,0);time.sleep(.25)
-    motion(display,-1,300,83,0);button(display,1,1,0);button(display,1,0,0);sync(display,0)
+    bounds = WindowAttributes()
+    assert attributes(display,win,c.byref(bounds))
+    motion(display,-1,bounds.x+300,bounds.y+83,0);button(display,1,1,0);button(display,1,0,0);sync(display,0)
     time.sleep(.12)
     key(which)
-    return signature()
+    return signature(bounds)
 
 command=sys.argv[1]
 if command=='first' or command=='last':
     print(select('Home' if command=='first' else 'End'))
+elif command=='folder':
+    win,_=wait_dialog(True)
+    raise_window(display,win);focus(display,win,2,0);sync(display,0)
+    alt=keycode(display,keysym(b'Alt_L'))
+    fake_key(display,alt,1,0);key('1');fake_key(display,alt,0,0);sync(display,0)
 elif command=='visible':
     _,name=wait_dialog(True)
     print(name)

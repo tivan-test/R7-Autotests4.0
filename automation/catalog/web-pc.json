@@ -331,7 +331,7 @@
       "id": "SM-0060",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0060-cancel-collaborative-file-picker.spec.ts",
-      "sourceSha256": "17bcf50b7ea6729a1b8fbe053405626d5f618aedff0e306fdc85a39b6799e1c4",
+      "sourceSha256": "ad2c7034524770d0e19767559ea80b0171ec0564cffdb41385ed21089b67d478",
       "sourceUuid": "dcc1f87e-e606-4659-adfa-f1dcfd306cdf",
       "registryRowId": "2188026a-707d-4825-9512-7c724f8516c6"
     },
@@ -339,7 +339,7 @@
       "id": "SM-0061",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0061-cancel-photo-video-picker.spec.ts",
-      "sourceSha256": "40e64bdcd94f708613c63f5d8118d214a60b6c3c101c4a101dbf5d8e0e62d6be",
+      "sourceSha256": "861cdbd3fdb9a6202477cbb855fd1f4c949708fe20d4f4a656d63fd0c3eef3f5",
       "sourceUuid": "fa754759-4d33-4ca3-8416-3d1bc4a7cf18",
       "registryRowId": "49b0660a-82f5-4a39-aada-fd6504a3f5f9"
     },
@@ -347,7 +347,7 @@
       "id": "SM-0062",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0062-collaborative-file-chooser.spec.ts",
-      "sourceSha256": "a29635aef5e7e366b81f11eafdf197bdf8597ada53a111b7883d460715ab4a9f",
+      "sourceSha256": "a612d55636d9148d558ba9318f5bd1d8e2be2d5c0453590a63748b96363693c8",
       "sourceUuid": "998ae618-c1fb-4185-ab4b-cb599bcbef29",
       "registryRowId": "45e07d22-6390-4282-a3f0-c362c96b6dc0"
     },
@@ -355,7 +355,7 @@
       "id": "SM-0063",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0063-photo-video-file-chooser.spec.ts",
-      "sourceSha256": "ada3ce100b8e15f90853c4494a03ccb16483728e1793fd0b75ad07200e0fe293",
+      "sourceSha256": "44a5b47657bb74c1b302df068c8a432c3415b08f8edfd1777bda7d9ebe2bd080",
       "sourceUuid": "80606125-622f-46c4-9a4f-bff97b535495",
       "registryRowId": "eec49520-18c5-4e9e-a793-f9121db1e075"
     },
@@ -363,7 +363,7 @@
       "id": "SM-0064",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0064-attachment-file-chooser.spec.ts",
-      "sourceSha256": "992f69b647644f43b40b65c2a544674fe488398c0c16abeedcd930fd15f69626",
+      "sourceSha256": "35d93654fee5b78f8e1746e15edde97b672f4a26350d161ce117e45b708b76a8",
       "sourceUuid": "179d3336-a814-4b43-b39c-6358ffbabf11",
       "registryRowId": "44a68e02-f1d2-431e-8daf-afcba1179e19"
     },
@@ -371,7 +371,7 @@
       "id": "SM-0065",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0065-audio-file-chooser.spec.ts",
-      "sourceSha256": "743ea31fa5e7a1f7e23dafe496822b9fab9bcff9ae7944df66a21d491e683e32",
+      "sourceSha256": "53111d43bb335159dd648e4d24644747af898142d595ca1be8710fed71ff86f1",
       "sourceUuid": "6f039912-4f72-40ca-966d-cb7ae8fd6f53",
       "registryRowId": "e2feec76-d77c-4af8-8ceb-2c65704eeb49"
     },
@@ -403,7 +403,7 @@
       "id": "SM-0069",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0069-cancel-file-picker.spec.ts",
-      "sourceSha256": "a891a9611c6f768b14e955c3eccf8aeee01edaceafec40f904a4b699529c458e",
+      "sourceSha256": "015e48e806ac326f27768df2a68a71b217a1dba94dbcdbb7ffb04b9992ae688a",
       "sourceUuid": "0c06d5e6-45dc-4e4f-bcff-43365d1f0206",
       "registryRowId": "da695984-0164-40dd-a48e-861cbb00d963"
     },
@@ -411,7 +411,7 @@
       "id": "SM-0070",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0070-cancel-audio-picker.spec.ts",
-      "sourceSha256": "fff6a07ae5039defe1bf83be54cf05adfde52431581a324b33cb2d06624ad7c1",
+      "sourceSha256": "ed476f7ea721f34f58d8c3ad423df2589c343d9733f0ac02ea6f5329ffa4ebe4",
       "sourceUuid": "15cd3060-7169-4b12-a534-a44e1386b095",
       "registryRowId": "43f057ab-d146-43df-9823-4cb52609b517"
     },
@@ -2555,7 +2555,7 @@
       "id": "RG-0267",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0267-cancel-new-group-avatar-chooser.spec.ts",
-      "sourceSha256": "2f9ed14493cb86fe1e7584a74509d683fa16b85b30587a72aab4811d09bd24d5",
+      "sourceSha256": "0c861d1e9b3a7526ab7fe4811912d9e7db201498b50720d0f164f6086563f3c5",
       "sourceUuid": "285983e5-cf61-4780-b463-d319ec4cb1f5",
       "registryRowId": "5ebf816c-49bb-4f7e-9277-dcba53755162"
     },
@@ -2723,7 +2723,7 @@
       "id": "RG-0285",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0285-reject-text-avatar-in-native-picker.spec.ts",
-      "sourceSha256": "792073a02651dd67fa72e8c8792d1e1ce5be0061a425cd55a0a2ae33021a2770",
+      "sourceSha256": "5a5ca20cc84c3b788c6e7ffdae4d4638571349f794c1cb88a103db5ee27a66df",
       "sourceUuid": "34499af3-dd33-43ca-b709-df8ebd2645b4",
       "registryRowId": "ea1fde1d-4f78-4191-8962-7ba1a1104b28"
     },
@@ -2739,7 +2739,7 @@
       "id": "RG-0287",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0287-avatar-opens-native-picker.spec.ts",
-      "sourceSha256": "fbc7e11d95c264b9c40c791a81d1cf2a07e1cf4a24cd7e48ef126de917ae5e37",
+      "sourceSha256": "a8c1a8729f88d4dcee195cd142236bec6e1b8ac94ab10d5b4df8126176bc3500",
       "sourceUuid": "7ebaf460-b5ec-4d66-b311-638f66906736",
       "registryRowId": "a12a0211-d050-4361-b174-f461f71a20d8"
     },

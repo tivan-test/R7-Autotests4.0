@@ -1,24 +1,28 @@
 import { expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withNativeFileBrowser, type NativeAction } from '../native-file-picker';
+import { withNativeFileBrowser, withNativePage, withOpenedNativeDialog, type NativeAction, type NativePickerOptions } from '../native-file-picker';
 
 const png = 'a-control.png', txt = 'z-probe.txt';
 
-async function systemDialog(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Page.setInterceptFileChooserDialog',{enabled:false});
-}
-
 async function observeFile(input: Locator) {
-  return input.evaluateHandle(el => {
-    const event = { kind:'', name:'', trusted:false };
-    for (const kind of ['cancel','change']) el.addEventListener(kind,e => {
-      event.kind=e.type; event.trusted=e.isTrusted;
-      event.name=(el as HTMLInputElement).files?.[0]?.name ?? '';
-    },{once:true});
-    return event;
+  const handle = await input.evaluateHandle(el => {
+    if (!(el instanceof HTMLInputElement) || el.type !== 'file') throw Error('Ожидалось поле выбора файла.');
+    const events: { kind: string; name: string; trusted: boolean }[] = [];
+    const record = (event: Event) => {
+      events.push({ kind: event.type, trusted: event.isTrusted, name: el.files?.[0]?.name ?? '' });
+    };
+    for (const kind of ['cancel', 'change']) el.addEventListener(kind, record);
+    return { events, stop: () => {
+      for (const kind of ['cancel', 'change']) el.removeEventListener(kind, record);
+    } };
   });
+  return {
+    events: () => handle.evaluate(watch => watch.events),
+    async dispose() {
+      try { await handle.evaluate(watch => watch.stop()); } finally { await handle.dispose(); }
+    },
+  };
 }
 
 async function calibrate(browser: Browser, native: NativeAction) {
@@ -26,15 +30,15 @@ async function calibrate(browser: Browser, native: NativeAction) {
   try {
     const page=await context.newPage();
     await page.setContent('<input type="file" aria-label="Контроль" accept=".txt,.png">');
-    await systemDialog(page);
     const file=page.getByLabel('Контроль');
     const signature = async (which:'first'|'last', name:string) => {
       const event=await observeFile(file);
       try {
         await file.click({noWaitAfter:true});
+        await native('folder');
         const fingerprint=await native(which);
         await native('open');
-        await expect.poll(() => event.jsonValue()).toEqual({kind:'change',name,trusted:true});
+        await expect.poll(event.events).toEqual([{kind:'change',name,trusted:true}]);
         return fingerprint;
       } finally { await event.dispose(); }
     };
@@ -46,31 +50,30 @@ async function calibrate(browser: Browser, native: NativeAction) {
   } finally { await context.close(); }
 }
 
-export async function withNativeAvatar(source: Page, baseURL: string|undefined,
-  body: (page:Page, picker:Awaited<ReturnType<typeof avatarPicker>>) => Promise<void>) {
-  if (!baseURL) throw Error('Для штатного мастера требуется адрес стенда.');
-  await withNativeFileBrowser(undefined, async (browser,native,files) => {
+export async function withNativeAvatar(options: NativePickerOptions,
+  body: (page: Page, picker: ReturnType<typeof avatarPicker>) => Promise<void>) {
+  if (!options.baseURL) throw Error('Для штатного мастера требуется адрес стенда.');
+  await withNativeFileBrowser(options.browserId, async (browser,native,files) => {
     await writeFile(join(files,png),Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+a7H8AAAAASUVORK5CYII=','base64'));
     await writeFile(join(files,txt),'TEST ordinary text file\n');
     const names=await calibrate(browser,native);
-    const context=await browser.newContext({storageState:await source.context().storageState(),baseURL,locale:'ru-RU'});
-    try {
-      const page=await context.newPage();
-      await systemDialog(page);
-      const picker=await avatarPicker(native,names);
-      try {await body(page,picker);} finally {await picker.dismiss();}
-    } finally { await context.close(); }
-  });
+    await withNativePage(browser, options, async page => {
+      const picker = avatarPicker(native, names, options.testInfo);
+      try { await body(page,picker); } finally { await picker.dismiss(); }
+    });
+  }, options.source);
 }
 
-async function avatarPicker(native:NativeAction, names:{first:string;last:string}) {
+function avatarPicker(native: NativeAction, names: { first: string; last: string }, testInfo?: NativePickerOptions['testInfo']) {
   return {
-    async inspect(button:Locator) {
-      await button.click({noWaitAfter:true});
-      expect(await native('first')).toBe(names.first);
-      const last=await native('last');
-      expect([names.first,names.last]).toContain(last);
-      return last===names.last;
+    async inspect(trigger: Locator, input: Locator) {
+      return withOpenedNativeDialog(native, { trigger, input }, async () => {
+        await native('folder');
+        expect(await native('first')).toBe(names.first);
+        const last = await native('last');
+        expect([names.first, names.last]).toContain(last);
+        return last === names.last;
+      }, testInfo);
     },
     observeFile,
     open:()=>native('open'),

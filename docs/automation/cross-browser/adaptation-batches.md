@@ -20,9 +20,9 @@
 | [CLIP-DESCRIPTION](#clip-description) | 1 | not-run | not-run | not-assigned |
 | [OFFICE-WORD-VIEW](#office-word-view) | 2 | not-run | not-run | not-assigned |
 | [OFFICE-SLIDE](#office-slide) | 1 | not-run | not-run | not-assigned |
-| [NATIVE-ATTACH](#native-attach) | 8 | not-run | not-run | not-assigned |
-| [NATIVE-AVATAR-DIALOG](#native-avatar-dialog) | 2 | not-run | not-run | not-assigned |
-| [NATIVE-AVATAR-FILTER](#native-avatar-filter) | 1 | not-run | not-run | not-assigned |
+| [NATIVE-ATTACH](#native-attach) | 8 | Chrome/Edge/Firefox pass; WebKit native unavailable | not-run (32 пары) | source accepted; product acceptance open |
+| [NATIVE-AVATAR-DIALOG](#native-avatar-dialog) | 2 | Chrome/Edge/Firefox pass; WebKit native unavailable | not-run (8 пар) | source accepted; product acceptance open |
+| [NATIVE-AVATAR-FILTER](#native-avatar-filter) | 1 | Chrome/Edge/Firefox pass; WebKit native unavailable | not-run (4 пары) | source accepted; product acceptance open |
 | [UPLOAD-AVATAR](#upload-avatar) | 3 | not-run | not-run | not-assigned |
 | [OFFICE-DRAWING](#office-drawing) | 2 | not-run | not-run | not-assigned |
 | [OFFICE-AUTO-WORD](#office-auto-word) | 1 | not-run | not-run | not-assigned |
@@ -158,7 +158,11 @@ Inline + `creation-options/group-creation.ts` `withGroupForm`. Безуслов�
 
 ## NATIVE-ATTACH
 
-`native-file-picker.ts` `withNativeFilePicker` / `verifyAndCancel`, `group-details/gtk-avatar-controller.ts`. Восемь явных skip вне Chromium. Headed выбранного профиля под частным display. Нынешний helper запускает `chromium.launch` и слушает CDP. Нужен реально видимый dialog, тип выбора, trusted cancel этого input с 0 change/input/files, отсутствие вложения и сохранение чата. Убрать точный триггер или проиграть select/синтетический cancel — reject. Восстановить триггер и обычной OS-кнопкой отменить. Отдельно запустить один SM отмены и один SM открытия до всей партии.
+Восемь сценариев открывают отдельную headed-сессию профиля текущего проекта. На частном X11-дисплее поиск проверяет роль `GtkFileChooserDialog`, тип окна, PID процесса и PID родительского окна. После нажатия GTK Cancel активированное поле должно получить ровно один доверенный `cancel` с пустым списком файлов. Проверяются одиночное поле в DOM и отсоединённое множественное поле. Чужое окно, соседнее поле, искусственное событие, пропущенное нажатие и настоящий Open с выбранным файлом отклоняются. Каждый сценарий сохраняет свои проверки чата, черновика и истории.
+
+Для динамического поля проверяется также источник вызова `input.click()`. Обработчик доверенного клика должен выполняться на точной команде или на её ближайшем `context-menu-item`, которому принадлежит найденный текст. Если приложение открывает поле из общего обработчика документа или позже, после возврата из обработчика команды, связь остаётся неопределённой и проверка завершается ошибкой. Применимость к текущему меню продукта проверяется при первом авторизованном прогоне.
+
+В Linux Runner проверка нативного действия охватывает именованные Chrome, Edge и Firefox. В Playwright WebKit 27.2 (`webkit-2370`, Playwright 1.64.1, Linux/amd64) физический клик по полю и связанной метке достигает страницы, но MiniBrowser не предъявляет системное окно. Отдельная проверка с работающим xdg-desktop-portal-gtk дала тот же результат. Helper ищет окно при каждой попытке и завершает её ошибкой, если оно отсутствует. Владелец ограничения — команда QA Runner. Для снятия требуется тот же контракт с реальным OS-диалогом и доверенным ответом точного поля в выбранном WebKit. Это условие распространяется на все 11 ID трёх нативных партий. Запуск на macOS требует механизма управления её системным окном. Первые продуктовые проверки после подтверждения эксклюзивности — SM-0069 и SM-0064.
 
 Служебные проверки — [automation/checks/native-picker.test.ts](../../../automation/checks/native-picker.test.ts). [automation/checks/chat-history-tail.test.ts](../../../automation/checks/chat-history-tail.test.ts) для контрольной неизменности истории.
 
@@ -177,7 +181,7 @@ Inline + `creation-options/group-creation.ts` `withGroupForm`. Безуслов�
 
 ## NATIVE-AVATAR-DIALOG
 
-`native-file-picker.ts` и `creation-options/wizard-avatar.ts` `avatarForm`. Два явных skip вне Chromium. После отмены сохранить видимый исходный аватар, пустое поле файла и редактируемую форму. Без камеры либо после выбора тестового файла ожидание отмены отклоняется. Восстановить и отменить реально показанный OS-диалог. Изменение `verifyAndCancel` требует перепроверки NATIVE-ATTACH.
+Камера мастера и её file input передаются в один вызов `verifyAndCancel`. Проверка связывает открытие с доверенным кликом по камере или штатной активацией через её HTML-метку и сверяет точный file input. Независимый таймер, открывающий то же поле, даёт отказ даже при наличии настоящего диалога. Для RG-0267 после Cancel остаются видимыми форма и исходная камера, поле файла пустое. RG-0287 проверяет системное окно после клика по камере и пустое значение после закрытия. В Linux Chrome, Edge и Firefox проверяются точная привязка поля, отсутствие триггера и его восстановление. Для WebKit действует [ограничение нативного окна](#native-attach).
 
 Служебные проверки — [automation/checks/native-picker.test.ts](../../../automation/checks/native-picker.test.ts).
 
@@ -190,7 +194,7 @@ Inline + `creation-options/group-creation.ts` `withGroupForm`. Безуслов�
 
 ## NATIVE-AVATAR-FILTER
 
-`group-details/native-avatar-picker.ts` `withNativeAvatar` всегда вызывает `withNativeFileBrowser(undefined)` и отдельный CDP даже из Firefox/WebKit. Блокирующий риск неверного профиля во всех именованных прогонах. Сравнить тот же текст и PNG в unfiltered control и настоящем фильтре. Отрицательный контроль с принятым текстовым аватаром должен отвергаться. В штатной форме подтвердить запланированную ветку доступного либо отфильтрованного файла, trusted change/cancel и неизменный видимый исходный аватар.
+В выбранном браузере `withNativeAvatar` калибрует отпечатки строк PNG и TXT в отдельной папке, доступной через закладку частного GTK-профиля. Настоящий Open и доверенный change подтверждают имя каждого контрольного файла. Перед сравнением первой и последней строки списка подтверждаются клик по камере и связанное с ним открытие конкретного поля аватара. При доступном TXT выполняется Open, при отфильтрованном — Cancel. События регистрируются на известном поле аватара. Затем проверяются исходная камера, отсутствие установленного изображения и доступность формы. Linux-контракт обеих ветвей работает в Chrome, Edge и Firefox. Для WebKit действует [ограничение нативного окна](#native-attach). Отдельный контракт проверяет отказ при видимом установленном текстовом аватаре и восстановление исходной камеры. [Проверка исходной камеры](../../../automation/checks/cross-browser-fixtures.test.ts).
 
 Служебные проверки — [automation/checks/native-picker.test.ts](../../../automation/checks/native-picker.test.ts).
 

@@ -732,3 +732,56 @@ docker run --rm --pull never --network none --platform linux/amd64 --init --shm-
 - `docs/automation/cross-browser/adaptation-batches.md:88–95` — приёмка относится к синтетике macOS. Контракт Linux и все 40 продуктовых сочетаний остаются `not-run`. Зарегистрированные сценарии, каталог и матрица вне проверенного диффа. Соответствие авторским критериям проверено отдельным spec-review.
 
 Minor диагностическое ограничение последнего незавершённого poll retry сохранено для финального whole-branch review. Оно не отменяет подтверждённую stale-вставку и положительный контроль; блокирующих замечаний нет.
+
+
+## T5 — Native picker: принятые исходники, открытая продуктовая приёмка
+
+Партии NATIVE-ATTACH, NATIVE-AVATAR-DIALOG и NATIVE-AVATAR-FILTER проверялись совместно из-за общего механизма запуска и управления системным окном. Это 11 сценариев: SM-0060/61/62/63/64/65/69/70 и RG-0267/0285/0287, всего 44 продуктовые пары. ID, ручные UUID, UUID реестра, авторские шаги и ожидаемые результаты сохранены; SHA-256 изменённых specs пересчитаны в каталоге. Область — 18 файлов из [точного списка](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-native-implementation-scope.md).
+
+На базе `17f679f618eabefc2124ce0e9f350e13f18ff3fc` независимые Astra high приняли окончательный кандидат SHA-256 `29426667c002b32e69fe80ce2d61fd4a25b315a22422a65dbe9eadba306862fc`. После этого контроллер изменил только статусы трёх строк карты и документы приёмки. Исполнитель — `/root/t5_native_implementation`; spec-review — `/root/t5_native_spec_review`; code-review — `/root/t5_native_code_review`. Самопроверка исполнителя не заменяла эти два ревью.
+
+### Что изменилось
+
+- Все 11 сценариев передают канонический профиль текущего проекта. Общий helper запускает его engine/channel/executablePath в отдельной headed-сессии. Сняты прежние blanket skips для других движков; неизвестная возможность остаётся явной ошибкой.
+- GTK-контроллер проверяет роль и тип окна, видимость и PID владельца с transient parent. Нажимаются настоящие кнопки Cancel/Open. Калибровка фильтра подтверждает PNG/TXT реальным выбором и доверенным change.
+- Наблюдатель связывает открытие с конкретной командой, точным полем и окончательным исходом его click. Соседнее поле, независимый таймер, отменённое стандартное действие и неподтверждённый showPicker не дают успеха. После Cancel требуется единственное доверенное событие точного поля с пустым списком файлов. Перехватываемые методы вызывают исходные реализации; дескрипторы и слушатели восстанавливаются.
+- Подготовка ограничена 30 секундами. Закрытие исходной страницы прерывает display, launchServer, connect и выполнение body. Освобождаются собственные Xvfb/DBus/browser и каталог, включая поздно полученный BrowserServer. Тесты проверяют реальные PID и сохранение родительского браузера.
+
+### Проверки и исправления по независимому ревью
+
+| Этап | Наблюдение / результат |
+|---|---|
+| Исходная партия | Chrome, Edge, Firefox — по 8 synthetic pass. Исторический helper ошибочно принимал отсутствие нажатия Cancel и окно чужого PID; новые контракты это отвергают. |
+| Раунд 1 | Spec-review выявило инертную команду и соседний input от document listener. RED воспроизвёл ложный успех; после исправления новый контракт и 4 связанные проверки прошли в каждом из трёх GTK-профилей. |
+| Раунд 2 | Code-review воспроизвело таймер на правильном avatar.file и задержанную очистку при закрытии source во время запуска. Пять новых RED; по 6 новых/связанных GREEN в Chrome, Edge, Firefox, ещё 5 Chrome. Startup cleanup принят обоими ревьюерами. |
+| Раунд 3 | Spec-review воспроизвело preventDefault на file click с поздним showPicker. Три RED на прежнем коде; по 3 новых и 4 связанных pass в Chrome, Edge, Firefox, ещё 3 Chrome. Cached showPicker не обходит проверку отменённого события. |
+| Остальные проверки | Catalog/history — 15 pass; DOM originalAvatar — 4/4; typecheck и lint — exit 0. В раунде 3 lifecycle, originalAvatar, specs и каталог не менялись, их результаты повторно не выдаются за новый прогон. |
+| WebKit | Два положительных нативных контракта не прошли (`visible`/`folder`); последний адресный повтор `visible` — 1 fail, exit 1. Это ограничение, а не пропуск или успех. |
+
+Полные команды, выходы и хеши файлов — [отчёт исполнителя](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-native-report.md). Последний раунд воспроизводился из корня checkout:
+
+```sh
+D=.superpowers/sdd/2026-11-30-r7-cross-browser
+export R7_NO_DOTENV=1
+python3 "$D/task-5-native-docker.py" before-fix3 chrome 'a prevented label activation|a canceled button or direct input'
+for profile in chrome edge firefox; do
+  python3 "$D/task-5-native-docker.py" checks "$profile" 'a prevented label activation|a canceled button or direct input'
+  python3 "$D/task-5-native-docker.py" checks "$profile" 'a file action shows|a locator-only command|an independent timer'
+done
+python3 "$D/task-5-native-docker.py" checks chrome 'a real file Open|an absent trigger|an avatar file filter hides'
+python3 "$D/task-5-native-docker.py" checks webkit 'a file action shows'
+bun --no-env-file run typecheck
+bun --no-env-file run lint
+```
+
+Каждая Linux-проба использовала точный образ T4 `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756` с read-only наложением перечисленных в логе исходников, `--network none --pull never`, без private/auth/runs. Встроенная редакция образа — `80a2069`; это доказательство указанного сочетания среды и наложенных исходников, а не свежей чистой сборки партии. Chrome 158.0.8127.88, Edge 158.0.4370.45, Firefox 157.0/r1555, WebKit 27.2/r2370, Playwright 1.64.1. Локальные raw-артефакты и скрипты доступны в SDD workspace; при переносе checkout без них доказательства нужно отдельно передать или отметить unavailable.
+
+Итоговые независимые вердикты: [spec-review раунда 3 — ADDRESSED](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-native-spec-rereview-3.md), [code-review раунда 3 — Approved](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-native-code-rereview-3.md). [Code-review раунда 2](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-native-code-rereview-2.md) содержит отдельное подтверждение очистки процессов. Открытых Important/Critical в партии нет.
+
+**Minor для обязательного итогового ревью ветки:** `R7_NATIVE_PROFILE=all` или CSV в native-picker.test.ts выбирает первый профиль. Все сохранённые команды явно указывают один профиль, поэтому их результаты это не искажает. Исправление или обоснованный итоговый статус должен определить whole-branch reviewer; замечание не отброшено.
+
+### Ограничения и продолжение
+
+Все 44 продуктовые пары остаются `not-run`, матрица не получила новых pass. В Linux WebKit штатный OS chooser не появился даже в отдельном опыте с работающим GTK portal. Требование реального окна сохранено; владелец — QA Runner, условие снятия — положительный native contract для точной среды. На macOS управление её системным диалогом пока не реализовано. Для динамического поля принимается обработчик точной команды/пункта меню; неизвестная делегация или отложенное открытие дают диагностический отказ до подтверждения реального продукта.
+
+Перед продуктовым запуском нужны эксклюзивные П1/П2/П3, preflight и свежий образ нужной редакции. Начать с SM-0069/SM-0064, затем выполнить точные команды трёх партий из [карты](adaptation-batches.md#native-attach). Продуктовый успех, полнота 44 пар и публикация Juxt проверяются отдельно. Коммит этой партии закрывает исходники и синтетические контракты, не всю T5.

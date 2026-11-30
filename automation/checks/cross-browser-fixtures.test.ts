@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { browserProfile, coreBrowserIds } from '../runner/browsers';
 import { copyInvitationAddress, withLocalEditor } from '../../tests/web-pc/fixtures/group-invitations/native-clipboard-editor';
+import { originalAvatar } from '../../tests/web-pc/fixtures/group-details/wizard-media';
 
 const engines = { chromium, firefox, webkit };
 const groupUrl = 'https://clipboard.invalid/group';
@@ -82,4 +83,24 @@ for (const id of coreBrowserIds) {
       await browser.close();
     }
   }, 60_000);
+}
+
+for (const id of coreBrowserIds) {
+  test(`NATIVE-AVATAR-FILTER ${id}: installing the text avatar rejects the original-camera check`, async () => {
+    const profile = browserProfile(id, {});
+    const browser = await engines[profile.engine].launch({ channel: profile.channel });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`<form><input aria-label="Group name"><label class="group-settings__avatar">
+        <svg width="32" height="32" aria-label="Camera"><circle cx="16" cy="16" r="8"/></svg>
+        <span class="js-group-image">z-probe.txt</span></label></form>`);
+      const form = page.locator('form');
+      const name = page.getByRole('textbox', { name: 'Group name' });
+      expect(await name.isEditable()).toBe(true);
+      await expect(originalAvatar(form)).rejects.toThrow();
+      await page.getByText('z-probe.txt').evaluate(node => { node.setAttribute('hidden', ''); });
+      await originalAvatar(form);
+      expect(await name.isEditable()).toBe(true);
+    } finally { await browser.close(); }
+  }, 30_000);
 }

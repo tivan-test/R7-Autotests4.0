@@ -244,9 +244,11 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 
 - [x] CLIP-INVITE: минимальная общая правка UTF-8, доказательные negative/positive контракты в четырёх профилях macOS и Linux, отдельные spec/code-review, коммит исходников.
 - [ ] CLIP-INVITE: 40 продуктовых пар; ожидается подтверждение эксклюзивности аккаунтов и сборка редакции партии для реального прогона.
-- [ ] NATIVE-ATTACH / NATIVE-AVATAR-DIALOG / NATIVE-AVATAR-FILTER: read-only scope и синтетическое исследование подготовлены; реализация и 44 продуктовые пары впереди.
+- [x] NATIVE-ATTACH / NATIVE-AVATAR-DIALOG / NATIVE-AVATAR-FILTER: общий helper и 11 specs; GTK-контракты Chrome/Edge/Firefox, документированный отказ WebKit; независимые spec/code-review после трёх раундов исправлений; исходники приняты к коммиту.
+- [ ] Native picker: 44 продуктовые пары. Сохраняются ограничение OS-диалога WebKit Linux, неподтверждённый продуктовый способ делегирования динамического input и требование эксклюзивности аккаунтов.
+- [x] Native picker: точная область и исследование среды сохранены; исходники приняты, продуктовая приёмка отдельно остаётся открытой.
 
-Остальные 63 первичные партии сохраняют статусы в `docs/automation/cross-browser/adaptation-batches.md`; глобальные пункты цикла выше не означают, что все партии уже завершены.
+Остальные 60 первичных партий сохраняют статусы в `docs/automation/cross-browser/adaptation-batches.md`; глобальные пункты цикла выше не означают, что все партии уже завершены.
 
 ## T6. Исследовать и ограничить Яндекс
 

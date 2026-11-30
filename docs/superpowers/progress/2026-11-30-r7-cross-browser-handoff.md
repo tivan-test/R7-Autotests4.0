@@ -13,20 +13,20 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T4 завершён; T5 CLIP-INVITE реализуется; продуктовая приёмка T3 ждёт эксклюзивности аккаунтов |
+| Этап | T4 завершён; CLIP-INVITE принят в 17f679f; Native picker source accepted после трёх раундов, подготовлен коммит; продуктовые приёмки открыты |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b`; T3 `f4fe7a4`; T4 source `80a2069` |
-| Изменённый продуктовый код | T1–T2 приняты; T3 uncommitted: browser-scoped accounts/readiness/fixtures/setup и проверки |
+| Коммит реализации | HEAD `17f679f`; T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b`; T3 `f4fe7a4`; T4 source `80a2069`, evidence `07db067`; T5 CLIP-INVITE `17f679f` |
+| Изменённый продуктовый код | 18 файлов Native picker приняты независимыми ревьюерами; добавлены документы контроллера. Точный commit SHA будет записан после коммита |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
-| Независимое ревью реализации | T0–T3 код accepted; T3 два раунда исправлений, product acceptance открыта |
-| Следующий точный шаг | Commit CLIP-INVITE; затем bounded native-picker implementation по task-5-native-scope.md; реальные T3/T5 прогоны ждут аккаунтов |
-| Блокеры выполнения | Продуктовые прогоны ждут T4 runtime/locks и ответа об эксклюзивности П1/П2/П3; два baseline service failures открыты до T5 |
+| Независимое ревью реализации | T0–T4, CLIP-INVITE и Native picker source accepted; у Native нет открытых Important/Critical, один Minor передан итоговому reviewer |
+| Следующий точный шаг | Коммит принятых файлов Native picker и документов; затем свежий исполнитель T5 media по task-5-media-scope.md и task-5-media-probe-report.md |
+| Блокеры выполнения | Эксклюзивность П1/П2/П3 не подтверждена; 9 media specs ещё принуждают Chromium; WebKit Linux не открывает native chooser; для продуктового запуска нужен образ с актуальным кодом |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
 
@@ -37,9 +37,10 @@
 | T0 Baseline, inventory, критерии | done | accepted | n/a: документы | `4a2915e`; reviews.md |
 | T1 Реестр браузеров | done | accepted | accepted | `1bc2e12`; reviews.md |
 | T2 Projects и выбор пар | done | accepted | accepted | `26e845b`; reviews.md |
-| T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | `f4fe7a4`; реальные прогоны ждут T4/эксклюзивности |
+| T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | `f4fe7a4`; реальные прогоны ждут эксклюзивности и T5 media для RG-0066 |
 | T4 Среды и preflight | done | accepted incl runtime | accepted | `80a2069`; image c3f9691c…; native/Docker4/4 |
-| T5 CLIP-INVITE (первая партия) | source accepted; product blocked | accepted native/Linux | accepted | 4/4 native+Linux; 40 product not-run; commit следует |
+| T5 CLIP-INVITE (первая партия) | source accepted; product blocked | accepted native/Linux | accepted | `17f679f`; 40 product not-run |
+| T5 Native picker (3 связанные категории) | source accepted; product blocked | accepted round3 | approved round3 | BASE17f679f; reviewed diff29426667; commit pending, 44 product not-run |
 | T6 Яндекс spike / gate | not-started | not-started | not-started | — |
 | T7 Juxt и история результатов | not-started | not-started | not-started | — |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
@@ -207,3 +208,29 @@ T4 factualdocs committed07db067 (image remains exactsource80a2069). T5CLIP-INVIT
 ## T5 CLIP-INVITE code closeout 2026-11-30T12:54:07.517493+00:00
 
 Independent Astra spec (includingLinuxfacts) and Solhigh code accepted4filebatch; no blockingfindings. Native4clipboardprofiles+diagnosticChromiumDOCX5pass; Linux3ROoverlay on imagec3f9691c5pass45assertions43.65s, noauth/network, containerremoved. Originalhelperspecs/catalog unchanged except sharedlocaleditor UTF8, sourceSHAregisteredfiles unchanged. Newmap356IDs64batches validated. Sourcecommit subject `fix: preserve invitation clipboard contract across browsers`. All40productpairsnot-run; globalT5notcomplete. Deferredminor:lastunfinishedpollretrydiagnostic, finalreviewpointerreviews.md. /root/t5_native_scope Astra completedread-only11cases44pairscope and realLinuxfeasibility: bundledChromiumbaseline4pass; brandedChromeCancel/filterproven; Edge/FirefoxshowOSwindowsbutoldcontrollerrejectstitles; WebKitbutton→inputclick noOSwindow/events. No productruns. Nextfreshnativeimplementer, samecriteria/noCDPfallback/nofakeCancel.
+
+## Active T5 native checkpoint 2026-11-30T12:57:42.589230+00:00
+
+HEAD17f679f618eabefc2124ce0e9f350e13f18ff3fc. CLIP-INVITE committed7scopedfiles(includingmap/docs), independentAstra spec+Solqualityacceptednative/Linuxsynthetic,40productsnot-run. Fresh /root/t5_native_implementation gpt-6.2-astra high GO on sharednative3category/11casebatch BASE17f679f; reads task-5-native-scope.md thenwrites exactimplementation-scopebeforeedits. Onlycodeimplementer, no product/Juxt/commits/subagents. Controllerownsplan/handoff/reviews, actorbatchdocs/fixtures/specs/catalogchecks. T4verified/defaultDockerimagec3f9691c stillsource80a2069 (doesnotincludeclipboardcommit); sourceoverlays onlysynthetic and explicitlylabelled. NextcollectnativeRED/GREEN/report, review, scopedcommit. Newproductimage requiredlater; userexclusiveaccounts questionstillpending.
+
+T6 read-only prep: Yandex binary absent in knownhostpaths/exportedenv and verifiedDockerpackage/canonicalpath; no launchedYandex. Newcompatibilityrecords must include exact osVersion plusos/arch/browser/PW; missingactualversion cannotmatch, no fabricatedrecord. task-6-scope.md forthcoming. T5nativepreedit implementation scope saved; actor investigates actualdialog ratherthanAPI substitutions.
+
+Additional ordered prerequisite: nine media specs still explicitly override channel to chromium (RG0066/67/68/0118/0136/0137/0140/0141/0142), confirmed by rg. T5media batch must correct routing before real T3 RG0066 branded-profile acceptance. T6read-onlyscope complete task-6-scope.md with osVersiongate/experimental publication-protection plan and missingbinaryfacts. No productruns; userexclusivity stillpending.
+
+Nativegroup ongoing: physicalWebKitinput/label/button noOSchooser; possiblemissingportal/backendunderdiagnosis. Bounded isolatedtemporaryderivedimage/aptprobe authorized ifevidencewarrants, noverified/defaultimage mutation orPW/Bunupgrade, noauth. Chrome/Edge/FF dialogrole/transientPID observed. OldhelpermeaningfulRED omittedCancelwasaccepted; currentChrome7contractchecks passed, restpending. Sourcefilesnotreviewedyet.
+
+Native reviewcheckpoint: task-5-native-review.diff f11e03d… exact18paths andreportready, finalLinuxprofileschecksongoing(Chrome8/8,Edgeinprogress). /root/t5_native_spec_review Astrahigh reviews. PortalA/Bscratch085b1c7 foundbackendworksforGTKcontrolbutWKnoOSrequest; no sourceDockerfilechange. Mediaread-onlyscopeready9cases task-5-media-scope.md; nextafter nativeaccepted. No products/Juxt or nativecommit yet.
+
+## Native picker: принятый checkpoint — 2026-11-30T14:19:56.865523+00:00
+
+Checkout: `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01`, ветка `feat/cross-browser-playwright`. HEAD до коммита — `17f679f618eabefc2124ce0e9f350e13f18ff3fc`. Сохранены все 429 прежних untracked записей, индекс перед staging пуст. После трёх раундов исправлений независимо приняты 18 файлов трёх связанных категорий / 11 сценариев. Полный reviewed diff SHA-256 `29426667c002b32e69fe80ce2d61fd4a25b315a22422a65dbe9eadba306862fc`; текущие исходники побайтово сверены с ним. Затем контроллер обновил только три строки статусов карты и свои документы.
+
+Команды, результаты, критерии, исправления и ограничения сохранены в `docs/automation/cross-browser/reviews.md`, разделе Native picker. Полный отчёт: `.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-native-report.md`. Последние independent gates: `task-5-native-spec-rereview-3.md` и `task-5-native-code-rereview-3.md`; source-close cleanup отдельно принят в раунде 2. Финальная правка: по 3 новых и 4 связанных pass в Chrome/Edge/Firefox, ещё 3 Chrome; typecheck/lint/diff check — 0. WebKit visible — 1 fail, прежняя калибровка folder также fail. Все 44 native и все 1424 core продуктовые пары остаются not-run; продукт и Juxt не затрагивались.
+
+Локальные проверки использовали image c3f9691c с source80a2069 и read-only overlays. Default image по-прежнему не содержит текущую партию; перед продуктовым запуском собрать точную принятую редакцию. Эксклюзивность аккаунтов всё ещё не подтверждена. Дополнительный обязательный порядок: исправить 9 media specs, принуждающих Chromium, до реальной приёмки T3 RG-0066. Нативный WebKit Linux и неизвестная делегация поля в продукте остаются документированными ограничениями.
+
+Следующее действие после scoped commit: свежий implementer T5 media. Подготовлены `task-5-media-scope.md` и `task-5-media-probe-report.md`: в изолированном Linux c3 все 4 профиля дали 8/8 живых наборов audio/audio+video; остановленные треки ended. WebKit показал кадр 640×480 в отдельной пробе с доверенным кликом; первая 0×0 сохранена, единственная причина различия не заявляется. Все процессы/контейнеры пробы закрыты. Это capability, а не доказательство Playwright Test worker routing или 36 продуктовых пар.
+
+Дальнейшие read-only карты в SDD: `task-5-drawing-scope.md` (RG-0294/CDP, RG-0122 общий helper, 8 пар); `task-5-remaining-clipboard-scope.md` (4 партии, 5 ID, 20 пар); `task-6-scope.md` и `task-6-binary-prep.md` (официальный Linux DEB найден в метаданных; подпись/пакет/установка/запуск не проверены); `task-7-scope.md`; `task-8-scope.md`. Они не являются реализацией или принятыми продуктовыми результатами.
+
+Для итогового whole-branch review сохраняются Minor: диагностика последней clipboard-попытки из CLIP-INVITE и молчаливый выбор первого значения `R7_NATIVE_PROFILE` из Native picker. Все сохранённые native-команды использовали один явный профиль. Архивы исходных diff, фиксов и логов остаются в SDD workspace; промежуточные события этого продолжения сохранены в progress.md, здесь оставлен актуальный компактный checkpoint.

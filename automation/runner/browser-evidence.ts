@@ -107,7 +107,25 @@ function osVersion(): string {
   return release();
 }
 
-function codeRevision(runtime: BrowserRuntime['runtime']): string | null {
+export type PhaseRevisionBoundary = { before: string | null; after: string | null };
+export type AttemptRevisionFact = {
+  candidate: string | null;
+  confirmed: string | null;
+  reason?: 'revision-unconfirmed' | 'revision-drift' | 'revision-dependencies-unverified' | 'revision-build-unverified';
+};
+
+export function attemptRevisionFact(runtime: BrowserRuntime, boundary?: PhaseRevisionBoundary): AttemptRevisionFact {
+  const candidate = runtime.codeRevision;
+  if (!boundary || !candidate) return { candidate, confirmed: null, reason: 'revision-unconfirmed' };
+  const { before, after } = boundary;
+  if (before !== candidate || after !== candidate) return { candidate, confirmed: null, reason: 'revision-drift' };
+  // Git/marker snapshots provide a candidate. Neither pins nor the marker bind
+  // the installed dependency bytes and the complete executed configuration tree.
+  const reason = runtime.runtime === 'docker' ? 'revision-build-unverified' : 'revision-dependencies-unverified';
+  return { candidate, confirmed: null, reason };
+}
+
+export function phaseCodeRevision(runtime: BrowserRuntime['runtime']): string | null {
   try {
     let revision: string;
     if (runtime === 'docker') {
@@ -138,6 +156,6 @@ export function browserRuntime(env: Readonly<Record<string, string | undefined>>
     runtime, os: process.platform, osVersion: osVersion(), arch: process.arch, daemonArch,
     emulation: daemonArch === null ? null : daemonArch !== process.arch,
     playwrightVersion: packageInfo.version,
-    codeRevision: codeRevision(runtime),
+    codeRevision: phaseCodeRevision(runtime),
   };
 }

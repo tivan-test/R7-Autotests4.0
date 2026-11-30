@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { JSONReport } from '@playwright/test/reporter';
-import { verifyProductFiles } from '../catalog/entries';
+import { verifyProductFiles, webPcTests } from '../catalog/entries';
 import { prepareAccounts, readPreparedState, verifyPreparedAccount } from './accounts';
 import { baseUrl, loadNativeJuxtToken, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
 import { executePreparedPlan, PreparationError, preparationState } from './preparation';
@@ -14,12 +14,13 @@ import { RunJuxt } from './juxt-run';
 import { publishSaved, readPublishableResult, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
 import { collectPhaseAttemptFacts, phaseEvidenceKey } from './phase-attempt-evidence';
+import { capturePhaseSource, phaseSourceDiskSha256 } from './attempt-source-evidence';
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
 import { normalizeBrowsers, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from './browsers';
 import {
   checkYandexCompatibility, isYandexBrowserEvidence, parseYandexCompatibility, probeBrowsers, type ProbeOptions,
 } from './browser-environment';
-import { browserRuntime, type BrowserAvailability, type BrowserRuntime } from './browser-evidence';
+import { browserRuntime, phaseCodeRevision, type BrowserAvailability, type BrowserRuntime } from './browser-evidence';
 import { acquireRunLock, RunLockBusy } from './run-lock';
 import { makeRunPlan, setupId, verifyRequiredDiscovery, verifySetupDiscovery, type ProductTest, type RunOptions, type RunPlan } from './planning';
 import { isKnownProjectName, normalizeOnly, setupProjectName } from './selection';
@@ -276,8 +277,13 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     const browserEnv = browserId === 'yandex'
       ? { ...env, [verifiedYandexExecutableKey]: requireYandexExecutable(yandexExecutable) }
       : env;
+    const evidencePairs = phase === 'setup' ? [{ id: plan.setupId, file: plan.setupFile, project: setupProject }] : pairs;
+    const before = phaseCodeRevision(environment.runtime);
+    const sourceBoundary = capturePhaseSource(ROOT, phaseEnvelope, evidencePairs, webPcTests);
     const childEnv = { ...browserEnv, [phaseEvidenceKey]: JSON.stringify(phaseEnvelope) };
     reply = await runSelectedPlaywright(selected, runDir, childEnv, false, runSignal, phase, phaseName);
+    if (sourceBoundary) sourceBoundary.afterSha256 = phaseSourceDiskSha256(ROOT, sourceBoundary.scope);
+    const after = phaseCodeRevision(environment.runtime);
     aggregateExitCode = aggregateExitCode || reply.code;
     childSignal ??= reply.signal;
     const interrupted = runSignal.aborted || reply.timedOut || !!reply.signal || reply.code === 130 || reply.code === 143;
@@ -288,8 +294,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim(), redactPaths));
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
     const partial = parsePlaywrightReport(reply.stdout);
-    const evidencePairs = phase === 'setup' ? [{ id: plan.setupId, file: plan.setupFile, project: setupProject }] : pairs;
-    const attemptFacts = collectPhaseAttemptFacts(phaseEnvelope, partial, evidencePairs, environment);
+    const attemptFacts = collectPhaseAttemptFacts(phaseEnvelope, partial, evidencePairs, environment, sourceBoundary, { before, after });
     diagnostics.push(...materializeInlinePngs(runDir, partial, phaseName));
     report = report ? mergePhaseReports(report, partial) : partial;
     const paths = new Map<string,string>();

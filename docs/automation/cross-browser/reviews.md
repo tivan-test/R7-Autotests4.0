@@ -931,3 +931,35 @@ Full commands and preserved initial failures: `.superpowers/sdd/2026-11-30-r7-cr
 The first synthetic GTK container omitted init and failed Xvfb teardown; repeat with production-like --init passed, cleanup code unchanged. The separate offline auxv probe bound a live Chrome PID to Rosetta ELF PHDR/ENTRY, not guest Chrome. No maps fallback is accepted. Native Linux without Rosetta remains unverified. See task-7a1-rosetta-probe-report.md and final-review-queue.md.
 
 T7A2 feasibility only: actual Bun1.4.4/Playwright1.64.1 worker onLoad supports lossless UTF-8 string with exact byte roundtrip, including BOM/CRLF/Unicode, A loaded while disk B and new retry worker B. Raw Buffer failed BOM parsing; nohook control produced no source witness. Production source observation and complete code revision proof are not implemented by this A1 commit. See task-7a2-loader-probe-report.md. Actual Yandex version must be rechecked against the compatible tuple in B/C before applicability; identity alone is not compatibility.
+
+## T7A2: phase boundaries with explicit loaded-source blocker
+
+Original full patch58cbbd09 was rejected by both independent reviewers for one overlapping Important: stock reload executes new bytes while the Bun hook returned captured old bytes. The unsafe provider was removed in fix1. The accepted scope records unknown rather than claiming executed source. Source/revision proof and full T7A acceptance remain open. No product, authentication or Juxt operations occurred.
+
+# T7A2 — повторное ревью спецификации, fix1
+
+**Вердикт — APPROVED в объёме уточнения fix1.** Предыдущее Important закрыто. Новых замечаний по изменённому поведению нет. Подтверждение фактически исполненных байтов и всей редакции остаётся открытой частью T7A.
+
+Сверены HEAD `96ecf4cda00846369c2a2db86ec0c82abf5015a6`, SHA полного патча `9b3f4f17f16db91a618327c3d5e5ee8a962a379cfa7354baa1fdb1f0c6af1a7f`, SHA исправления `22801ac570e60de2aa7531ea99c1dd7575e6a360fbe5e7a6ba57619a2816dcdc` и SHA всех восьми файлов по финальному манифесту.
+
+- В итоговом Runner отсутствуют регистрация Bun plugin, source env и выдача ранее сохранённых байтов транспайлеру. `attempt-browser-evidence.ts` идентичен принятому A1. `run.ts:280–286` сохраняет старую среду фактического CLI и снимает дисковые границы снаружи worker. Старый env наблюдателя не меняет загрузку. Три регрессии в `cross-browser-attempt-source.test.ts:245` действительно удаляют запись cache через fixture `loaded.pw.ts:31` и повторно загружают файл. Для require, import и import с query сравниваются изменённый текст, поздний невалидный UTF-8 и ошибка исчезнувшего файла. До исправления регрессии показали три падения. После него сравнения на macOS и в Linux-контейнере прошли.
+- `attempt-source-evidence.ts:61–71` допускает только unknown. Согласованная запись каталога даёт expectedSha256, обнаруженное расхождение границы диска даёт source-drift, при штатной загрузке сохраняется source-loader-unavailable. При недоступной привязке пары результату присваивается source-unobserved. Путь записи observedSha256 отсутствует. Коллектор в `phase-attempt-evidence.ts:132–149` сохраняет A1-корреляцию и процесс независимо от применимости источника. Нативный HEAD или Docker marker остаются кандидатами с confirmed=null.
+- Проверены существующие логи fix1. Совместный native source/Runner с Chrome дал 16 pass, 1 Docker-only skip, 548 проверок. Ограниченный Docker-прогон дал 4 pass, 107 проверок, включая Chromium с guest-main-unverified. На точных финальных файлах typecheck завершился с кодом 0, целевой тест коллектора прошёл 23 проверки. Предшествующее изменение между общими прогонами и финальным патчем касается стираемой аннотации TypeScript в mock. Успешные наборы при ревью не перезапускались. Причина прежнего единичного Docker exit 137 до fix1 остаётся неизвестной.
+
+# T7A2 · Повторное ревью кода, исправление 1
+
+**Important о повторной загрузке — ADDRESSED.** Загрузкой и повторной транспиляцией сценария снова управляет штатный Bun. Изменений исхода сценария или новых дефектов в границах исправления не обнаружено.
+
+| Проверенный объект | Идентификатор |
+| --- | --- |
+| База A1 | `96ecf4cda00846369c2a2db86ec0c82abf5015a6` |
+| Снимок исходного замечания, SHA-256 | `58cbbd094b22e4200b5684f9ccbbe64ffea0309941f43ee26cafbe11ef93974a` |
+| Исправление к этому снимку, SHA-256 | `22801ac570e60de2aa7531ea99c1dd7575e6a360fbe5e7a6ba57619a2816dcdc` |
+| Полный патч относительно A1, SHA-256 | `9b3f4f17f16db91a618327c3d5e5ee8a962a379cfa7354baa1fdb1f0c6af1a7f` |
+| Манифест исправления, SHA-256 | `3b60f31440b7485e01e206af8f1aa88b912f417ffc13c107821d4facaf560a93` |
+
+Независимо пересчитаны хэши обоих исправленных патчей и восьми конечных файлов. Содержимое worker observer `attempt-browser-evidence.ts` побайтно совпадает с A1. В production Runner удалены регистрация Bun plugin, source env, принудительное управление transpiler cache и чтение worker digest. Collector использует прежнюю проверку идентичности процесса. Source всегда получает unknown, может сохранить SHA из канонической записи каталога и отметить установленное расхождение границ диска. Поля observedSha256 в этом пути нет.
+
+Постоянная регрессия в реальном worker меняет байты или удаляет файл, очищает собственную запись кэша и повторно запускает require, URL import и URL import с query. Она проверяет значение B, кодовую точку 128 для позднего байта 0x80, идентичность модуля для состоявшихся загрузок и совпадение штатной ошибки отсутствующего файла. До исправления три маршрута воспроизводили прежний дефект. После исправления все девять сочетаний прошли в native и в Docker. [RED](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-red.log), [native, 3 теста и 99 проверок](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-reload-green.log), [Docker, 4 теста и 107 проверок с Chromium](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-docker.log)
+
+Проверены сохранённые результаты native с Runner и реальным Chrome — 16 pass, 1 Docker-only skip, 548 проверок. После единственного последующего изменения, стираемой аннотации TypeScript в mock, typecheck вернул 0 и контроль коллектора прошёл 23 проверки. В этом повторном ревью успешные наборы повторно не запускались. Исправление рассматривалось по уточнённой границе контроллера. Положительные доказательства байтов исполненного сценария и всей редакции остаются открытыми задачами T7A. Исходная причина единичного Docker exit 137 до исправления остаётся неизвестной. [Общий native](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-native-green.log), [typecheck](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-typecheck-final.log), [коллектор](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a2-fix1-typed-collector.log)

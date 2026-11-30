@@ -3,8 +3,9 @@ import type { TranslatedAttemptProcess } from './browser-environment';
 import { rosettaImageLabel } from './browser-process-image';
 import { browserProjectIds, browserIdForProject, setupProjectName } from './selection';
 import type { BrowserId } from './browsers';
-import { isAttemptBrowserVersion, matchesAttemptBrowserIdentity,
-  type AttemptProcessRole, type BrowserRuntime, type VerifiedAttemptProcess } from './browser-evidence';
+import { attemptSourceFact, type AttemptSourceFact, type PhaseSourceBoundary } from './attempt-source-evidence';
+import { attemptRevisionFact, isAttemptBrowserVersion, matchesAttemptBrowserIdentity,
+  type AttemptProcessRole, type AttemptRevisionFact, type BrowserRuntime, type PhaseRevisionBoundary, type VerifiedAttemptProcess } from './browser-evidence';
 
 export const phaseEvidenceKey = 'R7_ATTEMPT_PHASE';
 export const phaseEvidenceAnnotation = 'r7-browser-attempt-v1';
@@ -39,8 +40,8 @@ export type PhaseAttemptFact = {
   processes: Exclude<AttemptProcessObservation, { status: 'pending' }>[];
   processReason?: 'annotation-invalid' | 'observation-missing' | 'duplicate-attempt';
   runtime: Omit<BrowserRuntime, 'codeRevision'>;
-  source: { status: 'unknown'; reason: 'source-unobserved' };
-  revision: { candidate: string | null; confirmed: null; reason: 'revision-unconfirmed' };
+  source: AttemptSourceFact;
+  revision: AttemptRevisionFact;
 };
 
 export function readPhaseEnvelope(raw: string | undefined): PhaseEnvelope | undefined {
@@ -112,8 +113,10 @@ function readObservation(raw: string, key: AttemptKey, pair: PhasePair, browserI
 
 export function collectPhaseAttemptFacts(
   envelope: PhaseEnvelope, report: JSONReport, selectedPairs: readonly PhasePair[], runtime: BrowserRuntime,
+  sourceBoundary?: PhaseSourceBoundary, revisionBoundary?: PhaseRevisionBoundary,
 ): PhaseAttemptFact[] {
-  const { codeRevision: candidate, ...observedRuntime } = runtime;
+  const { codeRevision: _codeRevision, ...observedRuntime } = runtime;
+  const revision = attemptRevisionFact(runtime, revisionBoundary);
   const observations: { correlation: string; fact: PhaseAttemptFact }[] = [];
   const collected = new Map<string, number>();
   for (const spec of specs(report.suites)) {
@@ -135,8 +138,7 @@ export function collectPhaseAttemptFacts(
         observations.push({ correlation, fact: { key, caseId: pair.id, file: pair.file, requestedBrowser,
           observedAt: observation?.observedAt ?? null, processes: observation?.processes ?? [],
           ...(observation ? {} : { processReason: annotation.length ? 'annotation-invalid' : 'observation-missing' }),
-          runtime: observedRuntime, source: { status: 'unknown', reason: 'source-unobserved' },
-          revision: { candidate, confirmed: null, reason: 'revision-unconfirmed' },
+          runtime: observedRuntime, source: attemptSourceFact(envelope, pair, sourceBoundary), revision,
         } });
       }
       test.annotations = test.annotations.filter(a => a.type !== phaseEvidenceAnnotation);

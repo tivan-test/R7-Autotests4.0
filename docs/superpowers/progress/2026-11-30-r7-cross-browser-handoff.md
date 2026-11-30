@@ -13,19 +13,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T6 gate закоммичен 06fffff. T7A1 принят после fix round1, готов к scoped commit; остальные партии и продуктовая приёмка T5 открыты |
+| Этап | T6 gate 06fffff, T7A1 96ecf4c. T7A2 fix1 принят обоими ревьюерами, подготовлен scoped commit диагностики с открытым source-proof blocker. Далее T7B; остальные партии и продуктовая приёмка T5 открыты |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `06fffff0e3dfc23f76abc45f3764c8cc86acaba6`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff |
-| Незакоммиченные изменения | T7A1: 12 frozen source путей (6 tracked + 6 new), full3177c087… относительно 06fffff. Контроллер обновляет plan/handoff. 429 прежних untracked записей сохраняются |
+| Коммит реализации | HEAD `96ecf4cda00846369c2a2db86ec0c82abf5015a6`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c |
+| Незакоммиченные изменения | T7A2: 8 source путей (4 tracked + 4 new), итоговый patch9b3f4f17… принят обоими ревьюерами. Контроллер сохраняет reviews/plan/handoff. 429 прежних untracked записей сохраняются |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0–T4 и все перечисленные закоммиченные партии T5 приняты. Открытых Critical/Important этих партий нет; Minor — в `final-review-queue.md` |
-| Следующий точный шаг | Scoped commit 12 source + reviews/plan/handoff после сверки task-7a1-controller-manifest-fix1.json. Оба независимых gate приняты. Затем GO T7A2 по task-7a2-implementation-scope.md с учётом lossless UTF-8 probe; исходники A2 пока не менялись |
+| Следующий точный шаг | Закоммитить ровно 8 проверенных source + reviews/plan/handoff T7A2, записать SHA. Затем GO original Sol `/root/t7b_result_implementation` по task-7b-implementation-scope.md и обновлённому preflight; actual source всегда unknown/no observedSha256, не выдумывать применимость. T7A положительное доказательство остаётся открытым |
 | Блокеры выполнения | Эксклюзивность П1/П2/П3 не подтверждена; WebKit Linux не открывает native chooser; drawing SDK/DOM identity не подтверждены; для продуктового запуска нужен образ с актуальным кодом. Принуждение Chromium в 9 media specs исправлено в 446eab6 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -46,7 +46,7 @@
 | T5 Office Word/Slides | source accepted; product blocked | accepted round1 | accepted, EOF round2 | `c5297e7`; 12/12 contracts; 12 product not-run |
 | T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | `ad2ed86`; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
 | T6 Яндекс spike / gate | source committed; product blocked | accepted round2 | accepted round2 | 06fffff; final T6+env34/34; совместимость не установлена |
-| T7 Juxt и история результатов | A1 source accepted; A2 feasibility positive; B/C not-started | A1 accepted round1 | A1 accepted round1; Minor deferred | full3177c087…; fix Mac6pass/1skip; Linux6pass/1skip; neighbors38pass; Rosetta guest-main-unverified |
+| T7 Juxt и история результатов | A1 committed96ecf4c; A2 diagnostics accepted with proof blocker; B/C not-started | A2 fix1 accepted | A2 fix1 accepted | Hook удалён; native16pass/1skip/548, Docker4pass/107, typecheck0; full patch9b3f4f17; source unknown, revision.confirmed=null |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
 
 Допустимые статусы: not-started, in-progress, blocked, awaiting-review, done. У T5 вести отдельную строку на каждую партию. У T6 разделять завершение исследования и подтверждение полной совместимости. `done` допускается только при выполненных условиях соответствующей задачи.
@@ -363,3 +363,37 @@ Scope ruling explicit forB/C: A1 may record actualYandexpackageversion differing
 T7A1 fix round1/5 GO originalSol after bothformalreviews read: code4Important (registryroot/revision derivedafterrealpath; incoherentidentityfields; unredactedtimestamp/spec.id; livenesscheckbeforeasyncmetadata), spec2overlap plus staticabsoluteRosettatoken. Sourcebasea2ba904c; targetedRED/GREEN/currentaffectedrealprofiles needed, thenindependentscopedrereviews. MinorOS-timeoutdirectedcoverage deferredfinalqueue. A2scope ready/read, noA2sourceGO. Cleanfixturerevision cannotbeconfirmed ifobserver/helpers importedoutside cleanroot;429historicalentries preserved.
 
 T7A1 fix1 READY/frozen: full12paths66074bytes SHA3177c087cdd23b5f3ec102a904fb427da6d0a991f17bb0b7c74bee3aff4a163f; fix7paths44621bytes SHA540df4ecfa2bc3c6e17b244947ba6836284c60aac11dbe6f83995877d5449057. Controller read appendedreport/commands/results, verified12hashes/full+fixreverse/indexempty; manifest task-7a1-controller-manifest-fix1.json. RED4fail +phase3pass1fail; finalMac6pass1Linuxskip173, Linux6pass1Macskip149, Runner/env/T6 38pass590,type0. Sharedpureidentitycontract in browser-evidence added as12thpath; sourceA2notstarted. Originalindependentreviewers resumedscopedfix1; await task-7a1-{spec,code}-rereview-1.md, thenfixifrequiredor15pathsource+docscommit. Noactivecontainers/tests.
+
+T7A1 source complete 2026-11-30T18:10:47.447281+00:00: commit96ecf4cda00846369c2a2db86ec0c82abf5015a6 exact15paths (12reviewedsource+3controllerdocs), allhashes matched3177c087; trackedclean/indexempty/429historicalentries. Record task-7a1-commit.json. Both scopedrereviewsaccepted; independent spec7collectorcases+WebKit5pass2skip111, codeFirefoxcache5pass2skip92. All4Importantclosed; MinorOStimeoutdeferred. Source/revisionA1unknown,Rosettaguestunknown; no product/Juxt/push.
+
+Fresh Solhigh /root/t7a2_source_implementation GO A2 BASE96ecf4c, solewriter. Read approvedtask-7a2-implementation-scope.md andlosslessUTF8probe, updateexactpreeditpaths. NativecleanfixturecannotconfirmwholeRunnerrevisionwithoutsideimports; node_modulesversionalone notimmutablebytes. Dockerbuildmarker/overlayonlycandidate/null. Actualloaderhashsameworker/context independentofprocess; invalidUTF8/warmedprivatecache realtestsrequired. NoA2schema/publisher/campaign/Composechanges. Nextreceive task-7a2-report.md→freshindependentreviews→fixes→commit. Currentcontrollerplan/handoffmetadatauncommitted. RemainingT5namedstickersscopeREADY forlatersequentialparty, noGO.
+
+T7B read-only scope refresh delegated to /root/t7b_result_scope_refresh Astrahigh at96ecf4c whileA2solewriteractive. Focus localv2/legacyreader/classification/reportconsistency andcentralpreexternalbarriers; Cregistry/PATCH/campaignswitchlater. File task-7b-implementation-scope.md. No source/tests/externalcalls inprep.
+
+A2 pre-editbaseline96ecf4c verified429historical. Native dependencybyte provenance notestablished; currentorcleanfixturewithoutsideimports cannotpromoterevision. Writer willretainnull ratherthaninventmanifest. Stock Playwright request-context TestInfo boundary proposed for source-onlysyntheticfixture(no requests), regularbrowsercontexts stillindependentfacts; verifyrealpipeline inA2review.
+
+T7A2 meaningfulRED task-7a2-red.log reported0pass5fail: actualCLI baselinealreadyprovesdifferentworkerPIDs,A→diskB→retryB andprivatewarmedcache containingcompiledvariantA; failedmissingloadedsourcefacts asintended. Provider/collectorimplementationnowactive. NoA2acceptanceyet.
+
+T7Bscope guardruling: preserve priorT6 BunRunnerpretokenboundary; Composeenvfiledeliveryknown/documented, no wrappersecretredesignjustrediscovery. B boundedprechecks mustprotectunsupportedv2/invalidlegacy beforeowningBunpublicationtoken/RPC/mutations, andambiguouslegacycheckboxwrites; Cschema/PATCH/fullcampaignswitchlater. Askprecisepaths ifmorechangesessential, notunboundedCfrontload.
+
+Controller read complete task-7b-implementation-scope.md (46 long lines, SHAe128d4357736e9248583b7cace03a7b0327e442c86604e89c9765299b6c1be81). ReadyafterA2 acceptedAPI. B holds localv2/legacyreader/classifier andcentralBunpublisher/campaignprechecks; legacyhistoricaljournal/replay/digest/receiptbytepreservation withNOmoderncheckbox/status/dateupdates. v2publicationblockeduntilC beforeowningBuntoken/RPC/claims. Originalplan+setup/fullattemptfacts retainedbeforemerge. ActualYandextuple vscompatiblecatalog plusindependentprocess/source/revision, lonepassretry1 incomplete. HostComposeenvdeliveryexcluded; Cschema/PATCH/readback/strictcampaignswitchlater. NoBsourceGOyet.
+
+A2 invalidUTF8control found matchedBunonLoadundefined/null throws ratherthanstockdelegation. Controller permits boundedprequalification/resolution strategy, no namespace/import.meta/relativeimport changes silently, no replacementnormalization. Candidatevalidbytes maybecapturedbeforeload butwitnessonlywhenactualhookreturnscontent; driftunknown. Failedcallbackbehaviorpreserved.
+
+Controller read task-8-build-provenance-scope.md READY read-only. FutureT8 minimalDockerchain: exactGitarchive input→independentlycheckedprojectTreeSha/imagefrozeninstall→content-addressedactualcontainer inspect+readonlyroot/no-codeoverlays→boundedprivatehostreceipt and verifyExecutionRevision. TrustexistinglocalGit/Docker/tools, no signing/remoteattestation/hostile-root model. Mutabletag/ARG/envSHA/currentoverlaycannotconfirm; oldresultsunchanged. Thisneedsownsource/tests/reviews beforeuse, notimplemented/buildnotrun, doesnotfixRosettaguestidentity. A2/Bcontinuewithrevisionunknown.
+
+A2 reports5stockCLI/sourcechecksGREEN afteronResolvequalification preservesstockinvalidUTF8loader; separateBunprobe relativeimports/import.meta.url matchstock. NormalRunnerintegrationRED missingphasecachepolicy captured; wiringphase/provenanceboundariesnext. No finalA2report/reviewyet.
+
+A2 progress: normalRunner+source9pass412assertions; cleanGitcandidate remainsrevisionnull dueunverifieddependencybytes, helperdrift preserved asreasonwhileloadedsourceverified. ExplicitnativeChrome passed BOTH process/source correlated tosameattempt; samefilequeryaliasambiguity preservesstockfinish. Finaltypecheck/Docker c3overlaycheck inprogress; patch/manifestnotyetreviewready. NoA2acceptance/commit.
+
+T7A2 DONE_WITH_CONCERNS sourcefrozen9paths SHA58cbbd094b22e4200b5684f9ccbbe64ffea0309941f43ee26cafbe11ef93974a; controllerreadcompletefinalreport/manifest andverified9sizeshashes/reverse/indexempty, savedtask-7a2-controller-manifest.json. Exactnativesource9pass1Docker-onlyskip106; oldcombined11pass428 before2test-onlyadditionsruntimeunchanged; neighbors42pass3optskip393,type0,allDiscovery1428/357.
+
+UNRESOLVED frozenDockerfull task-7a2-docker-final.log:8nonbrowsercasespass,lastChromiumnoresult; at1m54 onlyinit+Bunparent,noCLI/browser,causeunknown. Handle81401 exit137 afterownedcontainerd92ab5530510 stop-t3; isolatedsameChromium handle97439 exit0 1pass7asserts DOES NOT erasehang. task-7a2-docker-cleanup.log confirmsbothcontainersremoved,noactivehandles. PriorfullDocker7pass1skip97 remainshistoricalseparate. NofullfrozenDockerGREENclaim.
+
+Fresh Astrahigh /root/t7a2_spec_review and /root/t7a2_code_review reviewingfrozenpatch, codeexplicitlyownsindependenthangassessment. Originalwriteridle. FutureSol /root/t7b_result_implementation read-onlypreflight(task-7b-preflight.md), noGO/source/tests. NextreceiveA2reviews→fixloopifImportant→commit;BonlyafteracceptedA2. RevisionfullbuildunknownseparatelimitT8scopeREADY, no fakeconfirmation.
+
+A2 both independentformalreviews read: task-7a2-spec-review.md +task-7a2-code-review.md, oneoverlappingImportant. Real sameworker reload afterdiskA→B and ownrequire.cacheeviction: stockrequire/importfile/importquery allB/pass vsproviderA/fail. Existingwarmalias onlyresolve notsecondload; onLoadclosure retainsfirstcontents afterwitnessinvalidated. OriginalwriterGO fixround1/5 afterfix-loopread; requirepermanentreloadregression incllateinvalidUTF8/missingfile, preservedoutcome/identity, no globalpluginwipe/lossynormalization/newnamespace. Iftransparentproviderinfeasible reportunknownfallbackforcontrollerruling. Sourcebase58cbbd09,noacceptedA2commit.
+
+Code reviewer independently reran exactfullDocker with96s hostbound/processpoll:9pass1native-onlyskip107assertions,35.06s exit0, task-7a2-code-review-docker.log. Original137/causeunknownretained, no rootcauseclaim; no additionalCritical/Important/Minorbesidesreload. Spec repeated8pass2optskip100 andtworeloadcontrols; plainnocontexttesthasunknownsource (documentedlimitation).
+
+Controllerread task-7b-preflight.md: READYfutureSol /root/t7b_result_implementation. Earlycampaigninitialize maycapture/recoverqueuebeforelock; localresultadmissionbeforeinitialize, selectedsetrevalidationunderlockbeforecheckTables/intent/push, preservepublishedlegacyhistorybutnofreshGitclosure/registry. NoBGO untilA2acceptedcommit/finalAPIs.

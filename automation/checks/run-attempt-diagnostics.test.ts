@@ -14,7 +14,10 @@ test('selected Runner operations retain setup, every attempt and their private d
   const root = mkdtempSync(join(tmpdir(), 'r7-results-'));
   try {
     mkdirSync(join(root, 'automation'));
-    cpSync(join(project, 'package.json'), join(root, 'package.json'));
+    const home = join(root, 'home');
+    mkdirSync(home);
+    const system = { PATH: process.env.PATH, HOME: home, TMPDIR: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
+    for (const file of ['package.json', 'bun.lock']) cpSync(join(project, file), join(root, file));
     for (const part of ['runner', 'catalog', 'settings.env']) {
       cpSync(join(project, 'automation', part), join(root, 'automation', part), { recursive: true });
     }
@@ -51,12 +54,14 @@ test('selected Runner operations retain setup, every attempt and their private d
     `);
     writeFileSync(join(root, 'global-setup.ts'), `
       import { savePreparedState } from './automation/runner/accounts';
+      import { appendFileSync } from 'node:fs';
       export default async () => {
         if (process.env.BASE_URL.endsWith(':9')) process.exit(17);
         if (process.env.BASE_URL.endsWith(':10')) { process.stdout.write('{oops'); process.stderr.write('echo SM'); process.exit(18); }
         if (process.env.BASE_URL.endsWith(':11')) process.kill(process.ppid, 'SIGINT');
         if (process.env.BASE_URL.endsWith(':16')) process.kill(process.ppid, 'SIGTERM');
         const port = new URL(process.env.BASE_URL).port;
+        if (port === '21') appendFileSync(import.meta.path, '// fixture dependency drift\\n');
         if (!['12', '13', '14', '15', '19'].includes(port)) return;
         const setupOnly=process.argv.includes('--project=setup-chromium');
         if (setupOnly) await savePreparedState({ storageState: async () => ({
@@ -137,7 +142,19 @@ test('selected Runner operations retain setup, every attempt and their private d
         import { dirname } from 'node:path';
         import { withTestCleanup } from '../../../automation/runner/test-cleanup';
         import { savePreparedState } from '../../../automation/runner/accounts';
-        test('${id} Fixture', { tag: ['@${role === 'setup' ? 'smoke' : role}', '@accounts-${id === 'SM-0002' ? 2 : 1}'] }, async ({}, info) => { ${body} });
+        const boundaryControl = ['20', '21'].includes(new URL(process.env.BASE_URL).port);
+        const tags = { tag: ['@${role === 'setup' ? 'smoke' : role}', '@accounts-${id === 'SM-0002' ? 2 : 1}'] };
+        const body = async info => { ${body} };
+        if (boundaryControl) {
+          test('${id} Fixture', tags, async ({ request }, info) => {
+            if (!request || process.env.R7_ATTEMPT_SOURCE || process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH !== undefined) {
+              throw Error('unexpected custom source loader setting in the Playwright phase');
+            }
+            await body(info);
+          });
+        } else {
+          test('${id} Fixture', tags, async ({}, info) => { await body(info); });
+        }
       `);
       entry.sourceSha256 = createHash('sha256').update(readFileSync(target)).digest('hex');
     }
@@ -148,7 +165,7 @@ test('selected Runner operations retain setup, every attempt and their private d
       const cancelled = Bun.spawnSync([process.execPath, '--no-env-file', 'fixture-run.ts',
         mode, '--browsers', 'chromium', '--ids', 'SM-0001'], {
         cwd: root, timeout: 20_000,
-        env: { PATH: process.env.PATH, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}` },
+        env: { ...system, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}` },
       });
       const output = cancelled.stdout.toString() + cancelled.stderr.toString();
       expect(cancelled.exitCode, output).toBe(code);
@@ -156,8 +173,8 @@ test('selected Runner operations retain setup, every attempt and their private d
       expect(existsSync(runs)).toBe(false);
     }
     const operations = new Set<string>();
-    function run(port: number, code: number, prepared = true, buildRevision = revision, ids = ['SM-0001'], browsers = 'chromium') {
-      const env = { PATH: process.env.PATH, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}`,
+    function run(port: number, code: number, prepared = true, buildRevision = revision, ids = ['SM-0001'], browsers = 'chromium', expectedRevision: string | null = null) {
+      const env = { ...system, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}`,
         R7_BUILD_REVISION: buildRevision, CORP_LOGIN_HOST: '127.0.0.1',
         R7_USER1_LOGIN: 'fixture-user', R7_USER1_PASSWORD: 'SM', ...(prepared ? { R7_USER1_FULL_NAME: 'Fixture Person' } : {}) };
       const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'fixture-run.ts', '--local', '--browsers', browsers, '--ids', ids.join(',')],
@@ -175,7 +192,7 @@ test('selected Runner operations retain setup, every attempt and their private d
       expect(dirs[0]).toEndWith(saved.operationId);
       expect(report).toContain(saved.operationId);
       expect(output + json + report).not.toContain('echo SM');
-      expect(saved).toMatchObject({ codeRevision: null, expectedProductIds: ids, setupId: 'SM-0000',
+      expect(saved).toMatchObject({ codeRevision: expectedRevision, expectedProductIds: ids, setupId: 'SM-0000',
         published: false, docId: 0, journal: '' });
       return { dir, saved, report, setup: saved.tests['SM-0000']['setup-chromium'], product: saved.tests[ids[0]].chromium };
     }
@@ -199,6 +216,37 @@ test('selected Runner operations retain setup, every attempt and their private d
     }
     expect(success.saved).not.toHaveProperty('schemaVersion');
     expect(readdirSync(join(success.dir,'phases')).filter(name=>name.endsWith('.json')).sort()).toEqual(['products-0001.json','setup-chromium.json']);
+
+    // Copy the runner and config into a clean Git root. Its symlinked Playwright
+    // packages still lack byte provenance, even at a stable tracked HEAD.
+    writeFileSync(join(root, '.gitignore'), '/node_modules\n/automation/snapshots\n/home\n/private\n');
+    const git = (...args: string[]) => {
+      const child = Bun.spawnSync(['git', ...args], { cwd: root, env: { ...system, LC_ALL: 'C' } });
+      expect(child.exitCode, child.stderr.toString()).toBe(0);
+      return child.stdout.toString().trim();
+    };
+    git('init', '-q');
+    git('add', '--', '.gitignore', 'package.json', 'bun.lock', 'playwright.config.ts',
+      'automation/runner', 'automation/catalog', 'automation/settings.env', 'fixture-run.ts', 'global-setup.ts', 'tests/web-pc');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Synthetic Runner fixture');
+    const head = git('rev-parse', 'HEAD');
+    expect(git('status', '--porcelain')).toBe('');
+
+    for (const [port, revisionReason] of [[20, 'revision-dependencies-unverified'], [21, 'revision-drift']] as const) {
+      const boundaryRun = run(port, 0, true, revision, ['SM-0001'], 'chromium', head);
+      for (const [phase, caseId] of [['products-0001', 'SM-0001'], ['setup-chromium', 'SM-0000']]) {
+        const entry = catalog.tests.find(record => record.id === caseId)!;
+        const raw = readFileSync(join(boundaryRun.dir, 'phases', phase + '.json'), 'utf8');
+        expect(JSON.parse(raw).attemptFacts).toMatchObject([{ caseId, source: {
+          status: 'unknown', expectedSha256: entry.sourceSha256, reason: 'source-loader-unavailable',
+        }, revision: { candidate: head, confirmed: null, reason: revisionReason } }]);
+        expect(raw).not.toContain('loadedSha256');
+        expect(raw).not.toContain('observedSha256');
+        expect(raw).not.toContain('R7_ATTEMPT_SOURCE');
+        expect(raw).not.toContain(root);
+      }
+    }
+    expect(git('status', '--porcelain')).toBe('M global-setup.ts');
 
     const unsafe = run(19, 0);
     expect(unsafe.product.status).toBe('passed');

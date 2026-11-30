@@ -6,13 +6,13 @@ import type { JSONReport, JSONReportSpec, JSONReportSuite, JSONReportTest, JSONR
 import { readCurrentSnapshot } from './backup';
 import { redact, redactTestTitle } from './env';
 import type { FirstFailure } from './failure-reporter';
-import { browserNames } from './selection';
+import { isKnownProjectName, isSetupProjectName } from './selection';
 import type { PreparationFact } from './preparation';
 import { CLEANUP_FAILURE } from './test-cleanup';
 
 type TestPair = { id: string; project: string; file: string };
 type Plan = {
-  setupId: 'SM-0000'; setupFile: string; expected: TestPair[]; expectedProductIds: string[]; browsers: string[];
+  setupId: 'SM-0000'; setupFile: string; setupProjects?: readonly string[]; expected: TestPair[]; expectedProductIds: string[]; browsers: string[];
 };
 type AttemptStatus = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted';
 type PairStatus = AttemptStatus | 'blocked' | 'missing';
@@ -215,7 +215,11 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     id: /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0] ?? null,
     file: spec.file, project: test.projectName, title: spec.title, test,
   })));
-  const expected = [{ id: plan.setupId, file: plan.setupFile, project: 'setup' }, ...plan.expected];
+  const setupProjects = plan.setupProjects ?? ['setup'];
+  const expected = [
+    ...setupProjects.map(project => ({ id: plan.setupId, file: plan.setupFile, project })),
+    ...plan.expected,
+  ];
   const claimed = new Set<typeof actual[number]>();
   const planned = expected.map(pair => {
     const matches = actual.filter(item => item.id === pair.id && item.file === pair.file && item.project === pair.project);
@@ -239,8 +243,10 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
 
   for (const [pairIndex, item] of assessments.entries()) {
     const { id, file, project, match, duplicate } = item;
-    const role = id === plan.setupId && project === 'setup' ? 'setup' : 'product';
-    const projectLabel = project === 'setup' || browserNames.some(name => name === project) ? project : redact(project);
+    const role = id === plan.setupId && isSetupProjectName(project) ? 'setup' : 'product';
+    const projectLabel = isKnownProjectName(project) ? project : redact(project);
+    const setupProject = plan.setupProjects ? `setup-${project}` : 'setup';
+    const setupStatus = tests[plan.setupId]?.[setupProject]?.status;
     const fileLabel = item.planned ? file : redact(file);
     const title = match ? redactTestTitle(match.title) : id ?? '';
     const observed = match?.test.results.filter(result => result.workerIndex >= 0) ?? [];
@@ -270,7 +276,7 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     } else if (!final && id && input.blocked?.has(id)) {
       status = 'blocked';
       reason = input.blocked.get(id);
-    } else if (!final && role === 'product' && ['failed', 'timedOut', 'skipped'].includes(tests[plan.setupId].setup.status)) {
+    } else if (!final && role === 'product' && setupStatus && ['failed', 'timedOut', 'skipped'].includes(setupStatus)) {
       status = 'blocked';
       reason = `Подготовка ${plan.setupId} не прошла.`;
     } else if (!final && skipped) {

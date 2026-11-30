@@ -1,10 +1,16 @@
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { baseUrl } from './automation/runner/env';
-import { accountStatePath } from './automation/runner/accounts';
+import { browserProfile } from './automation/runner/browsers';
+import { baseUrl, ROOT } from './automation/runner/env';
+import { browserProjectIds, setupProjectName } from './automation/runner/selection';
 
-const storageState = accountStatePath(1);
 const smokeFiles = /(?:^|\/)tests\/web-pc\/smoke\/SM-\d{4}-[^/]+\.spec\.ts$/;
 const regressionFiles = /(?:^|\/)tests\/web-pc\/regress\/RG-\d{4}-[^/]+\.spec\.ts$/;
+const setupFile = /(?:^|\/)tests\/web-pc\/setup\/SM-0000-[^/]+\.setup\.ts$/;
+const desktopDevices = {
+  chromium: 'Desktop Chrome', firefox: 'Desktop Firefox', webkit: 'Desktop Safari',
+};
+
 export default defineConfig({
   testDir: './tests/web-pc',
   workers: 1,
@@ -21,36 +27,21 @@ export default defineConfig({
     trace: 'off',
     video: 'off',
   },
-  projects: [
-    // The dependency always gets its own match. Product selection cannot filter it out.
-    { name: 'setup', testMatch: /(?:^|\/)tests\/web-pc\/setup\/SM-0000-[^/]+\.setup\.ts$/, use: { ...devices['Desktop Chrome'] } },
-    {
-      name: 'chromium',
-      testMatch: [smokeFiles, regressionFiles],
-      grep: /@smoke|@regress/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState },
-    },
-    {
-      name: 'firefox',
-      testMatch: smokeFiles,
-      grep: /@smoke/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Firefox'], storageState },
-    },
-    {
-      name: 'webkit',
-      testMatch: smokeFiles,
-      grep: /@smoke/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Safari'], storageState },
-    },
-    {
-      name: 'msedge',
-      testMatch: smokeFiles,
-      grep: /@smoke/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Edge'], channel: 'msedge', storageState },
-    },
-  ],
+  projects: browserProjectIds.flatMap(id => {
+    const profile = browserProfile(id, process.env);
+    const setup = setupProjectName(id);
+    const use = {
+      ...devices[id === 'edge' ? 'Desktop Edge' : desktopDevices[profile.engine]],
+      browserName: profile.engine,
+      channel: profile.channel,
+      ...(profile.executablePath && { launchOptions: { executablePath: profile.executablePath } }),
+    };
+    return [
+      { name: setup, default: false, testMatch: setupFile, use },
+      {
+        name: id, default: id === 'chrome', testMatch: [smokeFiles, regressionFiles], grep: /@smoke|@regress/,
+        dependencies: [setup], use: { ...use, storageState: join(ROOT, 'private', 'auth', id, '1.json') },
+      },
+    ];
+  }),
 });

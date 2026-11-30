@@ -10,6 +10,9 @@ import { selectProductIds } from '../runner/selection';
 test('Playwright discovers the registered product IDs, with setup as a separate role', async () => {
   const catalog = await loadProductCatalog();
   expect(selectProductIds(catalog, {}).sort()).toEqual(webPcTests.filter(test => test.role !== 'setup').map(test => test.id).sort());
+  for (const item of catalog) {
+    expect([...item.projects].sort()).toEqual(['chrome', 'chromium', 'edge', 'firefox', 'webkit', 'yandex']);
+  }
   expect(selectProductIds(catalog, { grep: /SM-0001 / })).toEqual(['SM-0001']);
   expect(selectProductIds(catalog, { only: 'smoke' }).sort()).toEqual(webPcTests.filter(test => test.role === 'smoke').map(test => test.id).sort());
   expect(selectProductIds(catalog, { ids: ['SM-0003', 'SM-0001', 'SM-0003'] })).toEqual(['SM-0001', 'SM-0003']);
@@ -21,6 +24,7 @@ test('Playwright discovers the registered product IDs, with setup as a separate 
     setupId: 'SM-0000',
     expected: [{ id: 'SM-0001', project: 'firefox' }],
     browsers: ['firefox'],
+    setupProjects: ['setup-firefox'],
     additionalAccounts: [],
   });
 });
@@ -33,18 +37,23 @@ test('empty selection and duplicate product IDs are errors', () => {
   expect(selectProductIds([item], { grep: /@smoke/g })).toEqual(['SM-0001']);
 });
 
-test('multi-account tests and regress use the required accounts and project', () => {
+test('plan sorts case IDs before preserving deduplicated browser order', () => {
   const catalog = [
-    { ...item, tags: ['@smoke', '@accounts-2'], projects: ['chromium', 'webkit'] },
-    { id: 'RG-0001', title: 'RG-0001 Example', tags: ['@regress', '@accounts-3'], file: 'regress/RG-0001-fixture.spec.ts', projects: ['chromium'] },
+    { id: 'RG-0001', title: 'RG-0001 Example', tags: ['@regress', '@accounts-3'], file: 'regress/RG-0001-fixture.spec.ts', projects: ['webkit', 'firefox'] },
+    { ...item, tags: ['@smoke', '@accounts-2'], projects: ['webkit', 'firefox'] },
   ];
-  expect(makeRunPlan(catalog, { browsers: ['webkit'] })).toMatchObject({
-    browsers: ['webkit', 'chromium'],
-    expected: [{ id: 'SM-0001', project: 'webkit' }, { id: 'RG-0001', project: 'chromium' }],
+  expect(makeRunPlan(catalog, { browsers: ['webkit', 'firefox', 'webkit'], ids: ['RG-0001', 'SM-0001', 'RG-0001'] })).toMatchObject({
+    browsers: ['webkit', 'firefox'],
+    expectedProductIds: ['SM-0001', 'RG-0001'],
+    expected: [
+      { id: 'SM-0001', project: 'webkit' }, { id: 'SM-0001', project: 'firefox' },
+      { id: 'RG-0001', project: 'webkit' }, { id: 'RG-0001', project: 'firefox' },
+    ],
     additionalAccounts: [2, 3],
+    accountCounts: { 'SM-0001': 2, 'RG-0001': 3 },
   });
   expect(makeRunPlan(catalog, { browsers: ['webkit'], only: 'smoke' }).additionalAccounts).toEqual([2]);
-  expect(() => makeRunPlan([{ ...catalog[0], tags: ['@smoke', '@accounts-4'] }], { browsers: ['webkit'] })).toThrow('@accounts-N');
+  expect(() => makeRunPlan([{ ...catalog[1], tags: ['@smoke', '@accounts-4'] }], { browsers: ['webkit'] })).toThrow('@accounts-N');
 });
 
 test('Runner rejects an author case that disappeared from real Playwright discovery', () => {

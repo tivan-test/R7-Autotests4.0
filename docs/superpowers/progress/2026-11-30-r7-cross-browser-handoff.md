@@ -13,19 +13,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T1 принят; следующий шаг T2 — проекты и планирование |
+| Этап | T2 принят; следующий шаг T3 — браузерные сессии П1/П2/П3 |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | T0 docs `4a2915e`; продуктовых коммитов ещё нет |
+| Коммит реализации | T0 `4a2915e`; T1 `1bc2e12` |
 | Изменённый продуктовый код | Реестр browsers.ts и совместимый реэкспорт selection.ts; продуктовые сценарии не менялись |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0 baseline/data ACCEPT; продуктовый код ещё не написан |
-| Следующий точный шаг | T2: разрешить исполнителю изменения после T1 commit; выполнить RED тест планирования |
+| Следующий точный шаг | T3: после T2 commit дать GO исполнителю по task-3-scope.md, начать с RED контрактов browser/account state |
 | Блокеры выполнения | Product environment/accounts ещё не проверены; native service checks показывают clipboard-сбой, итог ожидается |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -35,8 +35,8 @@
 | Задача | Реализация | Spec-review | Code-review | Доказательство/коммит |
 |---|---|---|---|---|
 | T0 Baseline, inventory, критерии | done | accepted | n/a: документы | `4a2915e`; reviews.md |
-| T1 Реестр браузеров | done | accepted | accepted | feat: define explicit browser profiles and aliases; reviews.md |
-| T2 Projects и выбор пар | not-started | not-started | not-started | — |
+| T1 Реестр браузеров | done | accepted | accepted | `1bc2e12`; reviews.md |
+| T2 Projects и выбор пар | done | accepted | accepted | feat: plan selected cases across browser projects; reviews.md |
 | T3 Аккаунты и сессии | not-started | not-started | not-started | — |
 | T4 Среды и preflight | not-started | not-started | not-started | — |
 | T5 Партии адаптации сценариев | not-started | not-started | not-started | — |
@@ -131,3 +131,17 @@ T1 started after T0 commit `4a2915e`. Agent `/root/t1_implementation`, model gpt
 ## T1 closeout
 
 Spec-review accepted after one wording correction; independent code-review approved, no blocker. Registry tests 3 pass / 19 assertions, typecheck/lint pass. Full current-checkout suite 282 pass, 4 skip, 2 fail, 1 error, same T0 clipboard/shared-browser failures. No product/browser launch evidence claimed. Temporary legacy project bridge documented for T2/T7 migration. Commit subject `feat: define explicit browser profiles and aliases`. Next implementer `/root/t2_implementation` (Sol high), read-only scope analysis pending GO.
+
+T2 GO sent, BASE `1bc2e12`, agent `/root/t2_implementation` (Sol high). Extra minimal approved integration files: preparation.ts, run-result.ts, run-attempt-diagnostics.test.ts, catalog-growth.test.ts. Report task-2-report.md in SDD workspace. No product runs or publication allowed until corresponding readiness steps; local synthetic checks only. Host inventory saved privately: macOS 15.7.7 arm64, Chrome/Edge app metadata present, standard Yandex.app absent; no launch/identity/compatibility evidence. Docker daemon linux/aarch64.
+
+## Active checkpoint 2026-11-30T11:17:06.559158+00:00
+
+HEAD `1bc2e12`. T2 RED recorded by `/root/t2_implementation`: 2 pass / 8 fail across two files; expected old Chromium forcing, setup-only rejection and CLI filtering defects. Agent is implementing exact scoped changes and isolating invalid CLI tests from private run history. One self-created local incomplete receipt from RED had no login/product/publication and is being removed only by its creating test; no other run history touched. `/root/t3_implementation` is read-only, preparing exact T3 call sites against stable HEAD; it has no permission to edit or run tests until T2 closes. Controller owns plan/handoff/reviews. Next: await task-2-report.md and test results, independent spec-review then code-review, fix findings, commit T2. Do not treat current uncommitted T2 files as reviewed.
+
+## T2 review checkpoint 2026-11-30T11:22:35.966249+00:00
+
+Uncommitted T2 code stable at report task-2-report.md; review diff task-2-review.diff versus 1bc2e12. Focused GREEN 10 pass / 464 assertions, typecheck 0. Actual source CLI --list with empty environment and absent binary store: all 1424 product + 4 setup, regress 984 + 4, smoke 440 + 4; no Chromium in core all. Alias order and two-browser setup-only verified. Full service suite session 66737 still running under implementer ownership. `/root/t2_spec_review` (Astra high) reviewing; separate code review follows. `/root/t3_implementation` completed read-only scope task-3-scope.md and is idle awaiting GO. No product or Juxt changes. Next: collect suite/spec report, fix and re-review findings, independent code review, T2 commit.
+
+## T2 closeout 2026-11-30T11:39:33.158992+00:00
+
+T2 accepted by independent spec and code reviewers after fixes for ordered --list and outside-plan setup role. Supported Playwright default flag now makes direct default Chrome; wildcard internal discovery still checks all six profiles and unexpected projects. Full service run before scoped fixes: 290 pass / 4 skip / 2 fail / 1 error (same baseline failures). Final scoped covering checks 44 pass / 800 assertions, typecheck 0, native lists and real no-browser synthetic worker checks pass. Product login, binary identity and publication remain unverified future stages. T3 scope is ready at task-3-scope.md; actual product pair order must remain RunPlan.expected, browser-scoped live health required after switching, single expiry receipt contract preserved. No active test processes.

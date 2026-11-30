@@ -124,13 +124,14 @@ test('the extended Runner plan contains exact ID/project/file pairs and the real
   expect(result.code, result.output).toBe(0);
   expect(JSON.parse(result.output)).toEqual([
     { id: 'SM-0029', project: 'firefox', file: 'smoke/SM-0029-fixture.spec.ts' },
-    { id: 'RG-0050', project: 'chromium', file: 'regress/RG-0050-fixture.spec.ts' },
+    { id: 'RG-0050', project: 'firefox', file: 'regress/RG-0050-fixture.spec.ts' },
   ]);
   const selected = run('automation/runner/run.ts', '--local', '--list', '--ids', 'SM-0029,RG-0050', '--browsers', 'firefox');
   expect(selected.code, selected.output).toBe(0);
   expect(selected.output).toContain('Total: 3 tests in 3 files');
-  expect(selected.output).toContain('SM-0029-fixture.spec.ts');
-  expect(selected.output).toContain('RG-0050-fixture.spec.ts');
+  expect(selected.output).toMatch(/\[setup-firefox\].*SM-0000-/);
+  expect(selected.output).toMatch(/\[firefox\].*SM-0029-fixture.spec.ts/);
+  expect(selected.output).toMatch(/\[firefox\].*RG-0050-fixture.spec.ts/);
   expect(selected.output).not.toContain('SM-0002-calls');
   expect(readFileSync(join(fixture, 'automation/catalog/web-pc.json'), 'utf8')).toBe(JSON.stringify(catalog));
 }, 30_000);
@@ -343,18 +344,22 @@ test('an unexpected discovered ID inside a registered file rejects full and sele
   }
 });
 
-test.each(['extra', 'missing'])('the Runner rejects a discovered %s browser project before selecting valid IDs', problem => {
+test.each([
+  ['extra product', "[...cfg.projects, { ...cfg.projects.find(p => p.name === 'chromium'), name: 'extra-browser' }]", 'extra-browser'],
+  ['missing product', "cfg.projects.filter(p => p.name !== 'webkit')", 'webkit'],
+  ['extra setup', "[...cfg.projects, { ...cfg.projects.find(p => p.name === 'setup-chromium'), name: 'setup-extra' }]", 'setup-extra'],
+  ['missing setup', "cfg.projects.filter(p => p.name !== 'setup-webkit').map(p => p.name === 'webkit' ? { ...p, dependencies: [] } : p)", 'setup-webkit'],
+])('the Runner rejects a discovered %s project before selecting valid IDs', (problem, projects, projectName) => {
   const configFile = join(fixture, 'playwright.config.ts');
   const originalConfig = readFileSync(configFile, 'utf8');
   const baseFile = join(fixture, 'base.config.ts');
   writeFileSync(baseFile, originalConfig);
-  const projects = problem === 'extra' ? "[...cfg.projects, { ...cfg.projects.find(p => p.name === 'chromium'), name: 'extra-browser' }]"
-    : "cfg.projects.filter(p => p.name !== 'webkit')";
   writeFileSync(configFile, `import cfg from './base.config'; export default { ...cfg, projects: ${projects} };`);
   try {
     const listed = run('automation/runner/run.ts', '--list', '--ids', 'SM-0001');
     expect(listed.code, listed.output).toBe(1);
-    expect(listed.output).toContain(problem === 'extra' ? 'extra-browser' : 'webkit');
+    expect(listed.output).toContain(projectName);
+    if (problem.endsWith('setup')) expect(listed.output).toContain('SM-0000');
   } finally {
     writeFileSync(configFile, originalConfig);
     rmSync(baseFile);

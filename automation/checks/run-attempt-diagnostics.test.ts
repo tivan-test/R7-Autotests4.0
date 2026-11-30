@@ -24,8 +24,10 @@ test('selected Runner operations retain setup, every attempt and their private d
     symlinkSync(join(project, 'automation/snapshots'), join(root, 'automation/snapshots'), 'dir');
     writeFileSync(join(root, 'playwright.config.ts'), `
       export default { testDir: './tests/web-pc', globalSetup: './global-setup.ts', projects: [
-        { name: 'setup', testMatch: /\\.setup\\.ts/ },
-        ...['chromium', 'firefox', 'webkit', 'msedge'].map(name => ({ name, testMatch: /\\.spec\\.ts$/, dependencies: ['setup'] })),
+        ...['chrome', 'edge', 'firefox', 'webkit', 'yandex', 'chromium'].flatMap(name => [
+          { name: 'setup-' + name, testMatch: /\\.setup\\.ts$/ },
+          { name, testMatch: /\\.spec\\.ts$/, dependencies: ['setup-' + name] },
+        ]),
       ] };
     `);
     writeFileSync(join(root, 'global-setup.ts'), `
@@ -35,13 +37,13 @@ test('selected Runner operations retain setup, every attempt and their private d
         if (process.env.BASE_URL.endsWith(':11')) process.kill(process.ppid, 'SIGINT');
         const port = new URL(process.env.BASE_URL).port;
         if (!['12', '13', '14', '15'].includes(port)) return;
-        const setupOnly=process.argv.includes('--project=setup');
+        const setupOnly=process.argv.includes('--project=setup-chromium');
         if(setupOnly){require('node:fs').mkdirSync('private/auth',{recursive:true});require('node:fs').writeFileSync('private/auth/user1.json',JSON.stringify({cookies:[{name:'team-at',value:'fixture',domain:'127.0.0.1',path:'/',secure:false,expires:Date.now()/1000+900}],origins:[]}));}
         const attempt = { workerIndex: 0, retry: 0, status: 'passed', duration: 1,
           startTime: '2026-11-24T08:00:00.000Z', annotations: [], attachments: [], errors: [] };
         const spec = (title, file, projectName, extra = {}) => ({ title, file,
           tests: [{ projectName, annotations: [], expectedStatus: 'passed', results: [{ ...attempt, ...extra }] }] });
-        const setup = spec('SM-0000 Fixture', 'setup/SM-0000-login.setup.ts', 'setup');
+        const setup = spec('SM-0000 Fixture', 'setup/SM-0000-login.setup.ts', 'setup-chromium');
         const file = 'smoke/SM-0001-chats-section.spec.ts';
         const product = spec('SM-0001 Fixture', file, 'chromium', port === '12' ?
           { steps: [{ title: 'outer', error: {}, steps: [null] }] } :
@@ -106,7 +108,7 @@ test('selected Runner operations retain setup, every attempt and their private d
       const env = { PATH: process.env.PATH, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}`,
         R7_BUILD_REVISION: buildRevision, CORP_LOGIN_HOST: '127.0.0.1',
         R7_USER1_LOGIN: 'fixture-user', R7_USER1_PASSWORD: 'SM', ...(prepared ? { R7_USER1_FULL_NAME: 'Fixture Person' } : {}) };
-      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts', '--local', '--ids', ids.join(',')],
+      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts', '--local', '--browsers', 'chromium', '--ids', ids.join(',')],
         { cwd: root, env, timeout: 20_000 });
       const output = proc.stdout.toString() + proc.stderr.toString();
       expect(proc.exitCode, output).toBe(code);
@@ -122,7 +124,7 @@ test('selected Runner operations retain setup, every attempt and their private d
       expect(output + json + report).not.toContain('echo SM');
       expect(saved).toMatchObject({ codeRevision: buildRevision || null, expectedProductIds: ids, setupId: 'SM-0000',
         published: false, docId: 0, journal: '' });
-      return { dir, saved, report, setup: saved.tests['SM-0000'].setup, product: saved.tests[ids[0]].chromium };
+      return { dir, saved, report, setup: saved.tests['SM-0000']['setup-chromium'], product: saved.tests[ids[0]].chromium };
     }
 
     const success = run(2, 0);
@@ -188,7 +190,7 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(earlyFailure.saved.playwrightExitCode).toBe(1);
     expect(earlyFailure.saved.tests['SM-0001'].chromium.status).toBe('failed');
     expect(earlyFailure.saved.tests['SM-0003'].chromium.status).toBe('passed');
-    expect(earlyFailure.saved.tests['SM-0000'].setup.attempts).toHaveLength(1);
+    expect(earlyFailure.saved.tests['SM-0000']['setup-chromium'].attempts).toHaveLength(1);
     for(const attachment of earlyFailure.saved.tests['SM-0001'].chromium.attempts[0].artifacts)
       expect(readFileSync(join(earlyFailure.dir,attachment)).length).toBeGreaterThan(0);
     expect(readdirSync(join(earlyFailure.dir,'phases')).filter(name=>name.endsWith('.json')).sort())
@@ -294,4 +296,37 @@ test('an interruption before the configured retry does not publish a final failu
   expect(result.tests['SM-0001'].chromium.attempts[0].status).toBe('failed');
   expect(result.executedProductIds).toEqual(['SM-0001']);
   expect(completedRows(result)).toEqual([]);
+});
+
+test('observed setup projects outside the plan keep their setup role and retry evidence', async () => {
+  const setupFile = 'setup/SM-0000-login.setup.ts';
+  const passed = { workerIndex: 0, retry: 0, status: 'passed', duration: 1,
+    startTime: '2026-11-24T08:00:00.000Z', annotations: [], attachments: [], errors: [] };
+  const failed = { ...passed, status: 'failed', error: { message: 'first setup attempt failed' } };
+  const report = parsePlaywrightReport(JSON.stringify({ errors: [], suites: [{ specs: [{
+    file: setupFile, title: 'SM-0000 Fixture', tests: [
+      { projectName: 'setup-chrome', annotations: [], expectedStatus: 'passed', results: [passed] },
+      { projectName: 'setup-edge', annotations: [], expectedStatus: 'passed', results: [failed, { ...passed, retry: 1 }] },
+      { projectName: 'setup', annotations: [], expectedStatus: 'passed', results: [passed] },
+    ],
+  }] }] }));
+  const { result } = await buildRunResult({
+    plan: { setupId: 'SM-0000', setupFile, setupProjects: ['setup-chrome'],
+      expectedProductIds: [], browsers: ['chrome'], expected: [] },
+    startedAt: new Date(passed.startTime), runDir: '/unused', operationId: 'fixture',
+    report, stand: null, finished: true, playwrightExitCode: 0, signal: null, diagnostics: [], failures: [],
+  });
+
+  expect(result.executedProductIds).toEqual([]);
+  expect(result.tests['SM-0000']['setup-chrome']).toMatchObject({ role: 'setup', status: 'passed' });
+  expect(result.tests['SM-0000']['setup-edge']).toMatchObject({
+    role: 'setup', outsidePlan: true, status: 'passed', flaky: true,
+    attempts: [
+      { number: 1, status: 'failed', error: 'first setup attempt failed' },
+      { number: 2, status: 'passed' },
+    ],
+  });
+  expect(result.tests['SM-0000'].setup).toMatchObject({
+    role: 'setup', outsidePlan: true, status: 'passed', attempts: [{ number: 1, status: 'passed' }],
+  });
 });

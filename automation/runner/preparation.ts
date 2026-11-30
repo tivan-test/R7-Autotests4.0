@@ -1,8 +1,7 @@
 import type { AccountNumber } from './accounts';
 import { redact } from './env';
-import type { makeRunPlan } from './run';
+import type { RunPlan } from './planning';
 
-type Plan = ReturnType<typeof makeRunPlan>;
 type Env = Record<string, string>;
 export type PreparationFact = {
   role: 'П1' | 'П2' | 'П3' | 'RG-0179';
@@ -21,12 +20,12 @@ type Operations = {
   ready(role: AccountNumber): boolean;
   login(role: AccountNumber): Promise<void>;
   expiry(): Promise<{ readyAfter?: string }>;
-  products(pairs: Plan['expected'], env: Env): Promise<void>;
+  products(pairs: RunPlan['expected'], env: Env): Promise<void>;
 };
 export function preparationState() {
   return { blocked: new Map<string,string>(), preparation: [] as PreparationFact[] };
 }
-export async function executePreparedPlan(plan: Plan, ops: Operations, state = preparationState(), signal?: AbortSignal) {
+export async function executePreparedPlan(plan: RunPlan, ops: Operations, state = preparationState(), signal?: AbortSignal) {
   const { blocked, preparation } = state;
   const env: Env = {};
   const peerEnvironments = new Map<AccountNumber, Env>();
@@ -59,13 +58,13 @@ export async function executePreparedPlan(plan: Plan, ops: Operations, state = p
     } catch (error) {
       signal?.throwIfAborted();
       const reason = record(`П${role}`, step, error);
-      for (const [id, count] of plan.accountCounts) {
+      for (const [id, count] of Object.entries(plan.accountCounts)) {
         if (count >= role && !blocked.has(id)) blocked.set(id, reason);
       }
     }
   }
   const expiryId = 'RG-0179';
-  if (plan.accountCounts.has(expiryId) && !blocked.has(expiryId)) {
+  if (Object.hasOwn(plan.accountCounts, expiryId) && !blocked.has(expiryId)) {
     try {
       const { readyAfter } = await ops.expiry();
       if (readyAfter) {
@@ -78,12 +77,12 @@ export async function executePreparedPlan(plan: Plan, ops: Operations, state = p
   for (const [index, pair] of plan.expected.entries()) {
     signal?.throwIfAborted();
     if (blocked.has(pair.id)) continue;
-    const required = plan.accountCounts.get(pair.id)!;
+    const required = plan.accountCounts[pair.id];
     const roles = ([1, 2, 3] as const).filter(role => role <= required);
     const block = (role: AccountNumber, error: unknown) => {
         const reason = record(`П${role}`, 'Обновление сессии', error);
         for (const future of plan.expected.slice(index)) {
-          if (plan.accountCounts.get(future.id)! >= role && !blocked.has(future.id)) blocked.set(future.id, reason);
+          if (plan.accountCounts[future.id] >= role && !blocked.has(future.id)) blocked.set(future.id, reason);
         }
     };
     // Renewals are serialized. A slow later login may consume an earlier role's reserve.

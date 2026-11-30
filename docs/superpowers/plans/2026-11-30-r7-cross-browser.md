@@ -164,7 +164,7 @@ expect(browserProfile('yandex', {}).executablePath).toBe('/__r7_yandex_not_confi
 
 **Interfaces:** Consumes T1; Produces RunPlan/makeRunPlan. `run.ts` реэкспортирует makeRunPlan для существующих потребителей. `verifyRequiredDiscovery(catalog: readonly ProductTest[]): void` находится в planning.ts. Все шесть профилей объявляются для discovery; каждый имеет `setup-<BrowserId>` с единственным SM-0000. Продуктовые проекты используют одинаковый testMatch для smoke и regress.
 
-- [ ] Написать `regress uses requested browsers only`, `setup is per selected browser`, `invalid filters fail before preparation`; расширить текущий fixture `runner-selection.test.ts`:
+- [x] Написать `regress uses requested browsers only`, `setup is per selected browser`, `invalid filters fail before preparation`; расширить текущий fixture `runner-selection.test.ts`:
 
 ```ts
 const rg = { id:'RG-0001', title:'RG-0001 Example', tags:['@regress','@accounts-3'],
@@ -180,12 +180,12 @@ expect(makeRunPlan([rg], {browsers:['webkit'],ids:['SM-0000']})).toMatchObject({
 
 В отдельном CLI subprocess-тесте проверить `--only all`, повтор `--only`, пустой CSV, неизвестный ID, неверный regex, `--ids` + `--grep`, пустую выборку: ошибки до вызова login; `--list` без env и бинарников работает в native dependencies environment.
 
-- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-planning.test.ts automation/checks/runner-selection.test.ts`; ожидается FAIL по старому принудительному Chromium и единственному setup.
-- [ ] Выделить чистое планирование, убрать ветку `@regress → ['chromium']`, сохранить sort/dedup/проверки каталога. Сначала сортируются выбранные case ID существующим правилом smoke перед regress, затем для каждого ID — browsers в нормализованном порядке. `expected` не меняется при блокировке среды.
-- [ ] Создать одинаковые product projects для всех профилей и setup-зависимости `setup-<id>`. Убрать прежнее использование Chrome storageState для всех проектов; путь получает project/browser, реализация T3. Direct Playwright и Runner должны выбирать один и тот же профиль, Runner по-прежнему запускает продукт с `--no-deps` после своей подготовки.
-- [ ] Обновить discovery: один логический SM-0000 представлен шестью setup projects и не считается шестью ручными кейсами; каждый product ID встречается один раз в каждом профиле. Отсутствующий/лишний зарегистрированный кейс — ошибка.
-- [ ] Проверить тесты, typecheck и локальный discovery. Для `--list --browsers all --only regress` ожидать ровно `count(regress) × 4`, без `chromium`; smoke/all аналогично.
-- [ ] Независимые spec-review и code-review, затем коммит **точного списка Files этой задачи**: `git commit -m "feat: plan selected cases across browser projects"`; обновить handoff.
+- [x] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-planning.test.ts automation/checks/runner-selection.test.ts`; ожидается FAIL по старому принудительному Chromium и единственному setup.
+- [x] Выделить чистое планирование, убрать ветку `@regress → ['chromium']`, сохранить sort/dedup/проверки каталога. Сначала сортируются выбранные case ID существующим правилом smoke перед regress, затем для каждого ID — browsers в нормализованном порядке. `expected` не меняется при блокировке среды.
+- [x] Создать одинаковые product projects для всех профилей и setup-зависимости `setup-<id>`. Убрать прежнее использование Chrome storageState для всех проектов; путь получает project/browser, реализация T3. Direct Playwright и Runner должны выбирать один и тот же профиль, Runner по-прежнему запускает продукт с `--no-deps` после своей подготовки.
+- [x] Обновить discovery: один логический SM-0000 представлен шестью setup projects и не считается шестью ручными кейсами; каждый product ID встречается один раз в каждом профиле. Отсутствующий/лишний зарегистрированный кейс — ошибка.
+- [x] Проверить тесты, typecheck и локальный discovery. Для `--list --browsers all --only regress` ожидать ровно `count(regress) × 4`, без `chromium`; smoke/all аналогично.
+- [x] Независимые spec-review и code-review, затем коммит **точного списка Files этой задачи**: `git commit -m "feat: plan selected cases across browser projects"`; обновить handoff.
 
 ## T3. Подготовка П1/П2/П3 в выбранном браузере
 

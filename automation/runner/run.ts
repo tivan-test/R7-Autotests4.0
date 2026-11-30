@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { JSONReport } from '@playwright/test/reporter';
-import { verifyProductFiles, webPcTests } from '../catalog/entries';
+import { verifyProductFiles } from '../catalog/entries';
 import { accountStatePath, prepareAccounts, type AccountNumber } from './accounts';
 import { baseUrl, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
 import { executePreparedPlan, PreparationError, preparationState } from './preparation';
@@ -14,99 +14,50 @@ import { RunJuxt } from './juxt-run';
 import { publishSaved, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
-import { browserNames, requiredAccountCount, selectProductIds, type CatalogItem, type SelectionOptions } from './selection';
+import { normalizeBrowsers } from './browsers';
+import { makeRunPlan, setupId, verifyRequiredDiscovery, verifySetupDiscovery, type ProductTest, type RunOptions, type RunPlan } from './planning';
+import { isKnownProjectName, normalizeOnly } from './selection';
 
-type BrowserProject = typeof browserNames[number];
-type ProductTest = CatalogItem & { projects: readonly string[]; file: string };
-type RunOptions = SelectionOptions & { browsers: BrowserProject[] };
-const setupId = 'SM-0000';
-const testDirectory = 'tests/web-pc/';
-const requiredSetup = webPcTests.find(test => test.id === setupId && test.role === 'setup');
+export { makeRunPlan } from './planning';
+
+function playwrightEnv(env: Record<string, string>): Record<string, string> {
+  const executable = process.env.R7_YANDEX_EXECUTABLE;
+  return executable === undefined ? env : { ...env, R7_YANDEX_EXECUTABLE: executable };
+}
 
 export async function loadProductCatalog(): Promise<ProductTest[]> {
   verifyProductFiles(ROOT);
-  const listed = await playwright(['--list', '--reporter=json'], testEnv([]));
+  const listed = await playwright(['--list', '--project=*', '--reporter=json'], playwrightEnv(testEnv([])));
   if (listed.code !== 0) throw new Error(listed.stderr.trim() || 'Playwright не смог получить каталог.');
   const report: JSONReport = JSON.parse(listed.stdout);
-  const specs = allSpecs(report.suites);
-  const setups = specs.filter(spec => spec.tests.some(test => test.projectName === 'setup'));
-  if (setups.length !== 1 || !setups[0].title.startsWith(setupId + ' ') ||
-      requiredSetup?.file !== testDirectory + setups[0].file || setups[0].tests.length !== 1 ||
-      !setups[0].tags.includes('smoke') || setups[0].tags.includes('regress')) throw new Error('Ожидался один setup SM-0000 из манифеста.');
-  requiredAccountCount({ id: setupId, title: setups[0].title, tags: setups[0].tags.map(tag => '@' + tag) });
   const byLocation = new Map<string, ProductTest>();
-  for (const spec of specs.filter(spec => spec !== setups[0])) {
+  for (const spec of allSpecs(report.suites)) {
     const id = /^(SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0];
     const tags = spec.tags.map(tag => '@' + tag);
-    if (!id || id === setupId) throw new Error(`Некорректный продуктовый ID в «${spec.title}»: ${spec.file}.`);
+    if (!id) throw new Error(`Некорректный ID в «${spec.title}»: ${spec.file}.`);
     const key = JSON.stringify([spec.file, spec.line, spec.column, spec.title]);
     const previous = byLocation.get(key);
     const projects = [...(previous?.projects ?? []), ...spec.tests.map(test => test.projectName)];
-    if (projects.length !== new Set(projects).size) throw new Error(`повтор ID ${id}`);
     byLocation.set(key, { id, title: spec.title, tags, file: spec.file, projects });
   }
-  const catalog = [...byLocation.values()];
+  const discovered = [...byLocation.values()];
+  verifySetupDiscovery(discovered.filter(test => test.id === setupId));
+  const catalog = discovered.filter(test => test.id !== setupId);
   verifyRequiredDiscovery(catalog);
   return catalog;
-}
-
-function verifyRequiredDiscovery(catalog: readonly ProductTest[]): void {
-  const remaining = new Map(webPcTests.filter(spec => spec.role !== 'setup').map(spec => [spec.id, spec]));
-  for (const test of catalog) {
-    const spec = remaining.get(test.id);
-    const kindTags = test.tags.filter(tag => tag === '@smoke' || tag === '@regress');
-    if (!spec || spec.file !== testDirectory + test.file || kindTags.length !== 1 || kindTags[0] !== `@${spec.role}`) {
-      throw new Error(`Каталог Playwright: незарегистрированная, повторная или несовпадающая проверка ${test.id} в ${test.file}.`);
-    }
-    const projects: readonly string[] = spec.role === 'regress' ? ['chromium'] : browserNames;
-    const missing = projects.filter(project => !test.projects.includes(project));
-    const extra = test.projects.filter(project => !projects.includes(project));
-    if (missing.length || extra.length) throw new Error(`Каталог Playwright: ${test.id}, ${test.file}: отсутствуют проекты [${missing}], лишние [${extra}].`);
-    remaining.delete(test.id);
-  }
-  if (remaining.size) throw new Error(`В каталоге Playwright отсутствуют обязательные тесты: ${[...remaining.keys()].join(', ')}.`);
-}
-
-export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions) {
-  if (!requiredSetup) throw new Error('В манифесте нет setup SM-0000.');
-  const expectedProductIds = selectProductIds(catalog, options);
-  if (!expectedProductIds.length && options.browsers.some(browser => browser !== 'chromium')) throw Error('Отдельный SM-0000 выполняется в Chromium.');
-  const additionalAccounts = new Set<AccountNumber>();
-  const accountCounts = new Map<string,AccountNumber>();
-  const expected = expectedProductIds.flatMap(id => {
-    const item = catalog.find(entry => entry.id === id)!;
-    const count = requiredAccountCount(item);
-    accountCounts.set(id, count);
-    if (count >= 2) additionalAccounts.add(2);
-    if (count === 3) additionalAccounts.add(3);
-    const projects = item.tags.includes('@regress') ? ['chromium'] : options.browsers;
-    return projects.map(project => {
-      if (!item.projects.includes(project)) throw new Error(`${id} отсутствует в проекте ${project}.`);
-      return { id, project, file: item.file };
-    });
-  });
-  return {
-    setupId: setupId as typeof setupId,
-    setupFile: requiredSetup.file.slice(testDirectory.length),
-    expectedProductIds,
-    expected,
-    browsers: expected.length ? [...new Set(expected.map(pair => pair.project))] : ['chromium'],
-    accountCounts,
-    additionalAccounts: [...additionalAccounts].sort(),
-  };
 }
 
 function optionsFromCli(args: string[]): RunOptions & { list?: boolean; local?: boolean; resume?: string } {
   const { values } = parseArgs({
     args,
     options: {
-      only: { type: 'string' },
+      only: { type: 'string', multiple: true },
       ids: { type: 'string' },
       local: { type: 'boolean' },
       publish: { type: 'boolean' },
       'resume-publication': { type: 'string' },
       grep: { type: 'string', short: 'g' },
-      browsers: { type: 'string', default: 'chromium' },
+      browsers: { type: 'string' },
       list: { type: 'boolean' },
     },
   });
@@ -116,11 +67,44 @@ function optionsFromCli(args: string[]): RunOptions & { list?: boolean; local?: 
   if (resume !== undefined && (args.length !== (args[0].includes('=') ? 1 : 2) || !resume)) {
     throw Error('--resume-publication используется отдельно и ожидает UUID прогона.');
   }
-  if (only !== undefined && only !== 'smoke' && only !== 'regress') throw new Error('--only принимает smoke или regress.');
+  const onlyKind = normalizeOnly(only);
+  if (ids !== undefined && (only !== undefined || grep !== undefined)) {
+    throw new Error('--ids используется отдельно от --only и -g.');
+  }
   if (grep !== undefined && !grep.trim()) throw new Error('Фильтр -g должен быть непустым.');
-  const projects = browsers.split(',').map(name => name.trim() as BrowserProject);
-  if (projects.some(name => !browserNames.includes(name))) throw new Error(`--browsers принимает ${browserNames.join(', ')}.`);
-  return { only, ids: ids?.split(',').map(value => value.trim()), grep: grep === undefined ? undefined : new RegExp(grep), browsers: [...new Set(projects)], list, local, resume };
+  return {
+    only: onlyKind,
+    ids: ids?.split(',').map(value => value.trim()),
+    grep: grep === undefined ? undefined : new RegExp(grep),
+    browsers: normalizeBrowsers(browsers),
+    list, local, resume,
+  };
+}
+
+// Playwright verifies the selected tests and their locations. Runner determines their display order.
+function formatPlanList(plan: RunPlan, report: JSONReport): string {
+  const pairs = [
+    ...plan.setupProjects.map(project => ({ project, id: plan.setupId, file: plan.setupFile })),
+    ...plan.expected,
+  ];
+  const pairKey = (project: string, file: string) => JSON.stringify([project, file]);
+  const discovered = allSpecs(report.suites).flatMap(spec =>
+    spec.tests.map(test => [pairKey(test.projectName, spec.file), spec] as const));
+  const byPair = new Map(discovered);
+  if (discovered.length !== pairs.length || byPair.size !== discovered.length) {
+    throw new Error('Список Playwright содержит лишние, пропущенные или повторные пары.');
+  }
+
+  const lines = pairs.map(({ project, file, id }) => {
+    const spec = byPair.get(pairKey(project, file));
+    if (!spec?.title.startsWith(id + ' ')) {
+      throw new Error(`В выбранном списке Playwright отсутствует ${id} · ${project} · ${file}.`);
+    }
+    return `  [${project}] › ${file}:${spec.line}:${spec.column} › ${spec.title}`;
+  });
+  const files = new Set(pairs.map(pair => pair.file)).size;
+  const total = `Total: ${pairs.length} test${pairs.length === 1 ? '' : 's'} in ${files} file${files === 1 ? '' : 's'}`;
+  return ['Listing tests:', ...lines, total, ''].join('\n');
 }
 
 async function main(args: string[]): Promise<number> {
@@ -141,7 +125,8 @@ async function main(args: string[]): Promise<number> {
     try {
       const listed = await runSelectedPlaywright(plan, directory, testEnv([]), true);
       if (listed.stderr) process.stderr.write(redact(listed.stderr));
-      process.stdout.write(redact(listed.stdout));
+      const output = listed.code === 0 ? formatPlanList(plan, parsePlaywrightReport(listed.stdout)) : listed.stdout;
+      process.stdout.write(redact(output));
       return listed.code;
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -170,7 +155,7 @@ async function main(args: string[]): Promise<number> {
     catch { return null; }
   };
   writeAtomic(join(runDir,'plan.json'),JSON.stringify({operationId,startedAt,codeRevision:process.env.R7_BUILD_REVISION ?? null,
-    setupId:plan.setupId,expected:plan.expected,browsers:plan.browsers},null,2)+'\n');
+    setupId:plan.setupId,setupProjects:plan.setupProjects,expected:plan.expected,browsers:plan.browsers},null,2)+'\n');
   async function runPhase(pairs: typeof plan.expected, env: Record<string,string>, phase: 'setup'|'products') {
     const selected = { ...plan, expected:pairs, browsers:[...new Set(pairs.map(pair => pair.project))] };
     const phaseName = phase === 'products' ? `products-${String(++productPhase).padStart(4,'0')}` : phase;
@@ -180,7 +165,9 @@ async function main(args: string[]): Promise<number> {
     const interrupted = controller.signal.aborted || reply.timedOut || !!reply.signal || reply.code === 130 || reply.code === 143;
     if (interrupted) {
       for (const pair of pairs) interruptedPairs.add(`${pair.id}:${pair.project}`);
-      if (phase === 'setup') interruptedPairs.add(`${plan.setupId}:setup`);
+      if (phase === 'setup') {
+        for (const project of plan.setupProjects) interruptedPairs.add(`${plan.setupId}:${project}`);
+      }
     }
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
@@ -215,9 +202,12 @@ async function main(args: string[]): Promise<number> {
       async setup(env) {
         const setup = await runPhase([], env, 'setup');
         const entries = allSpecs(setup.suites).filter(spec => spec.file === plan.setupFile && spec.title.startsWith(setupId+' '))
-          .flatMap(spec => spec.tests.filter(test => test.projectName === 'setup'));
-        return !reply?.code && !reply?.signal && !setup.errors.length && entries.length === 1 &&
-          entries[0].results.filter(attempt => attempt.workerIndex >= 0).at(-1)?.status === 'passed';
+          .flatMap(spec => spec.tests);
+        return !reply?.code && !reply?.signal && !setup.errors.length && entries.length === plan.setupProjects.length &&
+          plan.setupProjects.every(project => {
+            const entry = entries.find(test => test.projectName === project);
+            return entry?.results.filter(attempt => attempt.workerIndex >= 0).at(-1)?.status === 'passed';
+          });
       },
       login: role => prepareAccounts([role],undefined,{freshLogin:true,signal:controller.signal,runDir}),
       async ensure(role) {
@@ -314,7 +304,7 @@ export function redactPlaywrightReport(report: JSONReport, artifacts = new Map<s
     if (typeof value !== 'string') return value;
     // Preserve Playwright's known identifiers and outcomes when a short credential overlaps them.
     if (key === 'title') return redactTestTitle(value);
-    if (['projectId', 'projectName'].includes(key) && (value === 'setup' || browserNames.some(name => name === value))) return value;
+    if (['projectId', 'projectName'].includes(key) && isKnownProjectName(value)) return value;
     if (['status', 'expectedStatus'].includes(key) &&
         /^(?:passed|failed|timedOut|skipped|interrupted|expected|unexpected|flaky)$/.test(value)) return value;
     if (key === 'path' && typeof this?.contentType === 'string') return artifacts.get(value);
@@ -339,24 +329,25 @@ function mergePhaseReports(setup: JSONReport, products: JSONReport): JSONReport 
 }
 
 async function runSelectedPlaywright(
-  plan: ReturnType<typeof makeRunPlan>, directory: string, env: Record<string, string>, list = false, signal?: AbortSignal, phase?: 'setup'|'products', phaseName: string | undefined = phase,
+  plan: RunPlan, directory: string, env: Record<string, string>, list = false, signal?: AbortSignal, phase?: 'setup'|'products', phaseName: string | undefined = phase,
 ) {
   const testList = join(directory, phaseName ? `playwright-${phaseName}.txt` : 'playwright-tests.txt');
   const setupOnly = !plan.expected.length;
-  writeFileSync(testList, setupOnly ? `[setup] › ${plan.setupFile}\n` :
-    plan.expected.map(({ project, file }) => `[${project}] › ${file}`).join('\n') + '\n');
+  const selectedProjects = setupOnly ? plan.setupProjects : plan.browsers;
+  const tests = setupOnly ? plan.setupProjects.map(project => ({ project, file: plan.setupFile })) : plan.expected;
+  writeFileSync(testList, tests.map(({ project, file }) => `[${project}] › ${file}`).join('\n') + '\n');
   const reporter = join(ROOT, 'automation/runner/failure-reporter.ts');
   return playwright([
-    ...(setupOnly ? ['setup'] : plan.browsers).map(project => `--project=${project}`),
+    ...selectedProjects.map(project => `--project=${project}`),
     `--test-list=${testList}`,
     `--output=${join(directory, 'artifacts', phaseName ?? '')}`,
     ...(phase === 'products' ? ['--no-deps'] : []),
     '--workers=1', '--retries=1',
-    ...(list ? ['--list', '--reporter=list'] : [`--reporter=json,${reporter}`]),
-  ], {
+    ...(list ? ['--list', '--reporter=json'] : [`--reporter=json,${reporter}`]),
+  ], playwrightEnv({
     ...env,
     R7_FAILURE_DIAGNOSTICS_FILE: join(directory, 'first-failure.jsonl'),
-  }, signal, { timeoutMs: phase === 'products' ? PRODUCT_PHASE_MS : undefined });
+  }), signal, { timeoutMs: phase === 'products' ? PRODUCT_PHASE_MS : undefined });
 }
 
 if (import.meta.main) {

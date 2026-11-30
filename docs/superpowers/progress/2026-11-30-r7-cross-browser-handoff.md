@@ -13,19 +13,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | Код T3 принят; следующий шаг T4 runtime/preflight/locks; продуктовая приёмка T3 открыта |
+| Этап | Код T4 принят; следующая контрольная точка clean-SHA Docker build/preflight; продуктовая приёмка T3 открыта |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b` |
+| Коммит реализации | T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b`; T3 `f4fe7a4` |
 | Изменённый продуктовый код | T1–T2 приняты; T3 uncommitted: browser-scoped accounts/readiness/fixtures/setup и проверки |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0–T3 код accepted; T3 два раунда исправлений, product acceptance открыта |
-| Следующий точный шаг | После T3 commit дать GO /root/t4_implementation по task-4-scope.md; RED runtime/preflight/lock checks |
+| Следующий точный шаг | Commit T4 source, затем git archive точного SHA → Docker Linux amd64 build; сохранить imageID/metadata и --check-env all |
 | Блокеры выполнения | Продуктовые прогоны ждут T4 runtime/locks и ответа об эксклюзивности П1/П2/П3; два baseline service failures открыты до T5 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -37,8 +37,8 @@
 | T0 Baseline, inventory, критерии | done | accepted | n/a: документы | `4a2915e`; reviews.md |
 | T1 Реестр браузеров | done | accepted | accepted | `1bc2e12`; reviews.md |
 | T2 Projects и выбор пар | done | accepted | accepted | `26e845b`; reviews.md |
-| T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | Код принят, коммит следует; реальные прогоны ждут T4/эксклюзивности |
-| T4 Среды и preflight | not-started | not-started | not-started | Read-only scope готов; flock incompatibility подтверждена |
+| T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | `f4fe7a4`; реальные прогоны ждут T4/эксклюзивности |
+| T4 Среды и preflight | in-progress: Docker acceptance | source accepted | accepted | Код принят после двух раундов; commit/build следуют |
 | T5 Партии адаптации сценариев | not-started | not-started | not-started | — |
 | T6 Яндекс spike / gate | not-started | not-started | not-started | — |
 | T7 Juxt и история результатов | not-started | not-started | not-started | — |
@@ -167,3 +167,25 @@ T3 round2 active: spec found waitForURL default load added false failure for slo
 ## T3 code closeout 2026-11-30T11:58:51.299764+00:00
 
 Independent Astra spec/code accepted final task-3-review-final-fix2.diff against e935edd. Original timeout, introduced load wait and post-launch setup status overwrite fixed with RED/GREEN. Final accounts6pass and preparation/diagnostics18pass; typecheck/lint/diffcheck0. Full suite before fixes302pass4skip1fail, exact diagnostic failure fixed and targeted verified; no new fullsuite claim. Product checkbox intentionally open pending T4/exclusive P1/P2/P3. Commit subject `fix: scope account preparation to selected browser`. No active tests, no product objects/receipts/publication. Next GO T4, source readiness first then exact clean-SHA image build after reviewed commit.
+
+## Active T4 checkpoint 2026-11-30T11:59:42.955163+00:00
+
+T3 committed f4fe7a4487337bd3df277db9406821011068549b (26 scoped files including docs). /root/t4_implementation Sol high received GO from this BASE: exact task4 scope plus run-lock.ts/narrow env.ts. Controller owns docs. First code/preflight without auth, independent review and commit; only then exact clean-revision image build. No product/Juxt until user exclusivity and runtime/cutover readiness. T5 read-only map ready: task-5-scope.md/task-5-assignment.json in SDD,64 batches356unique IDs,1424corepairs; verified IDs/source hashes/manual+registry UUIDs/criteria. Priority risks10native skips,RG0285hiddenChromium,RG0294CDP,clipboard negative hang. Corrected: RG0122 shares drawing helper but does not itself call CDP. No active test processes at T3closeout.
+
+T4 RED preparation underway; additional narrow run-attempt-diagnostics test seam authorized for synthetic preflight only, production has no CLI/env bypass. T7 scope-only actor found legacy campaign evidence/coordinator and web-pc-snapshot consumers requiring later contract adaptation. Additive schema IDs and non-CAS update limitations are under read-only analysis; no Juxt mutation or invented success. User asked continue after limits refresh; work proceeds, account-exclusivity confirmation still pending.
+
+T4 precommit observations (not reviewed clean-revision acceptance): scrubbed native probe actual Chrome159.0.8154.34, Edge158.0.4370.45, Firefox157.0/r1555 available, WebKit missing, aggregateexit1/codeRevisionnull. Actor reports atomic guard cross-runtime contenders75 both directions, release/reacquire0,0700/0600 ownership preserved. Focused6pass/typecheck/lint0; synthetic diagnostics+SIGTERM check pending. Pinned Playwright WebKit-only cache installation authorized to remove missing-binary blocker; no package/lock upgrade/product launch. Exact logs/report forthcoming.
+
+T4 stable-source review started: /root/t4_spec_review Astra high, exact 11-source/test-path task-4-source.diff. Final exact ./automation checks still owned by implementer; pinned WebKit cache install ongoing. No product readiness claim; Docker image build follows independent source reviews/commit.
+
+T4 lock investigation supersedes earlier legacy-compatibility wording: fd9/FLOCK survives exec Bun, but independent Docker mounts can have different VirtioFS lock domains even for same hostfile; legacy flock can fail to exclude across those containers. New atomic guard is authoritative. Before product acceptance in BOTH native/Docker, drain all old local holders/containers and confirm account exclusivity; mixedold/new unsupported. Additional Docker/Docker guard proof pending. This is deployment limitation, not a passed legacy interlock.
+
+T4 fixround1 stable:4initial spec findings fixed, finalexact14pass318assertions/typecheck/lint/shell/diffcheck0. Nativeall4/4emptyprofile0; WebKitr2370installed. Review artifacts task-4-fix1.diff/task-4-before-fix1.diff/task-4-source.diff/report; environments.md new. /root/t4_spec_review scoped and /root/t4_code_review independent full review (Astrahigh) running. No active tests reported; no sourcecommit/Dockerbuild/products/Juxt. Legacyfd retention proven but exclusion unreliable even samevisibledev/inode; reason not solelydomain mismatch, atomicguard authoritative.
+
+T4 code-review identified two additional important issues: unverified ambient R7_BUILD_REVISION in native evidence/artifacts and discovery outside cancellation scope. Fixround2 assigned to original actor; exact SHA provenance or null, cancellation must end before further setup. No T4 commit/build yet. Prior spec4findings closed, sourcegate reopened for these corrections.
+
+T4 round2 RED captured task-4-fix2-red.log:2fail/0pass for provenance/discovery cancellation before correction. Full code report task-4-code-review.md confirms only these2Important. Added narrowrun-result.ts to unified provenance scope; originalactor still sole implementer. Preserve all429prioruntracked snapshot entries.
+
+## T4 source closeout 2026-11-30T12:31:13.068766+00:00
+
+Independent Astra spec/code accepted task-4-after-fix2.diff vsf4fe7a4, all6findings closed across2rounds. Final15targetpass331assertions+planning9pass100, typecheck/syntax/diffcheck0; native4/4available, realdiscoverySIGTERM143/SIGINT130. Full reports now durable reviews.md; environments.md holds nativeobservations/cutoverlimits. Sourcecommit subject `feat: verify browser runtime before product runs`; SHA nextcheckpoint. T4 Dockerbuild/checkenv checkboxes remain open. Next exactarchive Linuxamd64 build and imageID+embeddedrevision+actualbrowserevidence. No products/Juxt, account-exclusivity question stillpending. CurrentnativeSHA null from dirty/untrackedtree; optionally verify clean committed source in separate temporaryworktree without deleting429historicalartifacts.

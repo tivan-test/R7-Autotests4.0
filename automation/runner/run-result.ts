@@ -202,6 +202,7 @@ function summarizeAttempt(result: JSONReportTestResult, diagnostic: FirstFailure
 
 type RunInput = {
   plan: Plan; runDir: string; operationId: string; startedAt: Date; stand: string | null;
+  codeRevision?: string | null;
   report?: JSONReport; finished: boolean; playwrightExitCode: number | null; signal: string | null;
   diagnostics: string[]; failures: FirstFailure[];
   blocked?: ReadonlyMap<string,string>; preparation?: PreparationFact[];
@@ -313,10 +314,10 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
     }
   }
 
-  const codeRevision = /^[a-f\d]{40}$/i.test(process.env.R7_BUILD_REVISION ?? '') ? process.env.R7_BUILD_REVISION! : null;
   const exitCode = signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : playwrightExitCode || Number(failed || incomplete);
   return { attachments, result: {
-    operationId, finished, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), codeRevision, stand,
+    operationId, finished, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
+    codeRevision: input.codeRevision ?? null, stand,
     docId: 0, journal: '', published: false, setupId: plan.setupId, browsers: plan.browsers, expected: plan.expected,
     expectedProductIds: plan.expectedProductIds, executedProductIds: [...executed],
     exitCode, playwrightExitCode, signal, outcome: incomplete ? 'incomplete' : failed ? 'failed' : 'passed',
@@ -343,7 +344,7 @@ function reportMarkdown(result: RunResult): string {
     '# Локальный прогон web-pc', '',
     `**Всего проверок с подготовкой — ${planned.length}. Прошли — ${passed}. Упали — ${failed}. Остальные — ${planned.length - passed - failed}.**`,
     '', `Операция — ${result.operationId}`,
-    `Редакция — ${result.codeRevision ?? 'непроверенная (при сборке не передан полный SHA)'}`,
+    `Редакция — ${result.codeRevision ?? 'непроверенная'}`,
     `Начало — ${result.startedAt}. Окончание — ${result.finishedAt}.`,
     `Контур — ${markdown(result.stand ?? 'не определён')}. Браузеры — ${result.browsers.join(', ')}.`,
     `Исход — ${labels[result.outcome]}. Код выхода Runner — ${result.exitCode}.`,

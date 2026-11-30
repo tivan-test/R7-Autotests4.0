@@ -53,10 +53,21 @@ export function testEnv(accounts: readonly AccountNumber[]): Record<string, stri
   return { ...Object.fromEntries(keys.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]])), CI: '1', FORCE_COLOR: '0' };
 }
 
+export function loadNativeJuxtToken(): void {
+  if (process.env.R7_RUNNER_RUNTIME === 'docker' || process.env.R7_NO_DOTENV === '1' ||
+      process.env.JUXT_TOKEN_CODEX !== undefined || process.env.JUXT_TOKEN !== undefined) return;
+  const path = join(ROOT, 'private', '.env.juxt');
+  if (!existsSync(path)) return;
+  const file = parse(readFileSync(path));
+  const token = file.JUXT_TOKEN_CODEX ?? file.JUXT_TOKEN;
+  if (token !== undefined) process.env.JUXT_TOKEN_CODEX = token;
+}
+
 export function redact(text: string): string {
   const plain = stripVTControlCharacters(text);
   const values = new Set(Object.entries(process.env).flatMap(([key, value]) =>
-    value && (credentialKeys.includes(key) || (value.length >= 4 && /(?:TOKEN|KEY|PASSWORD|SECRET)$/.test(key)))
+    value && (key === 'R7_YANDEX_EXECUTABLE' || credentialKeys.includes(key) ||
+      (value.length >= 4 && /(?:TOKEN|KEY|PASSWORD|SECRET)$/.test(key)))
       ? [value, JSON.stringify(value).slice(1, -1)] : []));
   if (!values.size) return plain;
   const pattern = [...values].sort((a, b) => b.length - a.length)

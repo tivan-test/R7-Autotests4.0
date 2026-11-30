@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import manifest from '../catalog/web-pc.json';
@@ -18,11 +18,30 @@ test('selected Runner operations retain setup, every attempt and their private d
     for (const part of ['runner', 'catalog', 'settings.env']) {
       cpSync(join(project, 'automation', part), join(root, 'automation', part), { recursive: true });
     }
-    // This fixture creates synthetic implementations for the historical IDs below.
-    const catalog = { ...structuredClone(manifest), campaignTests: [] };
+    // Inject preflight evidence in this synthetic checkout so no browser process is needed.
+    writeFileSync(join(root, 'fixture-run.ts'), `
+      import { main } from './automation/runner/run';
+      process.exitCode = await main(process.argv.slice(2), async (ids, { runtime }) => ids.map(id => id === 'firefox'
+        ? { id, status: 'blocked', reason: 'Fixture: Firefox unavailable.' }
+        : { id, status: 'available', evidence: {
+          ...runtime, id, engine: 'chromium', product: 'Fixture browser',
+          browserVersion: '1', engineVersion: '1', process: { pid: 1, executable: 'fixture' },
+        } }));
+    `);
+    // This fixture exercises historical IDs and the campaign's expiry case.
+    const catalog = { ...structuredClone(manifest), campaignTests: manifest.campaignTests
+      .filter(entry => entry.id === 'RG-0179').map(entry => ({ ...entry })) };
     symlinkSync(join(project, 'node_modules'), join(root, 'node_modules'), 'dir');
     symlinkSync(join(project, 'automation/snapshots'), join(root, 'automation/snapshots'), 'dir');
     writeFileSync(join(root, 'playwright.config.ts'), `
+      const port = new URL(process.env.BASE_URL).port;
+      if (process.argv.includes('--list') && (
+        (port === '17' && process.argv.includes('--project=*')) ||
+        (port === '18' && process.argv.some(value => value.startsWith('--test-list=')))
+      )) {
+        process.on('SIGINT', () => {});
+        process.kill(process.ppid, port === '17' ? 'SIGTERM' : 'SIGINT');
+      }
       export default { testDir: './tests/web-pc', globalSetup: './global-setup.ts', projects: [
         ...['chrome', 'edge', 'firefox', 'webkit', 'yandex', 'chromium'].flatMap(name => [
           { name: 'setup-' + name, testMatch: /\\.setup\\.ts$/ },
@@ -36,6 +55,7 @@ test('selected Runner operations retain setup, every attempt and their private d
         if (process.env.BASE_URL.endsWith(':9')) process.exit(17);
         if (process.env.BASE_URL.endsWith(':10')) { process.stdout.write('{oops'); process.stderr.write('echo SM'); process.exit(18); }
         if (process.env.BASE_URL.endsWith(':11')) process.kill(process.ppid, 'SIGINT');
+        if (process.env.BASE_URL.endsWith(':16')) process.kill(process.ppid, 'SIGTERM');
         const port = new URL(process.env.BASE_URL).port;
         if (!['12', '13', '14', '15'].includes(port)) return;
         const setupOnly=process.argv.includes('--project=setup-chromium');
@@ -65,7 +85,7 @@ test('selected Runner operations retain setup, every attempt and their private d
         process.exit(0);
       };
     `);
-    for (const entry of catalog.tests) {
+    for (const entry of [...catalog.tests, ...catalog.campaignTests]) {
       const { id, role, file } = entry;
       const target = join(root, file);
       mkdirSync(dirname(target), { recursive: true });
@@ -110,15 +130,27 @@ test('selected Runner operations retain setup, every attempt and their private d
     writeFileSync(join(root, 'automation/catalog/web-pc.json'), JSON.stringify(catalog));
 
     const runs = join(root, 'private/runs/run');
+    for (const [port, mode, code] of [[17, '--local', 143], [17, '--list', 143], [18, '--list', 130]] as const) {
+      const cancelled = Bun.spawnSync([process.execPath, '--no-env-file', 'fixture-run.ts',
+        mode, '--browsers', 'chromium', '--ids', 'SM-0001'], {
+        cwd: root, timeout: 20_000,
+        env: { PATH: process.env.PATH, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}` },
+      });
+      const output = cancelled.stdout.toString() + cancelled.stderr.toString();
+      expect(cancelled.exitCode, output).toBe(code);
+      expect(output).not.toMatch(/Listing tests:|Playwright не смог получить каталог|Материалы прогона/);
+      expect(existsSync(runs)).toBe(false);
+    }
     const operations = new Set<string>();
-    function run(port: number, code: number, prepared = true, buildRevision = revision, ids = ['SM-0001']) {
+    function run(port: number, code: number, prepared = true, buildRevision = revision, ids = ['SM-0001'], browsers = 'chromium') {
       const env = { PATH: process.env.PATH, R7_NO_DOTENV: '1', BASE_URL: `http://127.0.0.1:${port}`,
         R7_BUILD_REVISION: buildRevision, CORP_LOGIN_HOST: '127.0.0.1',
         R7_USER1_LOGIN: 'fixture-user', R7_USER1_PASSWORD: 'SM', ...(prepared ? { R7_USER1_FULL_NAME: 'Fixture Person' } : {}) };
-      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts', '--local', '--browsers', 'chromium', '--ids', ids.join(',')],
+      const proc = Bun.spawnSync([process.execPath, '--no-env-file', 'fixture-run.ts', '--local', '--browsers', browsers, '--ids', ids.join(',')],
         { cwd: root, env, timeout: 20_000 });
       const output = proc.stdout.toString() + proc.stderr.toString();
       expect(proc.exitCode, output).toBe(code);
+      expect(existsSync(join(root, 'private/runs/.runner-active'))).toBe(false);
       const dirs = readdirSync(runs).filter(name => !operations.has(name));
       expect(dirs).toHaveLength(1);
       operations.add(dirs[0]);
@@ -129,7 +161,7 @@ test('selected Runner operations retain setup, every attempt and their private d
       expect(dirs[0]).toEndWith(saved.operationId);
       expect(report).toContain(saved.operationId);
       expect(output + json + report).not.toContain('echo SM');
-      expect(saved).toMatchObject({ codeRevision: buildRevision || null, expectedProductIds: ids, setupId: 'SM-0000',
+      expect(saved).toMatchObject({ codeRevision: null, expectedProductIds: ids, setupId: 'SM-0000',
         published: false, docId: 0, journal: '' });
       return { dir, saved, report, setup: saved.tests['SM-0000']['setup-chromium'], product: saved.tests[ids[0]].chromium };
     }
@@ -139,8 +171,31 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(success.product).toMatchObject({ passed: true, flaky: false, retryCount: 0 });
     expect(success.saved.executedProductIds).toEqual(['SM-0001']);
     expect(success.product.registryRowId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(success.report).toContain(revision);
+    expect(success.report).not.toContain(revision);
+    const operationPlan = JSON.parse(readFileSync(join(success.dir, 'plan.json'), 'utf8'));
+    expect(operationPlan).toMatchObject({ codeRevision: null, browserEnvironment: { codeRevision: null },
+      browserAvailability: [{ status: 'available', evidence: { codeRevision: null } }] });
+    for (const phase of ['products-0001.json', 'setup-chromium.json']) {
+      expect(JSON.parse(readFileSync(join(success.dir, 'phases', phase), 'utf8')).codeRevision).toBeNull();
+    }
     expect(readdirSync(join(success.dir,'phases')).filter(name=>name.endsWith('.json')).sort()).toEqual(['products-0001.json','setup-chromium.json']);
+
+    const unavailable = run(2, 1, true, revision, ['SM-0001'], 'firefox,chromium');
+    expect(unavailable.saved).toMatchObject({ outcome: 'incomplete', browsers: ['firefox', 'chromium'],
+      expected: [{ id: 'SM-0001', project: 'firefox' }, { id: 'SM-0001', project: 'chromium' }] });
+    expect(unavailable.saved.tests['SM-0000']['setup-firefox']).toMatchObject({ status: 'blocked', attempts: [] });
+    expect(unavailable.saved.tests['SM-0001'].firefox).toMatchObject({ status: 'blocked', attempts: [] });
+    expect(unavailable.product.status).toBe('passed');
+    expect(readdirSync(join(unavailable.dir, 'phases')).filter(name => name.endsWith('.json')).sort())
+      .toEqual(['products-0001.json', 'setup-chromium.json']);
+    expect(JSON.parse(readFileSync(join(unavailable.dir, 'plan.json'), 'utf8')).browserAvailability)
+      .toMatchObject([{ id: 'firefox', status: 'blocked' }, { id: 'chromium', status: 'available' }]);
+
+    const nativeExpiry = run(2, 1, true, revision, ['SM-0001', 'RG-0179']);
+    expect(nativeExpiry.saved.tests['RG-0179'].chromium).toMatchObject({
+      status: 'blocked', attempts: [], reason: expect.stringMatching(/native.*блокировк/),
+    });
+    expect(nativeExpiry.saved.tests['SM-0001'].chromium.status).toBe('passed');
 
     const mixed = run(2, 1, true, revision, ['SM-0001','SM-0002']);
     expect(mixed.setup.attempts).toHaveLength(1);
@@ -217,7 +272,7 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(blocked.product).toMatchObject({ status: 'blocked', attempts: [] });
     expect(blocked.saved.executedProductIds).toEqual([]);
 
-    for (const [port, exit, expected] of [[9, 17, /JSON/], [10, 18, /JSON/], [11, 130, /SIGINT/]] as const) {
+    for (const [port, exit, expected] of [[9, 17, /JSON/], [10, 18, /JSON/], [11, 130, /SIGINT/], [16, 143, /SIGTERM/]] as const) {
       const incomplete = run(port, exit);
       expect(incomplete.product.status).toBe('missing');
       expect(incomplete.saved.executedProductIds).toEqual([]);

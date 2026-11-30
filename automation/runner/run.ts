@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { JSONReport } from '@playwright/test/reporter';
 import { verifyProductFiles } from '../catalog/entries';
 import { prepareAccounts, readPreparedState, verifyPreparedAccount } from './accounts';
-import { baseUrl, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
+import { baseUrl, loadNativeJuxtToken, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
 import { executePreparedPlan, PreparationError, preparationState } from './preparation';
 import { ensureSessionLifetime, PRODUCT_PHASE_MS, SESSION_RESERVE_MS, sessionRemainingMs } from './session-lifetime';
 import { runPlaywrightProcess as playwright } from './process';
@@ -15,6 +15,9 @@ import { publishSaved, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
 import { normalizeBrowsers, type BrowserId } from './browsers';
+import { probeBrowsers } from './browser-environment';
+import { browserRuntime, type BrowserAvailability, type BrowserRuntime } from './browser-evidence';
+import { acquireRunLock, RunLockBusy } from './run-lock';
 import { makeRunPlan, setupId, verifyRequiredDiscovery, verifySetupDiscovery, type ProductTest, type RunOptions, type RunPlan } from './planning';
 import { isKnownProjectName, normalizeOnly, setupProjectName } from './selection';
 
@@ -25,9 +28,11 @@ function playwrightEnv(env: Record<string, string>): Record<string, string> {
   return executable === undefined ? env : { ...env, R7_YANDEX_EXECUTABLE: executable };
 }
 
-export async function loadProductCatalog(): Promise<ProductTest[]> {
+export async function loadProductCatalog(signal?: AbortSignal): Promise<ProductTest[]> {
+  signal?.throwIfAborted();
   verifyProductFiles(ROOT);
-  const listed = await playwright(['--list', '--project=*', '--reporter=json'], playwrightEnv(testEnv([])));
+  const listed = await playwright(['--list', '--project=*', '--reporter=json'], playwrightEnv(testEnv([])), signal);
+  signal?.throwIfAborted();
   if (listed.code !== 0) throw new Error(listed.stderr.trim() || 'Playwright не смог получить каталог.');
   const report: JSONReport = JSON.parse(listed.stdout);
   const byLocation = new Map<string, ProductTest>();
@@ -47,7 +52,7 @@ export async function loadProductCatalog(): Promise<ProductTest[]> {
   return catalog;
 }
 
-function optionsFromCli(args: string[]): RunOptions & { list?: boolean; local?: boolean; resume?: string } {
+function optionsFromCli(args: string[]): RunOptions & { list?: boolean; checkEnv?: boolean; local?: boolean; resume?: string } {
   const { values } = parseArgs({
     args,
     options: {
@@ -59,10 +64,15 @@ function optionsFromCli(args: string[]): RunOptions & { list?: boolean; local?: 
       grep: { type: 'string', short: 'g' },
       browsers: { type: 'string' },
       list: { type: 'boolean' },
+      'check-env': { type: 'boolean' },
     },
   });
   const { only, grep, browsers, list, local, publish, ids } = values;
   const resume = values['resume-publication'];
+  const checkEnv = values['check-env'];
+  if (checkEnv && (list || publish || only !== undefined || ids !== undefined || grep !== undefined)) {
+    throw Error('--check-env проверяет браузеры; используйте --browsers без --list, фильтров тестов и публикации.');
+  }
   if (local && publish) throw Error('Выберите --publish или --local.');
   if (resume !== undefined && (args.length !== (args[0].includes('=') ? 1 : 2) || !resume)) {
     throw Error('--resume-publication используется отдельно и ожидает UUID прогона.');
@@ -77,7 +87,7 @@ function optionsFromCli(args: string[]): RunOptions & { list?: boolean; local?: 
     ids: ids?.split(',').map(value => value.trim()),
     grep: grep === undefined ? undefined : new RegExp(grep),
     browsers: normalizeBrowsers(browsers),
-    list, local, resume,
+    list, checkEnv, local, resume,
   };
 }
 
@@ -107,40 +117,112 @@ function formatPlanList(plan: RunPlan, report: JSONReport): string {
   return ['Listing tests:', ...lines, total, ''].join('\n');
 }
 
-async function main(args: string[]): Promise<number> {
-  const options = optionsFromCli(args);
-  if (options.resume) {
-    const dir = savedRunDirectory(options.resume);
-    await publish(dir, new RunJuxt());
-    return 0;
+type Probe = (ids: readonly BrowserId[], options: { signal: AbortSignal; runtime: BrowserRuntime }) => Promise<BrowserAvailability[]>;
+
+function signalExitCode(signal: AbortSignal): number {
+  return signal.reason === 'SIGTERM' ? 143 : 130;
+}
+
+async function withRunnerSignals(
+  action: (signal: AbortSignal, publishing: () => void, lock: () => void) => Promise<number>,
+): Promise<number> {
+  const controller = new AbortController();
+  let release: (() => void) | undefined;
+  let publication = false;
+  function lock() {
+    controller.signal.throwIfAborted();
+    release = acquireRunLock(dirname(RUN_RUNS));
   }
-  const plan = makeRunPlan(await loadProductCatalog(), options);
+  function stop(reason: 'SIGINT' | 'SIGTERM') {
+    controller.abort(reason);
+    if (publication) {
+      // There are no local browser children once publication starts.
+      try { release?.(); }
+      finally { process.exit(signalExitCode(controller.signal)); }
+    }
+  }
+  const interrupt = () => stop('SIGINT');
+  const terminate = () => stop('SIGTERM');
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', terminate);
+  try {
+    const exit = await action(controller.signal, () => { publication = true; }, lock);
+    return controller.signal.aborted ? signalExitCode(controller.signal) : exit;
+  } catch (error) {
+    if (controller.signal.aborted) return signalExitCode(controller.signal);
+    throw error;
+  } finally {
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', terminate);
+    release?.();
+  }
+}
+
+export function applyBrowserAvailability(plan: RunPlan, availability: readonly BrowserAvailability[],
+  blocked: Map<string, string>): RunPlan {
+  const unavailable = new Set<BrowserId>();
+  for (const result of availability) {
+    if (result.status !== 'blocked') continue;
+    unavailable.add(result.id);
+    blocked.set(`${plan.setupId}:${setupProjectName(result.id)}`, result.reason);
+    for (const pair of plan.expected) {
+      if (pair.project === result.id) blocked.set(`${pair.id}:${pair.project}`, result.reason);
+    }
+  }
+  const browsers = plan.browsers.filter(id => !unavailable.has(id));
+  return { ...plan, browsers, setupProjects: browsers.map(setupProjectName),
+    expected: plan.expected.filter(pair => !unavailable.has(pair.project)) };
+}
+
+export async function main(args: string[], probe: Probe = probeBrowsers): Promise<number> {
+  const options = optionsFromCli(args);
+  return withRunnerSignals(async (signal, publishing, lock) => {
+    if (options.checkEnv) {
+      const environment = browserRuntime();
+      const browsers = await probe(options.browsers, { signal, runtime: environment });
+      signal.throwIfAborted();
+      console.log(JSON.stringify({ environment, browsers }, null, 2));
+      return Number(browsers.some(browser => browser.status === 'blocked'));
+    }
+    if (options.resume) {
+      const dir = savedRunDirectory(options.resume);
+      lock();
+      loadNativeJuxtToken();
+      publishing();
+      await publish(dir, new RunJuxt());
+      return 0;
+    }
+    const plan = makeRunPlan(await loadProductCatalog(signal), options);
+    signal.throwIfAborted();
+    console.log(`Проекты: ${plan.browsers.join(', ')}. Подготовка: ${plan.setupId}. Продуктовые тесты: ${plan.expectedProductIds.join(', ') || 'не выбраны'}.`);
+
+    if (options.list) {
+      const directory = mkdtempSync(join(tmpdir(), 'r7-list-'));
+      try {
+        const listed = await runSelectedPlaywright(plan, directory, testEnv([]), true, signal);
+        signal.throwIfAborted();
+        if (listed.stderr) process.stderr.write(redact(listed.stderr));
+        const output = listed.code === 0 ? formatPlanList(plan, parsePlaywrightReport(listed.stdout)) : listed.stdout;
+        process.stdout.write(redact(output));
+        return listed.code;
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+
+    lock();
+    return runPlan(plan, options.local, probe, signal, publishing);
+  });
+}
+
+async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, runSignal: AbortSignal, publishing: () => void) {
   const startedAt = new Date();
   const operationId = randomUUID();
   const runDir = join(RUN_RUNS, `${startedAt.toISOString().replace(/[:.]/g, '-')}_${operationId}`);
-  console.log(`Проекты: ${plan.browsers.join(', ')}. Подготовка: ${plan.setupId}. Продуктовые тесты: ${plan.expectedProductIds.join(', ') || 'не выбраны'}.`);
-
-  if (options.list) {
-    const directory = mkdtempSync(join(tmpdir(), 'r7-list-'));
-    try {
-      const listed = await runSelectedPlaywright(plan, directory, testEnv([]), true);
-      if (listed.stderr) process.stderr.write(redact(listed.stderr));
-      const output = listed.code === 0 ? formatPlanList(plan, parsePlaywrightReport(listed.stdout)) : listed.stdout;
-      process.stdout.write(redact(output));
-      return listed.code;
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  }
-
-  const publisher = options.local ? undefined : new RunJuxt();
+  if (!local) loadNativeJuxtToken();
+  const publisher = local ? undefined : new RunJuxt();
   const preparation = preparationState();
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
-  const controller = new AbortController();
-  const interrupt = () => controller.abort('SIGINT');
-  const terminate = () => controller.abort('SIGTERM');
-  process.on('SIGINT', interrupt);
-  process.on('SIGTERM', terminate);
   const diagnostics: string[] = [];
   let stand: string | null = null;
   let reply: Awaited<ReturnType<typeof runSelectedPlaywright>> | undefined;
@@ -150,16 +232,23 @@ async function main(args: string[]): Promise<number> {
   let productPhase = 0;
   const interruptedPairs = new Set<string>();
   let finished = false;
-  writeAtomic(join(runDir,'plan.json'),JSON.stringify({operationId,startedAt,codeRevision:process.env.R7_BUILD_REVISION ?? null,
-    setupId:plan.setupId,setupProjects:plan.setupProjects,expected:plan.expected,browsers:plan.browsers},null,2)+'\n');
+  const environment = browserRuntime();
+  function savePlan(browserAvailability?: readonly BrowserAvailability[]) {
+    writeAtomic(join(runDir, 'plan.json'), JSON.stringify({
+      operationId, startedAt, codeRevision: environment.codeRevision, browserEnvironment: environment,
+      setupId: plan.setupId, setupProjects: plan.setupProjects, expected: plan.expected, browsers: plan.browsers,
+      ...(browserAvailability && { browserAvailability }),
+    }, null, 2) + '\n');
+  }
+  savePlan();
   async function runPhase(browserId: BrowserId, pairs: typeof plan.expected, env: Record<string,string>, phase: 'setup'|'products') {
     const setupProject = setupProjectName(browserId);
     const selected = { ...plan, expected: pairs, browsers: [browserId], setupProjects: [setupProject] };
     const phaseName = phase === 'products' ? `products-${String(++productPhase).padStart(4,'0')}` : setupProject;
-    reply = await runSelectedPlaywright(selected, runDir, env, false, controller.signal, phase, phaseName);
+    reply = await runSelectedPlaywright(selected, runDir, env, false, runSignal, phase, phaseName);
     aggregateExitCode = aggregateExitCode || reply.code;
     childSignal ??= reply.signal;
-    const interrupted = controller.signal.aborted || reply.timedOut || !!reply.signal || reply.code === 130 || reply.code === 143;
+    const interrupted = runSignal.aborted || reply.timedOut || !!reply.signal || reply.code === 130 || reply.code === 143;
     if (interrupted) {
       for (const pair of pairs) interruptedPairs.add(`${pair.id}:${pair.project}`);
       if (phase === 'setup') interruptedPairs.add(`${plan.setupId}:${setupProject}`);
@@ -180,15 +269,22 @@ async function main(args: string[]): Promise<number> {
       }
     }
     writeAtomic(join(runDir,'phases',phaseName+'.json'),JSON.stringify({operationId,phase:phaseName,
-      codeRevision:process.env.R7_BUILD_REVISION ?? null,exitCode:reply.code,signal:reply.signal,interrupted,
+      codeRevision:environment.codeRevision,exitCode:reply.code,signal:reply.signal,interrupted,
       report:JSON.parse(redactPlaywrightReport(partial,paths))},null,2)+'\n');
     if (interrupted) throw Error(`Фаза ${phaseName} прервана; последующие тесты не запускаются.`);
     return partial;
   }
   try {
-    await executePreparedPlan(plan,{
+    const browserAvailability = await probe(plan.browsers, { signal: runSignal, runtime: environment });
+    runSignal.throwIfAborted();
+    savePlan(browserAvailability);
+    const runnable = applyBrowserAvailability(plan, browserAvailability.map(result =>
+      result.id === 'yandex' && result.status === 'available'
+        ? { id: result.id, status: 'blocked', reason: 'Совместимость Яндекс Браузера с продуктовыми тестами не подтверждена.' }
+        : result), preparation.blocked);
+    await executePreparedPlan(runnable,{
       configure(role) {
-        controller.signal.throwIfAborted();
+        runSignal.throwIfAborted();
         try { return loadRunnerEnv([role]); }
         finally {
           try { stand = redact(baseUrl()); } catch { /* Invalid configuration is recorded as a preparation failure. */ }
@@ -202,26 +298,29 @@ async function main(args: string[]): Promise<number> {
           entries[0].projectName === setupProjectName(browserId) &&
           entries[0].results.filter(attempt => attempt.workerIndex >= 0).at(-1)?.status === 'passed';
       },
-      login: (role, browserId) => prepareAccounts([role], browserId, controller.signal, { freshLogin: true, runDir }),
+      login: (role, browserId) => prepareAccounts([role], browserId, runSignal, { freshLogin: true, runDir }),
       async ensure(role, browserId, verify) {
-        controller.signal.throwIfAborted();
+        runSignal.throwIfAborted();
         try {
           const renewed = await ensureSessionLifetime(baseUrl(), {
             read: () => readPreparedState(role, browserId),
-            ...(verify && { verify: () => verifyPreparedAccount(role, browserId, controller.signal) }),
-            renew: () => prepareAccounts([role], browserId, controller.signal, { freshLogin: true, runDir }),
+            ...(verify && { verify: () => verifyPreparedAccount(role, browserId, runSignal) }),
+            renew: () => prepareAccounts([role], browserId, runSignal, { freshLogin: true, runDir }),
           });
           if (renewed) console.log(`Сессия П${role} · ${browserId} обновлена перед следующим тестом.`);
         } catch (error) {
-          controller.signal.throwIfAborted();
+          runSignal.throwIfAborted();
           if (error instanceof PreparationError) throw error;
           throw new PreparationError('Проверка сессии', `П${role} · не подтверждена готовность сессии для следующего теста.`);
         }
       },
       ready: (role, browserId) => sessionRemainingMs(readPreparedState(role, browserId), baseUrl()) > SESSION_RESERVE_MS,
       async expiry(browserId) {
+        if (environment.runtime !== 'docker' || environment.os !== 'linux') {
+          throw new PreparationError('Блокировка квитанции', 'В native не подтверждена совместимая блокировка квитанции RG-0179.');
+        }
         const { prepareExpiration } = await import('./expiry');
-        return prepareExpiration(browserId, controller.signal);
+        return prepareExpiration(browserId, runSignal);
       },
       async products(pairs, env) {
         // Keep the existing redaction context; product fixtures cannot perform trusted preparation.
@@ -235,56 +334,48 @@ async function main(args: string[]): Promise<number> {
         const attempts=allSpecs(phase.suites).flatMap(spec=>spec.tests).flatMap(test=>test.results.filter(result=>result.workerIndex>=0));
         console.log(`${pair.id} · ${pair.project}: ${attempts.at(-1)?.status ?? 'нет результата'}, попыток ${attempts.length}.`);
       },
-    },preparation,controller.signal);
+    },preparation,runSignal);
     finished = !!reply;
   } catch (error) {
     diagnostics.push(redact(error instanceof Error ? error.message : String(error)));
   }
 
-  try {
-    const signal = (controller.signal.reason as string | undefined) ?? childSignal;
-    if (signal) diagnostics.push(`Прогон прерван сигналом ${signal}.`);
-    const failures = firstFailures(join(runDir, 'first-failure.jsonl'));
-    if (!report) for (const failure of failures) {
-      diagnostics.push(`${failure.title} · ${failure.project} · попытка ${failure.retry + 1}. ${failure.step}: ${failure.message}`);
-    }
-    const { result, attachments } = await buildRunResult({
-      plan, runDir, operationId, startedAt, stand, report, ...preparation, finished: finished && !signal,
-      playwrightExitCode: aggregateExitCode, signal, diagnostics, failures, interruptedPairs,
-    });
-    saveRunResult(runDir, result);
-    if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments) + '\n');
-    if (result.exitCode) {
-      console.error(`Исход прогона — ${result.outcome === 'incomplete' ? 'неполный' : 'с ошибками'}.`);
-      for (const diagnostic of result.diagnostics) console.error(diagnostic.split('\n')[0]);
-      for (const [id, projects] of Object.entries(result.tests)) {
-        for (const [project, test] of Object.entries(projects)) {
-          const reason = test.reason || test.error;
-          if (reason) console.error(`${id} · ${project} — ${reason.split('\n')[0]}`);
-        }
-      }
-    }
-    console.log(`Материалы прогона: ${runDir}`);
-    // A cancellation received during local finalization must not start publication.
-    // After local files are durable, normal process signals interrupt publication;
-    // its existing receipt supports --resume-publication without rerunning tests.
-    process.off('SIGINT', interrupt);
-    process.off('SIGTERM', terminate);
-    if (controller.signal.aborted) return controller.signal.reason === 'SIGTERM' ? 143 : 130;
-    if (publisher && !signal) {
-      try {
-        await publish(runDir, publisher);
-      } catch (error) {
-        console.error('Публикация Juxt не завершена:', redact(error instanceof Error ? error.message : String(error)));
-        console.error(`Продолжить без запуска тестов: ./run-tests --resume-publication ${operationId}`);
-        return result.exitCode || 1;
-      }
-    }
-    return result.exitCode;
-  } finally {
-    process.off('SIGINT', interrupt);
-    process.off('SIGTERM', terminate);
+  const signal = (runSignal.reason as string | undefined) ?? childSignal;
+  if (signal) diagnostics.push(`Прогон прерван сигналом ${signal}.`);
+  const failures = firstFailures(join(runDir, 'first-failure.jsonl'));
+  if (!report) for (const failure of failures) {
+    diagnostics.push(`${failure.title} · ${failure.project} · попытка ${failure.retry + 1}. ${failure.step}: ${failure.message}`);
   }
+  const { result, attachments } = await buildRunResult({
+    plan, runDir, operationId, startedAt, stand, report, ...preparation, finished: finished && !signal,
+    codeRevision: environment.codeRevision,
+    playwrightExitCode: aggregateExitCode, signal, diagnostics, failures, interruptedPairs,
+  });
+  saveRunResult(runDir, result);
+  if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments) + '\n');
+  if (result.exitCode) {
+    console.error(`Исход прогона — ${result.outcome === 'incomplete' ? 'неполный' : 'с ошибками'}.`);
+    for (const diagnostic of result.diagnostics) console.error(diagnostic.split('\n')[0]);
+    for (const [id, projects] of Object.entries(result.tests)) {
+      for (const [project, test] of Object.entries(projects)) {
+        const reason = test.reason || test.error;
+        if (reason) console.error(`${id} · ${project} — ${reason.split('\n')[0]}`);
+      }
+    }
+  }
+  console.log(`Материалы прогона: ${runDir}`);
+  if (runSignal.aborted) return signalExitCode(runSignal);
+  if (publisher && !signal) {
+    publishing();
+    try {
+      await publish(runDir, publisher);
+    } catch (error) {
+      console.error('Публикация Juxt не завершена:', redact(error instanceof Error ? error.message : String(error)));
+      console.error(`Продолжить без запуска тестов: ./run-tests --resume-publication ${operationId}`);
+      return result.exitCode || 1;
+    }
+  }
+  return result.exitCode;
 }
 
 async function publish(dir: string, client: RunJuxt) {
@@ -351,6 +442,6 @@ if (import.meta.main) {
     process.exitCode = await main(process.argv.slice(2).filter(arg => arg !== '--'));
   } catch (error) {
     console.error(redact(error instanceof Error ? error.message : String(error)));
-    process.exitCode = 1;
+    process.exitCode = error instanceof RunLockBusy ? 75 : 1;
   }
 }

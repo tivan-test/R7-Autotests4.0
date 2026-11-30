@@ -217,13 +217,14 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 
 **Interfaces:** Consumes BrowserProfile; Produces BrowserEvidence/BrowserAvailability/probeBrowser. `probeBrowsers(ids: readonly BrowserId[]): Promise<BrowserAvailability[]>` сохраняет порядок и не прекращает остальные проверки при отказе одного профиля. Launch используется только с явно выбранными engine/channel/path. `run-tests --runtime native|docker` удаляет runtime-флаг и передаёт остальные аргументы без переинтерпретации кавычек.
 
-- [ ] Написать `missing channel never falls back`, `wrapper preserves argument boundaries`, `list does not launch browsers`. Mock launch для Chrome возвращает отсутствие канала: результат blocked, вызовов default Chromium — 0. Аргумент grep с пробелами/скобками доходит одним argv. `--list` не вызывает probe/login. Некорректный runtime даёт error до Docker/Bun запуска.
-- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-environment.test.ts`; ожидается FAIL из-за отсутствия preflight/runtime-контракта.
-- [ ] Реализовать preflight наличия и версии; BrowserEvidence формируется из реально запущенного процесса и среды, не только из названия проекта. Для Chrome/Edge проверять branded channel/исполняемый файл; одного userAgent недостаточно. Не выводить секреты и полный личный путь executable в публичный отчёт.
+- [x] Написать `missing channel never falls back`, `wrapper preserves argument boundaries`, `list does not launch browsers`. Mock launch для Chrome возвращает отсутствие канала: результат blocked, вызовов default Chromium — 0. Аргумент grep с пробелами/скобками доходит одним argv. `--list` не вызывает probe/login. Некорректный runtime даёт error до Docker/Bun запуска.
+- [x] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-environment.test.ts`; ожидается FAIL из-за отсутствия preflight/runtime-контракта.
+- [x] Реализовать preflight наличия и версии; BrowserEvidence формируется из реально запущенного процесса и среды, не только из названия проекта. Для Chrome/Edge проверять branded channel/исполняемый файл; одного userAgent недостаточно. Не выводить секреты и полный личный путь executable в публичный отчёт.
 - [ ] Установить Chrome/Edge в образе через CLI закреплённой версии Playwright; проверить совместимость на Linux amd64. Playwright package/image должны совпадать. Native launcher использует тот же Runner, env-loader, result paths и межпроцессный lock на том же `private/runs`; при невозможности эквивалентного lock native заблокирован до исправления.
-- [ ] Добавить `--check-env`; отсутствие бинарника отражается как blocked и ненулевой exit, без входа в продукт. В обычном запуске сохранить все requested пары, выполнить доступные профили, вернуть incomplete/nonzero при недоступных.
+- [x] Добавить `--check-env`; отсутствие бинарника отражается как blocked и ненулевой exit, без входа в продукт. В обычном запуске сохранить все requested пары, выполнить доступные профили, вернуть incomplete/nonzero при недоступных.
 - [ ] Выполнить unit tests, typecheck, сборку образа из известной редакции, `./run-tests --check-env --browsers all`, native preflight на целевом хосте. Записать OS/arch/runtime/emulation/version и точные команды в environments.md. Не объявлять непроверенные ARM/Linux/macOS комбинации поддержанными.
-- [ ] Независимое ревью launcher, locks и отсутствие fallback; коммит `feat: verify browser runtime before product runs`; handoff.
+- [x] Независимое ревью launcher, locks и отсутствие fallback; коммит `feat: verify browser runtime before product runs`; handoff.
+
 
 ## T5. Перенести сценарии без ослабления ручных критериев
 

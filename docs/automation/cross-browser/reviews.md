@@ -436,3 +436,127 @@ Playwright группировал строки `--list` по порядку пр
 В `automation/runner/accounts.ts:28–30` ожидание фиксации URL сохраняет проверки защищённого ответа и видимости аватара. Тест `automation/checks/accounts-session.test.ts:152` удерживает запрос изображения открытым и проверяет готовность до завершения загрузки документа. Новых замечаний по точечному diff нет. В отчёте исполнителя для этого раунда зафиксированы 6 и 18 прошедших проверок и успешный typecheck. Реальная продуктовая приёмка остаётся открытой.
 
 Контроллер после round2: `bun --no-env-file run lint` и `git diff --check` — exit 0. Независимые spec/code-review приняли финальную редакцию; продуктовая приёмка T3 остаётся открытой.
+
+## T4: реализация, проверки и независимые ревью исходников
+
+Дополнительные к brief пути заранее согласованы в SDD scope: `run-lock.ts`, узкие изменения `env.ts`, synthetic `run-attempt-diagnostics.test.ts`; round2 включил `run-result.ts` для единого provenance. `process.ts` не менялся. Docker из точного коммита — отдельная незавершённая контрольная точка.
+
+### T4. Реализация для независимого ревью
+
+База — принятый T3 `f4fe7a4487337bd3df277db9406821011068549b`. Рабочий diff без коммита — `task-4-source.diff`. Приватные результаты, ранее существовавшие snapshots и документы этапа в diff не входят.
+
+- `run-tests` сохраняет argv границы, обрабатывает runtime, сохраняет Docker по умолчанию и использует общий Bun Runner в native. Отсутствующие приватные env-файлы не запрещают Docker list/check-env. Compose запрашивает linux/amd64, Dockerfile использует branded install CLI из Playwright 1.64.1 при неизменных зависимостях.
+- Runtime guard реализован в `automation/runner/run-lock.ts` и вызывается напрямую координатором для изменяющих состояние операций, включая resume. У обеих сред один guard в физическом `private/runs`. В Docker сохранён старый Linux flock fd 9 до `exec bun`. Смешанный запуск старого и нового Runner на одном каталоге не поддерживается; продуктовая приёмка обеих новых сред ждёт нового image/cutover и эксклюзивности аккаунтов. Оставленный SIGKILL или изменённый владелец требуют ручной проверки; автоматического снятия нет. Native RG-0179 сохраняет старый отдельный контракт ресурса.
+- Проба запускает Playwright `launchServer` на loopback и связывает активный дочерний PID, наблюдавшийся executable и версию подключённого процесса. Chrome/Edge дополнительно сверяются с системным bundle или dpkg. WebKit указывает revision сборки Playwright и версию API, без трактовки как Safari. Сырой stderr Playwright, полный executable path и auth/Juxt окружение в evidence не передаются. Для Yandex неподтверждённый путь запрещён до запуска; продукт остаётся заблокирован до T6 даже при наблюдении приложения.
+- В production `main` всегда запускается с real `probeBrowsers`. Явный внутренний dependency argument используется только synthetic test harness. Штатный `--check-env` до каталога, входа и publisher. `--list` до любой пробы. Обычный прогон сохраняет первоначальный план в `plan.json`, наблюдения в `browserEnvironment`/`browserAvailability`, формирует только runnable view для координатора и пишет blocked по ожидаемым парам из исходного плана. Поля постоянной схемы результата/отчётов относятся к T7.
+- Narrow env additions читают токен из `.env.juxt` только когда native действительно публикует, и защищают переданный Yandex path в общих диагностических строках. Существующий synthetic `run-attempt-diagnostics.test.ts` использует fixture entrypoint в изолированной копии, содержит запрос Firefox+Chromium с blocked Firefox, полный сохранённый план и отсутствие Firefox фаз. Проверяет удаление guard после завершения и сигналов.
+
+#### Проверки
+
+- RED от `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-environment.test.ts` — 0 pass / 6 fail до реализации. Первая проверка показывает реальное ошибочное направление полного argv в Docker. Остальные ловят отсутствие интерфейсов. Лог `task-4-red.log`.
+- Ранняя GREEN версия — 6 pass, typecheck 0, lint 0. Изолированный focused — 34 pass / 0 fail в `task-4-focused-exact.log`; typecheck 0. Повтор после fix1 описан ниже. Бывший тестовый вызов без `./` также подобрал две архивные локальные копии теста, обе падают из-за отсутствующего у старых копий dotenv. Текущий checkout в этом логе имел 4 pass. Изолированный финальный запуск указан в `task-4-attempt-diagnostics-exact.log`.
+- Тест реального guard macOS ↔ Docker на временном bind — обе стороны одновременно не вошли, exit 75 на конкурентах, после освобождения exit 0, неизменённая запись владельца, 0700/0600, host UID mapping правильный. Известный старый ARM image использован только для исполнения нового TS helper на временном mount с `--network none --pull never`. Лог `task-4-guard-host-docker.log`. Несовместимость legacy flock проверялась отдельно и зафиксирована в `task-4-scope.md`.
+- Native preflight observation с scrubbed env — macOS 15.7.7 arm64, Playwright 1.64.1, Chrome 159.0.8154.34, Edge 158.0.4370.45, Firefox 157.0 r1555. У WebKit не было pinned файла. Exit 1. `codeRevision` null, наблюдение до коммита. Лог `task-4-native-preflight.log`. Контроллер одобрил установку только pinned WebKit в локальный кэш. CLI скачал WebKit 27.2 r2370 с кодом 0; отдельный WebKit и все четыре профиля после установки завершились с кодом 0.
+- Docker amd64 image из точного коммита, preflight, build revision/digest и `environments.md` — следующий checkpoint по GO контроллера после независимого ревью. Браузерные пробы не входят в продукт и не используют auth/Juxt.
+
+#### Round 1 после spec review
+
+Снимок исходного diff — `task-4-before-fix1.diff`, узкий diff исправлений — `task-4-fix1.diff`, текущий полный source diff — `task-4-source.diff`. `docs/automation/cross-browser/environments.md` отдельно готов для doc review.
+
+1. `--list` и `--check-env` в обоих runtime сохраняют argv, очищают известные account/Juxt/stand переменные и Docker диагностике задают только `--env-file /dev/null`. Обычный Docker вызов продолжает передавать прежние приватные файлы. Тест использует fake envfiles/credentials и не затрагивает настоящие.
+2. Самодекларированных `Info.plist` данных для произвольного macOS Yandex файла недостаточно. До независимого подтверждения издателя профиль blocked до запуска. Тест создаёт локальный подставной bundle; launch не вызывается.
+3. Native RG-0179 блокируется с причиной «Блокировка квитанции» до импорта подготовки, даже если локально настроен обычный внешний путь. Искусственный прогон содержит RG-0179 и SM-0001, сохраняет результат второй пары и ноль попыток первой. Docker receipt contract сохранён.
+4. Native `emulation: null` до наблюдения отдельного источника. Docker сравнивает нормализованную daemon arch и process arch, возвращает null при неизвестном daemon.
+
+Финальные точные `R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-environment.test.ts ./automation/checks/run-attempt-diagnostics.test.ts` — 14 pass / 0 fail, 318 проверок, `task-4-fix1-green-final.log`. `bun --no-env-file run typecheck`, `bun --no-env-file run lint`, POSIX syntax и `git diff --check` — 0. Нативный `--check-env --browsers all` после fix1 — 4 available, exit 0, `codeRevision:null`, `emulation:null`, `task-4-fix1-native-all.log`. Нет продуктового входа и Juxt.
+
+Фактический временный entrypoint сохранил Bun fd 9 с записью FLOCK в `/proc/self/fdinfo/9`. SIGTERM вернул 143, после него независимый flock вернул 0. Legacy flock при удержании также мог дать 0 в том же и в другом контейнере (device 43 inode 54) либо при разных devices 43/46 на inode 40. Удержание дескриптора доказано, универсальное исключение legacy не заявляется. Новый атомарный guard удержался в обе стороны macOS↔Docker и отдельно между двумя Docker-контейнерами на разных bind-проекциях одной папки (device 43 inode 46): contender 75, после SIGTERM 0, owner не изменился. Логи `task-4-legacy-fd-retention.log`, `task-4-guard-docker-docker.log`; временные каталоги и контейнеры удалены.
+
+#### Round 2 после code review
+
+Снимок перед исправлениями — `task-4-before-fix2.diff`, ограниченный diff — `task-4-fix2.diff`, полный снимок после — `task-4-after-fix2.diff`. В расширенный scope вошли `run-result.ts` и метаданные в существующем Dockerfile. `process.ts` не менялся.
+
+1. Native принимает только полный SHA реального чистого Git checkout. Runner сверяет физический корень Git с ROOT, проверяет статус включая untracked и повторно сверяет HEAD. Git-подпроцесс не наследует `GIT_DIR` и переменные подмены index/checkout. В Docker SHA читается из `/etc/r7-runner-build-revision`, записанного из build arg в образе. Команда приёмки по-прежнему строит этот образ из `git archive` указанной редакции. При отсутствии подтверждённых метаданных сохраняется null. Значение runtime вычисляется один раз для операции и передаётся пробам, плану, фазам и builder результата.
+2. Один lifecycle с AbortSignal охватывает первый discovery, вторую выборку `--list`, preflight и phases. Проверка отмены после обоих вызовов discovery блокирует переход к следующей операции даже при exit 0 дочернего Playwright. Родитель сохраняет SIGTERM → 143 и SIGINT → 130. Механизм мягкой остановки дочернего Playwright через SIGINT сохраняет существующее поведение. Guard приобретается только перед изменяющими состояние ветвями.
+
+RED двух узких регрессий — 2 fail, поддельный native SHA и продолжение обычного запуска после отмены во время первой выборки. Final exact tests `R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-environment.test.ts ./automation/checks/run-attempt-diagnostics.test.ts` — 15 pass, 0 fail, 331 проверка. Синтетическая проверка покрывает оба сигнала и обе выборки, отсутствие обработки плана/попыток после отмены и единообразный provenance в JSON. Planning suite — 9 pass, 0 fail. Typecheck, shell syntax и `git diff --check` — 0.
+
+Проверка штатного native `./run-tests --runtime native --list --ids SM-0000 --browsers edge` без сигналов — код 0, одна setup-пара. При реальном сигнале этому же процессу после появления дочернего Playwright discovery — SIGTERM 143 и SIGINT 130, stdout/stderr пусты. Независимая sandbox Git-проверка возвращает собственный HEAD для чистого дерева и null при незакоммиченном файле, даже с унаследованными fabricated SHA и GIT_DIR. Лог `task-4-fix2-cli-proof.log`.
+
+Повтор native `--check-env --browsers all` с подставленным SHA из 40 нулей — 4 available, exit 0, у каждого наблюдения и среды codeRevision null. Лог `task-4-fix2-native-all.log`. Продуктовый вход, Juxt и сборка Docker по-прежнему не выполнялись. Непроверенные пользовательские snapshots сохранены.
+
+### Spec compliance — ❌ нужны исправления
+
+Ревью исходного diff T4 от f4fe7a4487337bd3df277db9406821011068549b. Проверка исходного кода и приёмка сборки имеют разные контрольные точки.
+
+#### Подтверждено
+
+- Для Chrome и Edge явно передаются `channel` и engine. Путь и принадлежность пакету или macOS bundle проверяются до выдачи результата. WebKit идентифицируется как Playwright WebKit с ревизией. Ошибка одной пробы даёт blocked, следующие браузеры обрабатываются по порядку. См. `automation/runner/browser-environment.ts:49,86,160,190,200`.
+- В `automation/runner/run.ts:170,188,191,204` режимы list и check-env отделены от выполнения и публикации. Частично выполненный прогон сохраняет полный план и выделяет доступные пары в отдельный план исполнения. Сквозной synthetic тест проверяет заблокированные setup и продукт, доступный продукт, состав фаз и incomplete. См. `automation/runner/run.ts:151,226,268,337`, `automation/checks/run-attempt-diagnostics.test.ts:158`.
+- Позиционные параметры передаются через `"$@"`. Неверное и повторное значение runtime обрабатывается до вызова Bun/Docker. См. `run-tests:19,35,44,60`, `automation/checks/cross-browser-environment.test.ts:16`. Параметры Playwright сохраняют `workers: 1` и `retries: 1` в `playwright.config.ts:16,19`.
+- Guard использует атомарный mkdir, проверяет владельца перед release и оставляет несогласованное состояние для ручной проверки. Реальное встречное удержание на bind и повторный захват после освобождения подтверждены `task-4-guard-host-docker.log:91`. Старый Linux flock вызывается до exec в `docker/runner/entrypoint.sh:5–11`. Межмашинная эксклюзивность и переход со старого образа остаются обязательными условиями продуктового запуска.
+
+#### Important
+
+1. **Docker preflight получает приватные credentials.** В `run-tests:51–59` Compose для `--check-env` читает оба приватных env-файла, если они существуют. В `docker-compose.yml:13–24` токен Juxt, учётные данные и имена попадают в конфигурацию контейнера, в том числе через уже экспортированные host-переменные. Чистое окружение дочернего браузера в `automation/runner/browser-environment.ts:157–165` не защищает эту границу. Более того, ошибка разбора постороннего файла способна сорвать preflight. Нужен credential-free Docker-путь для preflight, сохраняющий выбор браузеров, путь Yandex и argv. Для регрессии достаточно временных env-файлов с синтетическими значениями и экспортированного sentinel, без доступа к настоящим секретам.
+2. **Проверка Yandex до старта на macOS принимает самодекларацию приложения.** `automation/runner/browser-environment.ts:56–68,148–160` принимает произвольный пользовательский путь и сверяет поля Info.plist рядом с ним. Принадлежность переданного бинарника издателю этим не подтверждается. Выполнение начинается до последующих проверок. По `task-4-scope.md:61` неподтверждённый executable должен блокироваться именно до запуска. Для T4 достаточно возвращать blocked для Yandex на macOS до появления проверяемого основания для запуска, либо использовать подтверждённую identity подписи приложения; продуктовая квалификация остаётся отдельной задачей T6.
+3. **Native может начать RG-0179 без подтверждённой совместимости квитанции.** В `automation/runner/run.ts:307–315` подготовка вызывается одинаково в native и Docker. Проверка вызываемой функции `automation/runner/expiry.ts:9–17` и `tests/web-pc/fixtures/group-links/expiry-state.ts:24–47` показывает, что доступного локального каталога 0700 и успешного локального flock достаточно, чтобы открыть аккаунт и начать подготовку. Совместимость с Docker-квитанцией или её lock эта проверка не устанавливает. Риск касается явно заданного внешнего пути на машине с flock; отсутствие ресурса на обычной macOS уже приводит к ошибке. До подтверждения ресурса scope требует парный blocker (`task-4-scope.md:28`). Достаточно блокировать подготовку этой пары в native, сохраняя другие пары runnable.
+4. **Native объявляет отсутствие эмуляции без наблюдения.** В `automation/runner/browser-evidence.ts:46–55` literal false ставится при любом native-запуске, включая x64 Bun на Apple Silicon под Rosetta. `process.arch` характеризует процесс. Это может дать ложное утверждение о проверенном сочетании ОС, архитектуры и runtime. При невозможности подтвердить режим нужно использовать уже предусмотренный null; на Apple Silicon можно отдельно наблюдать режим процесса. См. требование `task-4-scope.md:62`.
+
+#### Границы проверки
+
+- По сохранённым логам `task-4-focused-exact.log:73–76` — 34 pass, `task-4-attempt-diagnostics-exact.log:9–12` — 4 pass. `task-4-native-all.log:15,39,63,87` фиксирует доступность всех четырёх профилей после установки WebKit, `codeRevision` в этом precommit-наблюдении null (`task-4-native-all.log:10`). Тесты и продукт повторно не запускались.
+- ⚠️ На момент просмотра `task-4-docker-legacy-fd.log:2–4` содержит AssertionError. Исходник сохраняет вызов flock, но доказательство фактического удержания fd в Bun после exec нужно получить из завершившегося эксперимента.
+- ⚠️ Сборка чистого amd64-образа из точного SHA, Docker preflight, его архитектура/эмуляция и `docs/automation/cross-browser/environments.md` отнесены контроллером к следующей контрольной точке. Вывод о готовности инфраструктуры или о продуктовом покрытии из этого ревью не следует.
+
+**Качество в пределах проверенных контрактов — нужны исправления.**
+
+#### Итог повторного spec review — ✅ исправления исходного кода одобрены
+
+Все четыре Important первого раунда закрыты в `task-4-fix1.diff`. В изменённых фрагментах новых блокирующих расхождений не обнаружено.
+
+- Обёртка снимает известные переменные стенда, аккаунтов и Juxt в обоих диагностических режимах до запуска Bun либо Docker. Compose получает в этих режимах только `--env-file /dev/null`. Обычный запуск сохраняет прежние env-файлы и параметры. См. `run-tests:11,47,62` и synthetic-проверку обеих веток в `automation/checks/cross-browser-environment.test.ts:41`.
+- Проверка macOS Yandex останавливает неподтверждённое приложение до launch даже при наличии ожидаемых полей Info.plist. См. `automation/runner/browser-environment.ts:61,154,161` и `automation/checks/cross-browser-environment.test.ts:101`.
+- Подготовка RG-0179 возвращает в native парный blocker перед импортом модуля, работающего с квитанцией. Для соседнего SM-0001 synthetic-прогон проверяет passed, для RG-0179 — blocked без попыток. См. `automation/runner/run.ts:307` и `automation/checks/run-attempt-diagnostics.test.ts:170`.
+- Native сохраняет неизвестный признак эмуляции, Docker при известной архитектуре daemon сравнивает её с архитектурой процесса. См. `automation/runner/browser-evidence.ts:46–55`, `task-4-fix1-native-all.log:8`.
+
+Результат изолированного набора — 14 pass, 0 fail, 318 assertions (`task-4-fix1-green-final.log:49–51`). В последнем native preflight четыре available, до фиксации редакции (`task-4-fix1-native-all.log:10,15,39,63,87`). В ходе ревью запусков не выполнялось.
+
+Контрольная точка legacy fd закрыта отдельным экспериментом: после exec в Bun дескриптор 9 с FLOCK сохранялся, но конкурент мог получить 0 даже при одинаковых видимых device/inode (`task-4-legacy-fd-retention.log:2–7`). Для новой атомарной блокировки проверены macOS↔Docker и Docker↔Docker, в том числе отказ конкурента с 75 и успешный захват после release (`task-4-guard-host-docker.log:91`, `task-4-guard-docker-docker.log:41–44`). Гайд требует вывести старые Runner из эксплуатации и подтвердить эксклюзивность аккаунтов перед продуктовой проверкой любой новой среды (`docs/automation/cross-browser/environments.md:53–57`).
+
+⚠️ Окончательная приёмка T4 всё ещё требует сборки Linux amd64 из точного коммита, фиксации image ID/SHA и фактических результатов Docker preflight в `docs/automation/cross-browser/environments.md:33–47`. Гайд на этом контрольном этапе корректно помечает Docker как ожидающий проверки.
+
+#### Точечное ревью второго раунда — ✅ исходный код T4 одобрен
+
+- Native берёт HEAD из физического корня текущего checkout, передаёт Git только PATH, HOME и LC_ALL, проверяет рабочее дерево с untracked-файлами и повторно читает HEAD. Неподтверждённая ревизия даёт null. Docker читает файл, записанный при сборке из build arg. См. `automation/runner/browser-evidence.ts:47–68` и `docker/runner/Dockerfile:13–15`. Проверка независимой чистой и изменённой копии зафиксирована в `task-4-fix2-cli-proof.log:3–4`.
+- Один снимок среды передаётся всем пробам операции. Сохранённый план, фазы и итоговый JSON берут одинаковую ревизию из него. Проверен единственный вызов builder результата в рабочем Runner. См. `automation/runner/run.ts:182,238,272,278,351`, `automation/runner/run-result.ts:320`, `automation/runner/browser-environment.ts:184,204`. В текущем native preflight четыре профиля доступны и среда вместе с каждой пробой имеет null (`task-4-fix2-native-all.log:10–96`).
+- Обе операции discovery используют общий AbortSignal и после возврата ребёнка проверяют отмену до следующего действия. Диагностические ветви завершаются перед guard и подготовкой аккаунтов. См. `automation/runner/run.ts:31–36,126–155,180–186,195–214`. Реальный штатный native CLI вернул 143 при SIGTERM и 130 при SIGINT во время первого discovery (`task-4-fix2-cli-proof.log:1–2`).
+- По сохранённым логам прошли 15 адресных тестов с 331 проверкой и 9 тестов планирования (`task-4-fix2-green.log:50–52`, `task-4-fix2-planning.log:14–16`). Повторных запусков при ревью не было.
+
+В пределах `task-4-fix2.diff` новых расхождений с ранее принятым контрактом нет. Для инфраструктурной приёмки по-прежнему нужны сборка из git archive точного SHA и Docker preflight, связывающий файлы образа, image ID, архитектуру и фактические версии браузеров. Запись build arg в файл сама по себе эту связь не доказывает.
+
+### T4 — независимое ревью кода
+
+**Вердикт по исходникам — нужны исправления.** База `f4fe7a4487337bd3df277db9406821011068549b`. Проверена полная версия diff после первого раунда исправлений. Сборка Docker из зафиксированного SHA и её preflight остаются отдельной инфраструктурной приёмкой.
+
+#### Замечания, блокирующие приёмку кода
+
+1. **Important — native может приписать результаты посторонней редакции.** `automation/runner/browser-evidence.ts:51` и `:56` принимают любой SHA-образный `R7_BUILD_REVISION` из окружения native. При обычном запуске из checkout переменная может относиться к предыдущей сборке, в том числе при локальных незакоммиченных изменениях. План сохраняет это значение в `automation/runner/run.ts:228`, а фазы и результат независимо читают ту же переменную в `automation/runner/run.ts:262` и `automation/runner/run-result.ts:316`. В изолированном вызове чистой функции `browserRuntime({ R7_RUNNER_RUNTIME: 'native', R7_BUILD_REVISION: '0'.repeat(40) })` на этом checkout получен SHA из сорока нулей. Это нарушает требование verified revision из `task-4-scope.md:62`. Использовать единый источник provenance для плана, наблюдений, фаз и результата. Для native подтверждать SHA выполняемого чистого дерева либо оставлять null при отсутствии доказательства. Для Docker сохранить build metadata из точного архива.
+2. **Important — SIGTERM теряется на этапе discovery.** `automation/runner/run.ts:188` вызывает `loadProductCatalog` до установки обработчиков Runner, а вторая выборка `--list` в `automation/runner/run.ts:194` тоже не получает общий сигнал. В `automation/runner/process.ts:25` и `:32` временный обработчик передаёт дочернему процессу SIGINT при обоих сигналах. `loadProductCatalog` трактует остановку как ошибку чтения каталога. Фокусная проверка на штатном `./run-tests --runtime native --list --ids SM-0000 --browsers edge` в очищенном окружении: SIGTERM после появления первого дочернего процесса, exit **1** и «Playwright не смог получить каталог» вместо **143**. Обычный прогон проходит ту же первую выборку. Если дочерняя команда успеет вернуть успешный результат, дальнейшее выполнение также не увидит отмену. Охватить discovery и обе ветви общим сигналом, передать его дочерним вызовам, проверять до перехода к следующим операциям. Guard нужен по-прежнему только для операций, изменяющих состояние. Добавить регрессию на отмену во время discovery.
+
+#### Что подтверждено в коде
+
+- `automation/runner/browser-environment.ts:155` задаёт явные параметры выбора браузера и loopback. `:164`–`:191` связывают живой процесс с версией и ожидаемой установкой и дожидаются закрытия сессии. Контракт `BrowserServer.process/close/kill` сверен с установленным Playwright 1.64.1.
+- `automation/runner/run.ts:268`–`:275` сохраняет исходный план и фильтрует только представление для исполнения. `automation/runner/run-result.ts:218` и `:294` учитывают исходные пары и дают incomplete для blocked. Изолированный тест проверяет сохранение успешного результата второго браузера рядом с заблокированным в `automation/checks/run-attempt-diagnostics.test.ts:159`.
+- `automation/runner/run-lock.ts:15` создаёт guard атомарно, `:29`–`:35` проверяют владельца при снятии. Docker сохраняет fd 9 до exec в `docker/runner/entrypoint.sh:5`. Ограничения старого flock, ручное восстановление и требования к переключению описаны в `docs/automation/cross-browser/environments.md`.
+
+Полные наборы тестов повторно не запускались. Две фокусные проверки выше не обращались к продукту или Juxt, не выполняли вход и не меняли index или HEAD.
+
+#### Раунд 2 — исходники одобрены
+
+Оба блокирующих замечания закрыты. В узком diff второго раунда дополнительных дефектов, препятствующих приёмке кода, не выявлено.
+
+1. `automation/runner/browser-evidence.ts:47` определяет native SHA по HEAD и состоянию фактического корня checkout с очищенным окружением Git. Docker читает маркер, записанный при сборке в `docker/runner/Dockerfile:14`. План, наблюдения, фазы и единственный штатный вызов `buildRunResult` используют одно значение операции (`automation/runner/run.ts:238`, `:272`, `:279`, `:351`). В сохранённом `task-4-fix2-cli-proof.log` отдельный чистый checkout дал собственный HEAD, а checkout с незакоммиченным файлом и посторонним SHA дал null.
+2. `automation/runner/run.ts:179` устанавливает обработчики до discovery. И первая выборка (`:34`), и вторая (`:203`) передают дочернему процессу сигнал и проверяют отмену после его выхода. Guard приобретается перед обычным запуском или публикацией. Сохранённая проверка штатного launcher подтверждает exit 143 для SIGTERM и 130 для SIGINT, а `automation/checks/run-attempt-diagnostics.test.ts:133` проверяет остановку до создания каталога результатов.
+
+Граница этого решения — ревью кода. Docker amd64 из зафиксированного SHA и наблюдение доступности браузеров в нём требуют отдельной проверки. При повторном ревью наборы тестов и продукт не запускались.

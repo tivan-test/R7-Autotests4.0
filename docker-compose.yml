@@ -1,11 +1,14 @@
 services:
   runner:
+    platform: linux/amd64
     build:
       context: .
       dockerfile: docker/runner/Dockerfile
       args:
         R7_BUILD_REVISION: ${R7_BUILD_REVISION:-}
     environment:
+      R7_DOCKER_DAEMON_ARCH: ${R7_DOCKER_DAEMON_ARCH:-}
+      R7_YANDEX_EXECUTABLE: ${R7_YANDEX_EXECUTABLE:-}
       TZ: Europe/Moscow
       JUXT_TOKEN_CODEX: ${JUXT_TOKEN_CODEX:-}
       BASE_URL: ${BASE_URL:-}

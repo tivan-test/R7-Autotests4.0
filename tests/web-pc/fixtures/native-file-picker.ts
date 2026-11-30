@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { BEFORE_CLEANUP_SCREENSHOT } from '../../../automation/runner/test-cleanup';
-import { browserProfile, type BrowserId } from '../../../automation/runner/browsers';
+import { browserProfile, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from '../../../automation/runner/browsers';
 import { gtkController } from './group-details/gtk-avatar-controller';
 
 const command = promisify(execFile);
@@ -27,6 +27,11 @@ async function bounded<T>(work: Promise<T>, millis: number, reason: string) {
 export async function withNativeFileBrowser(browserId: BrowserId,
   body: (browser: Browser, native: NativeAction, files: string) => Promise<void>, source?: Page) {
   if (process.platform !== 'linux') throw Error(`Нативный выбор файла (${browserId}) требует Linux Runner с GTK/X11.`);
+  const profile = browserProfile(browserId, {
+    R7_YANDEX_EXECUTABLE: browserId === 'yandex'
+      ? requireYandexExecutable(process.env[verifiedYandexExecutableKey])
+      : undefined,
+  });
   const dir = await mkdtemp(join(tmpdir(), 'r7-native-picker-'));
   const files = join(dir, 'files');
   const env: Record<string, string> = {
@@ -89,7 +94,6 @@ export async function withNativeFileBrowser(browserId: BrowserId,
     const [display, auth, bus] = String(line).split('|');
     if (!/^:\d+$/.test(display) || !auth || !bus) throw Error('Не получено изолированное окружение GTK.');
     Object.assign(env, { DISPLAY: display, XAUTHORITY: auth, DBUS_SESSION_BUS_ADDRESS: bus, R7_NATIVE_DISPLAY: display });
-    const profile = browserProfile(browserId, process.env);
     const engine = { chromium, firefox, webkit }[profile.engine];
     const launch = engine.launchServer({
       timeout: setupMillis, headless: false, env, channel: profile.channel, executablePath: profile.executablePath,

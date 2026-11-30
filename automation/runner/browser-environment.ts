@@ -2,7 +2,7 @@ import { execFileSync, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { chromium, firefox, webkit, type BrowserServer } from '@playwright/test';
-import { browserProfile, type BrowserId, type BrowserProfile } from './browsers';
+import { browserProfile, type BrowserId, type BrowserProfile, type YandexCompatibility } from './browsers';
 import { browserRuntime, type BrowserAvailability, type BrowserEvidence, type BrowserRuntime } from './browser-evidence';
 import { testEnv } from './env';
 
@@ -16,20 +16,55 @@ type ProbeSession = {
   version(): Promise<string>;
   close(): Promise<void>;
 };
-type ProbeOptions = {
+export type ProbeOptions = {
   env?: Readonly<Record<string, string | undefined>>;
   runtime?: BrowserRuntime;
   launch?: (engine: Engine, options: LaunchOptions, signal?: AbortSignal) => Promise<ProbeSession>;
   signal?: AbortSignal;
+  onYandexExecutable?: (executable: string) => void;
 };
 
 class ProbeProblem extends Error {}
 
+const versionPattern = /^\d+(?:\.\d+){0,5}(?:[a-zA-Z]\d*)?$/;
+
 function normalizedVersion(version: string): string {
-  if (!/^\d+(?:\.\d+){0,5}(?:[a-zA-Z]\d*)?$/.test(version)) {
+  if (!versionPattern.test(version)) {
     throw new ProbeProblem('Запущенный процесс не подтвердил версию браузера.');
   }
   return version;
+}
+
+export function isYandexBrowserEvidence(actual: BrowserEvidence): boolean {
+  return actual.id === 'yandex' && actual.engine === 'chromium' && actual.product === 'Yandex Browser' &&
+    actual.channel === undefined && actual.process?.executable === 'yandex_browser' &&
+    Number.isSafeInteger(actual.process.pid) && actual.process.pid > 0 &&
+    versionPattern.test(actual.browserVersion) && versionPattern.test(actual.engineVersion);
+}
+
+const compatibilityKeys = ['os', 'osVersion', 'arch', 'browserVersion', 'playwrightVersion'] as const;
+const knownValue = (value: unknown) =>
+  typeof value === 'string' && value.trim() === value && value.length > 0 &&
+  !/^(?:unknown|unspecified|unverified|n\/?a|none|null|undefined|неизвестно|не определ[её]н[ао]?|[-?]+)$/i.test(value);
+
+function isYandexCompatibilityRecord(value: unknown): value is YandexCompatibility {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Partial<Record<keyof YandexCompatibility, unknown>>;
+  const { status, evidence } = record;
+  return (status === 'compatible' || status === 'incompatible' || status === 'blocked') &&
+    compatibilityKeys.every(key => knownValue(record[key])) &&
+    Array.isArray(evidence) && evidence.length > 0 && evidence.every(knownValue);
+}
+
+export function parseYandexCompatibility(value: unknown): readonly YandexCompatibility[] {
+  const records: readonly unknown[] = Array.isArray(value) ? value : [];
+  return records.filter(isYandexCompatibilityRecord);
+}
+
+export function checkYandexCompatibility(actual: BrowserEvidence, records: readonly YandexCompatibility[]): boolean {
+  return isYandexBrowserEvidence(actual) && records.some(record =>
+    isYandexCompatibilityRecord(record) && record.status === 'compatible' &&
+    compatibilityKeys.every(key => actual[key] === record[key]));
 }
 
 function plist(path: string, field: string): string {
@@ -102,24 +137,26 @@ function processIdentity(profile: BrowserProfile, executable: string, version: s
     executable: relative(join(actual.root, prefix + actual.revision), executable) };
 }
 
-async function stopServer(server: BrowserServer): Promise<void> {
+async function stopServer(server: BrowserServer): Promise<boolean> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
       server.close(),
       new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Close timeout')), 4_000); }),
     ]);
+    return true;
   } catch {
     await server.kill();
+    return false;
   } finally {
     clearTimeout(timeout);
   }
 }
 
-async function launchProbe(engine: Engine, options: LaunchOptions, signal?: AbortSignal): Promise<ProbeSession> {
-  const type = engines[engine];
+async function launchProbe(profile: BrowserProfile, options: LaunchOptions, signal?: AbortSignal): Promise<ProbeSession> {
+  const type = engines[profile.engine];
   const server = await type.launchServer(options);
-  let stopping: Promise<void> | undefined;
+  let stopping: Promise<boolean> | undefined;
   function close() {
     return stopping ??= stopServer(server);
   }
@@ -134,13 +171,16 @@ async function launchProbe(engine: Engine, options: LaunchOptions, signal?: Abor
     },
     async close() {
       signal?.removeEventListener('abort', abort);
-      await close();
+      const closedNormally = await close();
+      if (!closedNormally && profile.id === 'yandex') {
+        throw new ProbeProblem('Штатное закрытие Яндекс Браузера не подтверждено. Процесс остановлен принудительно.');
+      }
     },
   };
 }
 
 export async function probeBrowser(id: BrowserId, options: ProbeOptions = {}): Promise<BrowserAvailability> {
-  const { env = process.env, launch = launchProbe, signal } = options;
+  const { env = process.env, launch, signal } = options;
   const profile = browserProfile(id, env);
   let identity: Identity | undefined;
   let executablePath: string | undefined;
@@ -159,13 +199,15 @@ export async function probeBrowser(id: BrowserId, options: ProbeOptions = {}): P
     const childEnv = testEnv([]);
     delete childEnv.BASE_URL;
     delete childEnv.CORP_LOGIN_HOST;
-    const session = await launch(profile.engine, {
+    const launchOptions: LaunchOptions = {
       host: '127.0.0.1', timeout: launchTimeout, headless: true,
       handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
       ...(profile.channel && { channel: profile.channel }),
       ...(executablePath && { executablePath }),
       env: childEnv,
-    }, signal);
+    };
+    const session = await (launch ? launch(profile.engine, launchOptions, signal) : launchProbe(profile, launchOptions, signal));
+    let evidence: BrowserEvidence;
     try {
       stage = 'подтверждение процесса';
       signal?.throwIfAborted();
@@ -180,15 +222,17 @@ export async function probeBrowser(id: BrowserId, options: ProbeOptions = {}): P
       signal?.throwIfAborted();
       if (spawned.exitCode !== null || spawned.signalCode !== null) throw new ProbeProblem('Процесс браузера завершился во время проверки.');
       const { executable, ...details } = identity ?? processIdentity(profile, actual, engineVersion);
-      const evidence: BrowserEvidence = {
+      evidence = {
         ...(options.runtime ?? browserRuntime(env)), id, engine: profile.engine, ...(profile.channel && { channel: profile.channel }),
         ...details, engineVersion, process: { pid: spawned.pid, executable },
       };
       stage = 'закрытие процесса';
-      return { id, status: 'available', evidence };
     } finally {
       await session.close();
     }
+    signal?.throwIfAborted();
+    if (executablePath) options.onYandexExecutable?.(executablePath);
+    return { id, status: 'available', evidence };
   } catch (error) {
     signal?.throwIfAborted();
     const missingBinary = error instanceof Error && /(?:Executable doesn't exist|distribution '.*' is not found|browser was not found)/i.test(error.message);

@@ -1,6 +1,28 @@
+import { isAbsolute } from 'node:path';
+
 export const coreBrowserIds = Object.freeze(['chrome', 'edge', 'firefox', 'webkit'] as const);
 
 export type BrowserId = typeof coreBrowserIds[number] | 'yandex' | 'chromium';
+
+export type YandexCompatibility = {
+  status: 'compatible' | 'incompatible' | 'blocked';
+  os: string;
+  osVersion: string;
+  arch: string;
+  browserVersion: string;
+  playwrightVersion: string;
+  evidence: string[];
+};
+
+// Supplied to Playwright children only after Runner verifies and admits Yandex.
+export const verifiedYandexExecutableKey = 'R7_YANDEX_VERIFIED_EXECUTABLE';
+
+export function requireYandexExecutable(executable: string | undefined): string {
+  if (!executable || !isAbsolute(executable)) {
+    throw Error('Отсутствует привязка к проверенному исполняемому файлу Яндекс Браузера.');
+  }
+  return executable;
+}
 
 export type BrowserProfile = {
   id: BrowserId;

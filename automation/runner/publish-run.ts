@@ -185,9 +185,15 @@ export function readPublication(dir: string, result: RunResult): Publication {
   return state;
 }
 
-export async function publishSaved(dir: string, client: Publisher, guard?: (id: string) => Promise<void>) {
+export function readPublishableResult(dir: string): RunResult {
   const result: RunResult = JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'));
   if (!isRowId(result.operationId) || !basename(dir).endsWith('_' + result.operationId)) throw Error('UUID прогона не совпадает с каталогом.');
+  if (result.experimental === true) throw Error('Экспериментальный прогон Яндекс Браузера нельзя опубликовать в Juxt.');
+  return result;
+}
+
+export async function publishSaved(dir: string, client: Publisher, guard?: (id: string) => Promise<void>) {
+  const result = readPublishableResult(dir);
   const publication=readPublication(dir,result);
   const savePublication=(docId: number, published: boolean)=>{
 

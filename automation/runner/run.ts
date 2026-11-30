@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { JSONReport } from '@playwright/test/reporter';
 import { verifyProductFiles } from '../catalog/entries';
@@ -11,11 +11,13 @@ import { executePreparedPlan, PreparationError, preparationState } from './prepa
 import { ensureSessionLifetime, PRODUCT_PHASE_MS, SESSION_RESERVE_MS, sessionRemainingMs } from './session-lifetime';
 import { runPlaywrightProcess as playwright } from './process';
 import { RunJuxt } from './juxt-run';
-import { publishSaved, savedRunDirectory } from './publish-run';
+import { publishSaved, readPublishableResult, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
-import { normalizeBrowsers, type BrowserId } from './browsers';
-import { probeBrowsers } from './browser-environment';
+import { normalizeBrowsers, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from './browsers';
+import {
+  checkYandexCompatibility, isYandexBrowserEvidence, parseYandexCompatibility, probeBrowsers, type ProbeOptions,
+} from './browser-environment';
 import { browserRuntime, type BrowserAvailability, type BrowserRuntime } from './browser-evidence';
 import { acquireRunLock, RunLockBusy } from './run-lock';
 import { makeRunPlan, setupId, verifyRequiredDiscovery, verifySetupDiscovery, type ProductTest, type RunOptions, type RunPlan } from './planning';
@@ -23,15 +25,20 @@ import { isKnownProjectName, normalizeOnly, setupProjectName } from './selection
 
 export { makeRunPlan } from './planning';
 
-function playwrightEnv(env: Record<string, string>): Record<string, string> {
-  const executable = process.env.R7_YANDEX_EXECUTABLE;
-  return executable === undefined ? env : { ...env, R7_YANDEX_EXECUTABLE: executable };
+function readYandexCompatibility() {
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(join(ROOT, 'automation/catalog/yandex-compatibility.json'), 'utf8'));
+  } catch {
+    return [];
+  }
+  return parseYandexCompatibility(value);
 }
 
 export async function loadProductCatalog(signal?: AbortSignal): Promise<ProductTest[]> {
   signal?.throwIfAborted();
   verifyProductFiles(ROOT);
-  const listed = await playwright(['--list', '--project=*', '--reporter=json'], playwrightEnv(testEnv([])), signal);
+  const listed = await playwright(['--list', '--project=*', '--reporter=json'], testEnv([]), signal);
   signal?.throwIfAborted();
   if (listed.code !== 0) throw new Error(listed.stderr.trim() || 'Playwright не смог получить каталог.');
   const report: JSONReport = JSON.parse(listed.stdout);
@@ -52,9 +59,12 @@ export async function loadProductCatalog(signal?: AbortSignal): Promise<ProductT
   return catalog;
 }
 
-function optionsFromCli(args: string[]): RunOptions & { list?: boolean; checkEnv?: boolean; local?: boolean; resume?: string } {
-  const { values } = parseArgs({
+type LocalOptions = { local?: boolean; experimental?: true };
+
+function optionsFromCli(args: string[]): RunOptions & LocalOptions & { list?: boolean; checkEnv?: boolean; resume?: string } {
+  const { values, tokens } = parseArgs({
     args,
+    tokens: true,
     options: {
       only: { type: 'string', multiple: true },
       ids: { type: 'string' },
@@ -65,11 +75,19 @@ function optionsFromCli(args: string[]): RunOptions & { list?: boolean; checkEnv
       browsers: { type: 'string' },
       list: { type: 'boolean' },
       'check-env': { type: 'boolean' },
+      'experimental-yandex': { type: 'boolean' },
     },
   });
   const { only, grep, browsers, list, local, publish, ids } = values;
   const resume = values['resume-publication'];
   const checkEnv = values['check-env'];
+  const experimental = values['experimental-yandex'];
+  if (experimental) {
+    const selectors = tokens.filter(token => token.kind === 'option' && token.name === 'browsers');
+    if (selectors.length !== 1 || browsers !== 'yandex' || !local || publish || resume !== undefined) {
+      throw Error('--experimental-yandex используется только с одним явным --browsers yandex и --local.');
+    }
+  }
   if (checkEnv && (list || publish || only !== undefined || ids !== undefined || grep !== undefined)) {
     throw Error('--check-env проверяет браузеры; используйте --browsers без --list, фильтров тестов и публикации.');
   }
@@ -88,6 +106,7 @@ function optionsFromCli(args: string[]): RunOptions & { list?: boolean; checkEnv
     grep: grep === undefined ? undefined : new RegExp(grep),
     browsers: normalizeBrowsers(browsers),
     list, checkEnv, local, resume,
+    ...(experimental && { experimental: true as const }),
   };
 }
 
@@ -117,7 +136,8 @@ function formatPlanList(plan: RunPlan, report: JSONReport): string {
   return ['Listing tests:', ...lines, total, ''].join('\n');
 }
 
-type Probe = (ids: readonly BrowserId[], options: { signal: AbortSignal; runtime: BrowserRuntime }) => Promise<BrowserAvailability[]>;
+type Probe = (ids: readonly BrowserId[], options: { signal: AbortSignal; runtime: BrowserRuntime } &
+  Pick<ProbeOptions, 'onYandexExecutable'>) => Promise<BrowserAvailability[]>;
 
 function signalExitCode(signal: AbortSignal): number {
   return signal.reason === 'SIGTERM' ? 143 : 130;
@@ -186,6 +206,7 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
     }
     if (options.resume) {
       const dir = savedRunDirectory(options.resume);
+      readPublishableResult(dir);
       lock();
       loadNativeJuxtToken();
       publishing();
@@ -211,11 +232,11 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
     }
 
     lock();
-    return runPlan(plan, options.local, probe, signal, publishing);
+    return runPlan(plan, options, probe, signal, publishing);
   });
 }
 
-async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, runSignal: AbortSignal, publishing: () => void) {
+async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, probe: Probe, runSignal: AbortSignal, publishing: () => void) {
   const startedAt = new Date();
   const operationId = randomUUID();
   const runDir = join(RUN_RUNS, `${startedAt.toISOString().replace(/[:.]/g, '-')}_${operationId}`);
@@ -233,10 +254,15 @@ async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, 
   const interruptedPairs = new Set<string>();
   let finished = false;
   const environment = browserRuntime();
+  const suppliedExecutable = plan.browsers.includes('yandex') ? process.env.R7_YANDEX_EXECUTABLE : undefined;
+  let yandexExecutable: string | undefined;
+  const redactPaths = suppliedExecutable ? [suppliedExecutable] : [];
+  const executableFor = (browserId: BrowserId) => browserId === 'yandex' ? yandexExecutable : undefined;
   function savePlan(browserAvailability?: readonly BrowserAvailability[]) {
     writeAtomic(join(runDir, 'plan.json'), JSON.stringify({
       operationId, startedAt, codeRevision: environment.codeRevision, browserEnvironment: environment,
       setupId: plan.setupId, setupProjects: plan.setupProjects, expected: plan.expected, browsers: plan.browsers,
+      ...(experimental && { experimental }),
       ...(browserAvailability && { browserAvailability }),
     }, null, 2) + '\n');
   }
@@ -245,7 +271,10 @@ async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, 
     const setupProject = setupProjectName(browserId);
     const selected = { ...plan, expected: pairs, browsers: [browserId], setupProjects: [setupProject] };
     const phaseName = phase === 'products' ? `products-${String(++productPhase).padStart(4,'0')}` : setupProject;
-    reply = await runSelectedPlaywright(selected, runDir, env, false, runSignal, phase, phaseName);
+    const childEnv = browserId === 'yandex'
+      ? { ...env, [verifiedYandexExecutableKey]: requireYandexExecutable(yandexExecutable) }
+      : env;
+    reply = await runSelectedPlaywright(selected, runDir, childEnv, false, runSignal, phase, phaseName);
     aggregateExitCode = aggregateExitCode || reply.code;
     childSignal ??= reply.signal;
     const interrupted = runSignal.aborted || reply.timedOut || !!reply.signal || reply.code === 130 || reply.code === 143;
@@ -253,7 +282,7 @@ async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, 
       for (const pair of pairs) interruptedPairs.add(`${pair.id}:${pair.project}`);
       if (phase === 'setup') interruptedPairs.add(`${plan.setupId}:${setupProject}`);
     }
-    if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
+    if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim(), redactPaths));
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
     const partial = parsePlaywrightReport(reply.stdout);
     diagnostics.push(...materializeInlinePngs(runDir, partial, phaseName));
@@ -270,18 +299,36 @@ async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, 
     }
     writeAtomic(join(runDir,'phases',phaseName+'.json'),JSON.stringify({operationId,phase:phaseName,
       codeRevision:environment.codeRevision,exitCode:reply.code,signal:reply.signal,interrupted,
-      report:JSON.parse(redactPlaywrightReport(partial,paths))},null,2)+'\n');
+      report:JSON.parse(redactPlaywrightReport(partial, paths, redactPaths))},null,2)+'\n');
     if (interrupted) throw Error(`Фаза ${phaseName} прервана; последующие тесты не запускаются.`);
     return partial;
   }
   try {
-    const browserAvailability = await probe(plan.browsers, { signal: runSignal, runtime: environment });
+    const browserAvailability = await probe(plan.browsers, {
+      signal: runSignal, runtime: environment,
+      onYandexExecutable(executable) {
+        if (isAbsolute(executable)) {
+          yandexExecutable = executable;
+          redactPaths.push(executable);
+        }
+      },
+    });
     runSignal.throwIfAborted();
     savePlan(browserAvailability);
-    const runnable = applyBrowserAvailability(plan, browserAvailability.map(result =>
-      result.id === 'yandex' && result.status === 'available'
-        ? { id: result.id, status: 'blocked', reason: 'Совместимость Яндекс Браузера с продуктовыми тестами не подтверждена.' }
-        : result), preparation.blocked);
+    const availability = [...browserAvailability];
+    if (plan.browsers.includes('yandex')) {
+      const observed = availability.find(browser => browser.id === 'yandex');
+      let reason: string | undefined;
+      if (observed?.status !== 'blocked') {
+        if (!observed || !isYandexBrowserEvidence(observed.evidence) || !yandexExecutable) {
+          reason = 'Отсутствует привязка к проверенному исполняемому файлу Яндекс Браузера.';
+        } else if (!experimental && !checkYandexCompatibility(observed.evidence, readYandexCompatibility())) {
+          reason = 'Совместимость Яндекс Браузера с продуктовыми тестами не подтверждена.';
+        }
+      }
+      if (reason) availability.push({ id: 'yandex', status: 'blocked', reason });
+    }
+    const runnable = applyBrowserAvailability(plan, availability, preparation.blocked);
     await executePreparedPlan(runnable,{
       configure(role) {
         runSignal.throwIfAborted();
@@ -298,14 +345,17 @@ async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, 
           entries[0].projectName === setupProjectName(browserId) &&
           entries[0].results.filter(attempt => attempt.workerIndex >= 0).at(-1)?.status === 'passed';
       },
-      login: (role, browserId) => prepareAccounts([role], browserId, runSignal, { freshLogin: true, runDir }),
+      login: (role, browserId) => prepareAccounts([role], browserId, runSignal, {
+        freshLogin: true, runDir, yandexExecutable: executableFor(browserId),
+      }),
       async ensure(role, browserId, verify) {
         runSignal.throwIfAborted();
         try {
+          const executable = executableFor(browserId);
           const renewed = await ensureSessionLifetime(baseUrl(), {
             read: () => readPreparedState(role, browserId),
-            ...(verify && { verify: () => verifyPreparedAccount(role, browserId, runSignal) }),
-            renew: () => prepareAccounts([role], browserId, runSignal, { freshLogin: true, runDir }),
+            ...(verify && { verify: () => verifyPreparedAccount(role, browserId, runSignal, executable) }),
+            renew: () => prepareAccounts([role], browserId, runSignal, { freshLogin: true, runDir, yandexExecutable: executable }),
           });
           if (renewed) console.log(`Сессия П${role} · ${browserId} обновлена перед следующим тестом.`);
         } catch (error) {
@@ -320,7 +370,7 @@ async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, 
           throw new PreparationError('Блокировка квитанции', 'В native не подтверждена совместимая блокировка квитанции RG-0179.');
         }
         const { prepareExpiration } = await import('./expiry');
-        return prepareExpiration(browserId, runSignal);
+        return prepareExpiration(browserId, runSignal, executableFor(browserId));
       },
       async products(pairs, env) {
         // Keep the existing redaction context; product fixtures cannot perform trusted preparation.
@@ -337,22 +387,22 @@ async function runPlan(plan: RunPlan, local: boolean | undefined, probe: Probe, 
     },preparation,runSignal);
     finished = !!reply;
   } catch (error) {
-    diagnostics.push(redact(error instanceof Error ? error.message : String(error)));
+    diagnostics.push(redact(error instanceof Error ? error.message : String(error), redactPaths));
   }
 
   const signal = (runSignal.reason as string | undefined) ?? childSignal;
   if (signal) diagnostics.push(`Прогон прерван сигналом ${signal}.`);
   const failures = firstFailures(join(runDir, 'first-failure.jsonl'));
   if (!report) for (const failure of failures) {
-    diagnostics.push(`${failure.title} · ${failure.project} · попытка ${failure.retry + 1}. ${failure.step}: ${failure.message}`);
+    diagnostics.push(redact(`${failure.title} · ${failure.project} · попытка ${failure.retry + 1}. ${failure.step}: ${failure.message}`, redactPaths));
   }
   const { result, attachments } = await buildRunResult({
     plan, runDir, operationId, startedAt, stand, report, ...preparation, finished: finished && !signal,
-    codeRevision: environment.codeRevision,
+    codeRevision: environment.codeRevision, experimental, redactPaths,
     playwrightExitCode: aggregateExitCode, signal, diagnostics, failures, interruptedPairs,
   });
   saveRunResult(runDir, result);
-  if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments) + '\n');
+  if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments, redactPaths) + '\n');
   if (result.exitCode) {
     console.error(`Исход прогона — ${result.outcome === 'incomplete' ? 'неполный' : 'с ошибками'}.`);
     for (const diagnostic of result.diagnostics) console.error(diagnostic.split('\n')[0]);
@@ -384,13 +434,14 @@ async function publish(dir: string, client: RunJuxt) {
   if (newer.length) console.log(`В реестре сохранены более свежие результаты: ${newer.join(', ')}.`);
 }
 
-export function redactPlaywrightReport(report: JSONReport, artifacts = new Map<string, string>()): string {
+export function redactPlaywrightReport(report: JSONReport, artifacts = new Map<string, string>(),
+  redactPaths?: readonly string[]): string {
   const sourcePaths = [...new Set([ROOT, realpathSync(ROOT)])];
-  const scrub = (input: string) => redact(sourcePaths.reduce((value, path) => value.replaceAll(path + '/', ''), input));
+  const scrub = (input: string) => redact(sourcePaths.reduce((value, path) => value.replaceAll(path + '/', ''), input), redactPaths);
   return JSON.stringify(report, function (key, value) {
     if (typeof value !== 'string') return value;
     // Preserve Playwright's known identifiers and outcomes when a short credential overlaps them.
-    if (key === 'title') return redactTestTitle(value);
+    if (key === 'title') return redactTestTitle(value, redactPaths);
     if (['projectId', 'projectName'].includes(key) && isKnownProjectName(value)) return value;
     if (['status', 'expectedStatus'].includes(key) &&
         /^(?:passed|failed|timedOut|skipped|interrupted|expected|unexpected|flaky)$/.test(value)) return value;
@@ -431,10 +482,10 @@ async function runSelectedPlaywright(
     ...(phase === 'products' ? ['--no-deps'] : []),
     '--workers=1', '--retries=1',
     ...(list ? ['--list', '--reporter=json'] : [`--reporter=json,${reporter}`]),
-  ], playwrightEnv({
+  ], {
     ...env,
     R7_FAILURE_DIAGNOSTICS_FILE: join(directory, 'first-failure.jsonl'),
-  }), signal, { timeoutMs: phase === 'products' ? PRODUCT_PHASE_MS : undefined });
+  }, signal, { timeoutMs: phase === 'products' ? PRODUCT_PHASE_MS : undefined });
 }
 
 if (import.meta.main) {

@@ -27,6 +27,7 @@ type BrowserResult = {
 };
 
 export type RunResult = {
+  experimental?: true;
   operationId: string; finished: boolean; docId: number; journal: string; published: boolean;
   codeRevision: string | null; startedAt: string; finishedAt: string; stand: string | null;
   setupId: 'SM-0000'; browsers: string[]; expected: TestPair[]; expectedProductIds: string[]; executedProductIds: string[];
@@ -163,15 +164,15 @@ function failedStep(steps: JSONReportTestStep[]): JSONReportTestStep | undefined
   }
 }
 
-function skip(test: JSONReportTest, result?: JSONReportTestResult) {
+function skip(test: JSONReportTest, result: JSONReportTestResult | undefined, scrub: (text: string) => string) {
   const annotation = [...(result?.annotations ?? []), ...(test.annotations ?? [])].find(item => item.type === 'skip' || item.type === 'fixme');
   if (!annotation && test.expectedStatus !== 'skipped') return undefined;
-  return { reason: annotation?.description?.trim() ? redact(annotation.description.trim()) : 'Явный пропуск без указанной причины.',
+  return { reason: annotation?.description?.trim() ? scrub(annotation.description.trim()) : 'Явный пропуск без указанной причины.',
     explained: Boolean(annotation?.description?.trim()) };
 }
 
 function summarizeAttempt(result: JSONReportTestResult, diagnostic: FirstFailure | undefined, reason: string | undefined,
-  expectation: string | undefined,
+  expectation: string | undefined, scrub: (text: string) => string,
   copy: (source: string, index: number, contentType: string) => string | undefined): Attempt {
   const status = result.status as AttemptStatus;
   const step = failedStep(result.steps ?? []);
@@ -181,7 +182,7 @@ function summarizeAttempt(result: JSONReportTestResult, diagnostic: FirstFailure
     if (attachment.name === CLEANUP_FAILURE && attachment.contentType === 'application/json' && attachment.body) {
       try {
         const data = JSON.parse(Buffer.from(attachment.body, 'base64').toString('utf8'));
-        if (typeof data?.message === 'string') cleanupErrors.push(redact(data.message));
+        if (typeof data?.message === 'string') cleanupErrors.push(scrub(data.message));
       } catch { /* An unreadable attachment may still accompany a valid attempt. */ }
     }
     if (attachment.path) {
@@ -191,18 +192,20 @@ function summarizeAttempt(result: JSONReportTestResult, diagnostic: FirstFailure
   }
   const error = diagnostic?.message ?? step?.error?.message ?? step?.error?.value ??
     result.errors.map(item => item.message).filter(Boolean).join('\n');
-  const title = redact(diagnostic?.step ?? step?.title ?? '');
+  const title = scrub(diagnostic?.step ?? step?.title ?? '');
   const stepNumber = /^(\d+)\./.exec(title)?.[1];
   const expectedStep = stepNumber && expectation?.split(/\r?\n/).find(line =>
     new RegExp(`^\\s*\\d+\\.\\s+После шага ${stepNumber}(?!\\d)`, 'i').test(line));
   return { number: result.retry + 1, status, startTime: result.startTime, ms: result.duration,
-    step: title, error: redact(error || result.error?.message || result.error?.value || ''), cleanupErrors, artifacts,
+    step: title, error: scrub(error || result.error?.message || result.error?.value || ''), cleanupErrors, artifacts,
     ...(reason && { reason }), ...(expectedStep && { expectation: expectedStep.trim() }) };
 }
 
 type RunInput = {
   plan: Plan; runDir: string; operationId: string; startedAt: Date; stand: string | null;
   codeRevision?: string | null;
+  experimental?: true;
+  redactPaths?: readonly string[];
   report?: JSONReport; finished: boolean; playwrightExitCode: number | null; signal: string | null;
   diagnostics: string[]; failures: FirstFailure[];
   blocked?: ReadonlyMap<string,string>; preparation?: PreparationFact[];
@@ -212,6 +215,7 @@ type RunInput = {
 export async function buildRunResult(input: RunInput): Promise<{ result: RunResult; attachments: Map<string, string> }> {
   const inlineErrors = input.report ? materializeInlinePngs(input.runDir, input.report) : [];
   const { plan, runDir, operationId, startedAt, finished, stand, report, playwrightExitCode, signal, failures } = input;
+  const scrub = (text: string) => redact(text, input.redactPaths);
   const actual = (report ? allSpecs(report.suites) : []).flatMap(spec => spec.tests.map(test => ({
     id: /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0] ?? null,
     file: spec.file, project: test.projectName, title: spec.title, test,
@@ -236,7 +240,7 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
   const { registry, links } = await registryLinks(registryIds);
   const tests: RunResult['tests'] = Object.create(null);
   const unmatchedTests: RunResult['unmatchedTests'] = [];
-  const diagnostics = [...input.diagnostics, ...inlineErrors, ...(report?.errors.map(error => redact(error.message ?? error.value ?? 'Ошибка Playwright без сообщения.')) ?? [])];
+  const diagnostics = [...input.diagnostics, ...inlineErrors, ...(report?.errors.map(error => scrub(error.message ?? error.value ?? 'Ошибка Playwright без сообщения.')) ?? [])];
   const attachments = new Map<string, string>();
   const executed = new Set<string>();
   let incomplete = !report || !finished || !!signal;
@@ -245,21 +249,21 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
   for (const [pairIndex, item] of assessments.entries()) {
     const { id, file, project, match, duplicate } = item;
     const role = id === plan.setupId && isSetupProjectName(project) ? 'setup' : 'product';
-    const projectLabel = isKnownProjectName(project) ? project : redact(project);
+    const projectLabel = isKnownProjectName(project) ? project : scrub(project);
     const setupProject = plan.setupProjects ? `setup-${project}` : 'setup';
     const setupStatus = tests[plan.setupId]?.[setupProject]?.status;
-    const fileLabel = item.planned ? file : redact(file);
-    const title = match ? redactTestTitle(match.title) : id ?? '';
+    const fileLabel = item.planned ? file : scrub(file);
+    const title = match ? redactTestTitle(match.title, input.redactPaths) : id ?? '';
     const observed = match?.test.results.filter(result => result.workerIndex >= 0) ?? [];
     const final = observed.at(-1);
-    const skipped = match && skip(match.test, final);
+    const skipped = match && skip(match.test, final, scrub);
     const registryRow = id ? links.get(id) : undefined;
     const ambiguous = actual.some(other => other !== match && other.project === project && other.title === match?.title);
     const attempts = observed.map(attempt => {
       const diagnostic = ambiguous ? undefined : failures.find(entry => entry.project === project && entry.retry === attempt.retry &&
         entry.title === title);
       return summarizeAttempt(attempt, diagnostic, attempt.status === 'skipped' ? skipped?.reason : undefined,
-        registryRow?.expectation, (source, index, contentType) => {
+        registryRow?.expectation, scrub, (source, index, contentType) => {
           const saved = saveAttachment(runDir, pairIndex + 1, attempt.retry, index, source, contentType);
           if (saved) attachments.set(source, saved);
           else diagnostics.push(`${id ?? title} · ${projectLabel} · попытка ${attempt.retry + 1}: вложение недоступно в каталоге этого прогона.`);
@@ -318,6 +322,7 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
   return { attachments, result: {
     operationId, finished, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
     codeRevision: input.codeRevision ?? null, stand,
+    ...(input.experimental && { experimental: input.experimental }),
     docId: 0, journal: '', published: false, setupId: plan.setupId, browsers: plan.browsers, expected: plan.expected,
     expectedProductIds: plan.expectedProductIds, executedProductIds: [...executed],
     exitCode, playwrightExitCode, signal, outcome: incomplete ? 'incomplete' : failed ? 'failed' : 'passed',
@@ -342,6 +347,7 @@ function reportMarkdown(result: RunResult): string {
   const failed = planned.filter(({ test }) => test.status === 'failed' || test.status === 'timedOut').length;
   const lines = [
     '# Локальный прогон web-pc', '',
+    ...(result.experimental ? ['**Экспериментальный прогон Яндекс Браузера. Публикация в Juxt недоступна.**', ''] : []),
     `**Всего проверок с подготовкой — ${planned.length}. Прошли — ${passed}. Упали — ${failed}. Остальные — ${planned.length - passed - failed}.**`,
     '', `Операция — ${result.operationId}`,
     `Редакция — ${result.codeRevision ?? 'непроверенная'}`,

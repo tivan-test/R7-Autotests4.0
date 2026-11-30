@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserProfile, type BrowserId } from './browsers';
+import { browserProfile, requireYandexExecutable, type BrowserId } from './browsers';
 import { baseUrl } from './env';
 import { PreparationError } from './preparation';
 import { sm0000 } from './sm0000';
@@ -127,7 +127,7 @@ export async function loginAccount(page: Page, account: AccountNumber, step?: St
 type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>;
 type StateOptions = { path?: string; baseURL?: string; source?: Readonly<Record<string, string | undefined>> };
 type SessionIO = { valid(account: AccountNumber): Promise<boolean>; login(account: AccountNumber): Promise<void> };
-type PreparationOptions = { freshLogin?: boolean; runDir?: string; injected?: SessionIO };
+type PreparationOptions = { freshLogin?: boolean; runDir?: string; injected?: SessionIO; yandexExecutable?: string };
 
 function stateBinding(account: AccountNumber, browserId: BrowserId, options: StateOptions) {
   assertAccount(account);
@@ -161,9 +161,11 @@ export async function savePreparedState(context: Pick<BrowserContext, 'storageSt
 }
 
 export async function withAccountBrowser<T>(browserId: BrowserId, signal: AbortSignal,
-  operation: (browser: Browser) => Promise<T>): Promise<T> {
+  operation: (browser: Browser) => Promise<T>, yandexExecutable?: string): Promise<T> {
   signal.throwIfAborted();
-  const { engine, channel, executablePath } = browserProfile(browserId, process.env);
+  const { engine, channel, executablePath } = browserProfile(browserId, {
+    R7_YANDEX_EXECUTABLE: browserId === 'yandex' ? requireYandexExecutable(yandexExecutable) : undefined,
+  });
   const playwright = await import('@playwright/test');
   const browser = await playwright[engine].launch({ headless: true, channel, executablePath });
   const interrupt = () => { void browser.close().catch(() => {}); };
@@ -195,9 +197,10 @@ async function probePreparedSession(browser: Browser, account: AccountNumber, br
   } finally { await context.close(); }
 }
 
-export async function verifyPreparedAccount(account: AccountNumber, browserId: BrowserId, signal: AbortSignal): Promise<boolean> {
+export async function verifyPreparedAccount(account: AccountNumber, browserId: BrowserId, signal: AbortSignal,
+  yandexExecutable?: string): Promise<boolean> {
   if (process.env.R7_NO_DOTENV === '1') throw new Error('Сессия требует доверенной подготовки; агент не выполняет вход');
-  return withAccountBrowser(browserId, signal, browser => probePreparedSession(browser, account, browserId, signal));
+  return withAccountBrowser(browserId, signal, browser => probePreparedSession(browser, account, browserId, signal), yandexExecutable);
 }
 
 export async function prepareAccounts(accounts: readonly AccountNumber[], browserId: BrowserId, signal: AbortSignal,
@@ -247,7 +250,7 @@ export async function prepareAccounts(accounts: readonly AccountNumber[], browse
           error instanceof PreparationError ? error.message : 'Не удалось подготовить свежую сессию.', captured ? shot : undefined);
       } finally { await context.close(); }
     },
-  }));
+  }), options.yandexExecutable);
 }
 
 export async function participant(browser: Browser, account: AccountNumber,

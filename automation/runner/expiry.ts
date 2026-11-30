@@ -3,7 +3,7 @@ import type { BrowserId } from './browsers';
 import { PreparationError } from './preparation';
 import { cleanupExpiration, lookupFromBoth, prepareExpiryReceipt, stageExpiration, standTime, withReceiptLock } from '../../tests/web-pc/fixtures/group-links/expiry-state';
 
-export async function prepareExpiration(browserId: BrowserId, signal: AbortSignal) {
+export async function prepareExpiration(browserId: BrowserId, signal: AbortSignal, yandexExecutable?: string) {
   let step = 'Блокировка квитанции';
   try {
     return await withReceiptLock(async () => {
@@ -21,7 +21,7 @@ export async function prepareExpiration(browserId: BrowserId, signal: AbortSigna
             serverTime: () => { step = 'Проверка времени стенда'; return standTime(page); },
           });
         } finally { await context.close(); }
-      });
+      }, yandexExecutable);
     });
   } catch (error) {
     signal.throwIfAborted();

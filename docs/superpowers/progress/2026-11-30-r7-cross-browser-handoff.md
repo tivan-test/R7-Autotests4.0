@@ -13,19 +13,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T5 Office закоммичен; DOM-MESSAGE-REACTION source принят после двух исправлений. Следующий независимый этап — T6 gate |
+| Этап | T6 gate принят независимо, готов к scoped commit. Затем T7A; остальные партии и продуктовая приёмка T5 открыты |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `c5297e7bd78f56f3b189228e6920190610b4ab8f`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7 |
-| Незакоммиченные изменения | Контроллер обновляет plan/handoff. Исполнитель реакций изменяет `automation/checks/assertion-contracts.test.ts`; остальные source пока не менялись. 429 прежних untracked записей сохраняются |
+| Коммит реализации | HEAD `ad2ed86d335fc9b05cad00348b0542ea8a828feb`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86 |
+| Незакоммиченные изменения | После коммита ad2ed86 tracked tree был чист. Контроллер обновляет plan/handoff, единственный source writer T6 — `/root/t6_yandex_implementation`. 429 прежних untracked записей сохраняются |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0–T4 и все перечисленные закоммиченные партии T5 приняты. Открытых Critical/Important этих партий нет; Minor — в `final-review-queue.md` |
-| Следующий точный шаг | Scoped commit пяти путей реакций, затем GO `/root/t6_yandex_implementation` по готовому scope; T5 целиком остаётся открытой |
+| Следующий точный шаг | Scoped commit T6: сверить 18 source hashes с task-6-controller-manifest-fix2.json; добавить только их и reviews/plan/handoff. Затем GO T7A после проверки task-7a-implementation-scope.md; база пока ad2ed86 |
 | Блокеры выполнения | Эксклюзивность П1/П2/П3 не подтверждена; WebKit Linux не открывает native chooser; drawing SDK/DOM identity не подтверждены; для продуктового запуска нужен образ с актуальным кодом. Принуждение Chromium в 9 media specs исправлено в 446eab6 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -44,9 +44,9 @@
 | T5 Media (9 сценариев) | source accepted; product blocked | accepted | accepted | `446eab6`; worker20/20, 5 Bun checks; 36 product not-run |
 | T5 Clipboard message/description | source accepted; product blocked | accepted round3 | accepted round3 | `529e7bf`; последняя регрессия 16/16; 8 product not-run |
 | T5 Office Word/Slides | source accepted; product blocked | accepted round1 | accepted, EOF round2 | `c5297e7`; 12/12 contracts; 12 product not-run |
-| T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | BASE c5297e7; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
-| T6 Яндекс spike / gate | launch observed; gate not-started | not-started | not-started | diagnostic image cc1945b; signed package, T4 launch/close0; product compatibility unknown |
-| T7 Juxt и история результатов | not-started | not-started | not-started | — |
+| T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | `ad2ed86`; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
+| T6 Яндекс spike / gate | source accepted round2; product blocked | accepted round2 | accepted round2 | BASE ad2ed86; final T6+env34/34; совместимость не установлена |
+| T7 Juxt и история результатов | read-only scope ready; source not-started | not-started | not-started | task-7-process-evidence-design.md; требуется реальная синтетическая проверка private adapter / OS image |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
 
 Допустимые статусы: not-started, in-progress, blocked, awaiting-review, done. У T5 вести отдельную строку на каждую партию. У T6 разделять завершение исследования и подтверждение полной совместимости. `done` допускается только при выполненных условиях соответствующей задачи.
@@ -303,3 +303,27 @@ HEAD `c5297e7bd78f56f3b189228e6920190610b4ab8f`, ветка `feat/cross-browser-
 GO получил `/root/t5_message_reaction_implementation` (Sol high), это единственный исполнитель исходников. Выполняет `task-5-message-reaction-scope.md` и `task-5-message-reaction-implementation-scope.md` на базе c5297e7. Точное следующее действие: дождаться `task-5-message-reaction-report.md`, сверить дифф и результаты, отправить на отдельные независимые spec/code-review, исправить замечания и сделать scoped commit. Source helpers менять только при доказанной неисправности; корректное исходное поведение во всех профилях сохранять. Все 16 продуктовых пар этой партии и все 12 Office пар остаются `not-run`; exclusivity/auth/product/Juxt ограничения выше действуют.
 
 Уточнение команд discovery: `./run-tests --list` по умолчанию использует Docker/Compose и подключает `private/auth` и `private/runs`, несмотря на диагностический режим. Исполнитель реакций обнаружил это после выполнения list (16 product + 4 setup registrations); setup, продукт и авторизация не выполнялись, чтение секретных данных не наблюдалось. Эта команда не соответствует ограничению партии «без private mounts», отклонение сохранено в отчёте. Для дальнейшего mount-free discovery использовать `R7_NO_DOTENV=1 ./run-tests --runtime native --list …`. Изолированные синтетические контейнеры реакций имеют только согласованные source overlays. Не смешивать их доказательство изоляции с обёрткой discovery.
+
+## Реакции закоммичены; начат независимый T6
+
+`ad2ed86d335fc9b05cad00348b0542ea8a828feb` содержит один файл контрактов и четыре документа. Перед записью source hash совпал с принятым `e4e41d0b…`, полный diff `cffce017…`; staged set и diff check проверены, после коммита tracked tree чист, прежние 429 untracked сохранены. Запись `task-5-message-reaction-commit.json`. Независимые gates: `task-5-message-reaction-spec-rereview-1.md` и `task-5-message-reaction-code-rereview-2.md`. Исходные 20 контрактов прошли, финальный RG-0192 отдельно 4/4, остальные части неизменны. Все 16 продуктовых пар `not-run`.
+
+Следующий actor `/root/t6_yandex_implementation` (Sol high) получил GO на базе ad2ed86. Требования: `task-6-brief.md`, `task-6-scope.md`, `task-6-current-implementation-scope.md`, `task-6-implementation-scope.md`. Gate: точная проверенная identity, пять полей совместимости с osVersion и буквальный пустой каталог; явный экспериментальный Yandex local; маркер в плане/результате при blocked/interrupted; запрет публикации до токена и до любых внешних действий; canonical executable во всех фазах; native UA с сохранёнными viewport/input. T7 schema/actual-attempt evidence отдельно, без расширения этой партии. Истинные продуктовые проверки не разрешены до эксклюзивности аккаунтов.
+
+Решение о порядке: пока T5 product acceptance блокирована, после ограниченной партии реакций выполнять независимые T6/T7. Остальные T5 партии, drawing и native ограничения не закрыты и не пропускаются. Не помечать всю T5 завершённой. Source writer один, контроллер ведёт документы. Перед остановкой сохранить актуальные handles и точное следующее действие.
+
+T6: исходный RED на ad2ed86 дал 2 pass / 14 fail по отсутствующим gate, флагу, привязке, native UA и защите публикации. Точные pre-edit paths добавлены в `task-6-implementation-scope.md`; новая проверка `automation/checks/cross-browser-yandex.test.ts`, синтетический Runner в `automation/checks/fixtures/yandex-runner/`. Исполнитель вводит внутренний `R7_YANDEX_VERIFIED_EXECUTABLE` для дочернего процесса, отдельный от входного пути проверки. Родитель не должен доверять уже имеющемуся значению этой переменной; discovery остаётся без бинарника/аккаунтов. Итоговый API и доказательства пока не приняты, source работа продолжается.
+
+Для T7 выполнено только чтение схем Juxt 3282/3288 в 16:58:52 UTC: 19 колонок реестра, 14 ручного каталога. Отдельных WebKit/Chromium нет, Safari существует и сохраняется. Снимки `task-7-live-schema-3282.json`, `task-7-live-schema-3288.json`, пояснение `task-7-live-schema-note.md` в SDD. Строки и галочки не изменялись, write tools не вызывались. Перед фактической миграцией проверить актуальную схему ещё раз. Это не продуктовый прогон и не приёмка T7.
+
+T6 исходный отчёт завершён: `task-6-report.md`, 18-path `task-6.patch` SHA-256 `4aaa94368b7a953effe56a9c182983203d8f227ed77bc47e20e1e0ac56567d9f`, controller manifest сохранён. Содержательный RED 2/14, GREEN 18/18 (225 assertions), соседние 66 pass + 5 честных Media skip, typecheck/lint/list pass, неправильный путь blocked. Исходный spec-review Astra (`task-6-spec-review.md`) нашёл Important: после добавления корректной записи JSON выводит `status: string`, и run.ts не компилируется (TS2345). Каталог на диске остаётся `[]`; воспроизведение подставляет запись только в память TypeScript compiler host. GO fix1 дан первоначальному Sol actor. Дополнительный независимый SIGTERM после probe подтвердил все 13 утверждений о сохранении маркеров.
+
+T7 `/root/t7_publication_implementation` (Sol high) готовит read-only `task-7-implementation-scope.md`; source GO не дан. Для трудной части фактических PID обычного Playwright worker и дополнительных native-picker браузеров отдельный `/root/t7_process_evidence_design` (Astra high) готовит минимальное решение в `task-7-process-evidence-design.md`. Не принимать preflight/UA/launchOptions за доказательство конкретной продуктовой попытки. Обе подготовки не меняют source, продукт или Juxt.
+
+## T6: исправление после независимого code-review
+
+Spec round1 принят: `task-6-spec-rereview-1.md`, полный патч `55d8f595e81b6ddd7f82c6eb9544f1c8709e9184fd07dd0edcf17c49b76643bd`. Первая корректная запись проверена реальным TS compiler host, 0 diagnostics. GREEN `task-6-catalog-green.log`: 20 pass / 234 assertions. Отдельное Astra code-review `task-6-code-review.md` воспроизвело два Important: реальный stopServer после ошибки close и успешного kill возвращает available; статический JSON import ломает даже отдельный Chrome при синтаксически повреждённых байтах. Round2/5 передан первоначальному исполнителю. До повторного ревью новые изменения не приняты; коммита T6 нет.
+
+Следующее действие: получить отчёт round2 с RED/GREEN и full/fix-only patches; независимые узкие spec/code re-review; проверить все 18 source hashes, untracked whitespace и scoped commit. Code-review Minor о синтетическом повторе Runner перенесён в final-review-queue: доказательство живого процесса второго worker относится к T7, текущий тест не выдаётся за это доказательство.
+
+T7: контроллер прочитал `task-7-process-evidence-design.md` и принял направление version-pinned observer Playwright 1.64.1 с public per-attempt annotations. Это решение по исходникам, не проверенный runtime. Обязательны реальные изолированные blank-context проверки связи Browser → ChildProcess → OS image, Linux WebKit wrapper/ELF и native-picker additional process. При неизвестном API/образе сохранять фактический исход, но не применять галочку. `/root/t7_publication_implementation` уточняет scope только чтением; `/root/t7_process_evidence_design` готовит последовательные границы партий T7 в `task-7-batch-seams.md`. Source GO обоим не дан. Эксклюзивность аккаунтов, продуктовые прогоны и Juxt writes остаются открытыми; исторические 429 untracked не затрагивать.

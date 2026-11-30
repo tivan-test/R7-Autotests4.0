@@ -253,7 +253,7 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 - [ ] CLIP-MESSAGE / CLIP-DESCRIPTION: восемь продуктовых пар, нужны эксклюзивные аккаунты и актуальная среда.
 - [x] OFFICE-WORD-VIEW / OFFICE-SLIDE: RG-0241, RG-0242 и RG-0292; нативный copy/paste в четырёх Linux-профилях, независимые spec/code-review после одного содержательного исправления и механической правки EOF. 12 синтетических контрактов прошли, коммит `c5297e7`.
 - [ ] OFFICE-WORD-VIEW / OFFICE-SLIDE: 12 продуктовых пар; нужны эксклюзивные аккаунты, актуальный образ и проверка сохранения/повторного открытия на реальном Office.
-- [x] DOM-MESSAGE-REACTION: SM-0119, RG-0190/0191/0192; исходные helpers проходят контракты четырёх профилей, изменён только файл проверок. Независимые spec/code-review приняты после двух исправлений отрицательных контролей RG-0192.
+- [x] DOM-MESSAGE-REACTION: SM-0119, RG-0190/0191/0192; исходные helpers проходят контракты четырёх профилей, изменён только файл проверок. Независимые spec/code-review приняты после двух исправлений отрицательных контролей RG-0192, коммит `ad2ed86`.
 - [ ] DOM-MESSAGE-REACTION: 16 продуктовых пар остаются `not-run`.
 
 Остальные первичные партии и непроверенные части CALL-REACTIONS сохраняют статусы в `docs/automation/cross-browser/adaptation-batches.md`; глобальные пункты цикла выше не означают, что все партии уже завершены.
@@ -264,9 +264,9 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 
 **Interfaces:** `YandexCompatibility = {status:'compatible'|'incompatible'|'blocked'; os:string; osVersion:string; arch:string; browserVersion:string; playwrightVersion:string; evidence:string[]}`. Этот файл — результат исследования, не фиктивная гарантия. `checkYandexCompatibility(actual: BrowserEvidence, records: readonly YandexCompatibility[]): boolean` принимает только точное проверенное сочетание пяти полей с status compatible; неизвестные или отсутствующие значения не разрешают запуск. Отдельный `osVersion` закреплён в подготовленном T6 scope для проверки точной версии ОС. Первичный spike использует отдельный документированный экспериментальный запуск, его результат не публикуется как принятое покрытие.
 
-- [ ] Написать `unverified yandex is blocked`: запись compatible версии A не разрешает версию B/другую ОС; records=[] даёт false; неверный путь не вызывает запуск Chrome; `all` по-прежнему исключает Яндекс.
-- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-yandex.test.ts`; ожидается FAIL по отсутствующему compatibility gate.
-- [ ] Реализовать gate для штатного Runner. Для исследования добавить `--experimental-yandex` только вместе с явным `--browsers yandex --local`; режим допускает ещё не проверенную версию, записывает experimental=true, но никогда не обходит проверку идентичности исполняемого файла. Сочетание с публикацией отклоняется. В README основной интерфейс не обещает работу неподтверждённой версии.
+- [x] Написать `unverified yandex is blocked`: запись compatible версии A не разрешает версию B/другую ОС; records=[] даёт false; неверный путь не вызывает запуск Chrome; `all` по-прежнему исключает Яндекс.
+- [x] Запустить `R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-yandex.test.ts`; содержательный RED — 2 pass / 14 fail, сохранён в task-6-report.md.
+- [x] Реализовать gate для штатного Runner. Для исследования добавить `--experimental-yandex` только вместе с явным `--browsers yandex --local`; режим допускает ещё не проверенную версию, записывает experimental=true, но никогда не обходит проверку идентичности исполняемого файла. Сочетание с публикацией отклоняется. В README основной интерфейс не обещает работу неподтверждённой версии.
 - [ ] Провести spike на фактически доступном официальном бинарнике: запуск/закрытие, вход 1/2/3 ролей, репрезентативные ID для popup, файлов, clipboard, media/native picker. Записать точные ID, версии, команды и два последовательных прогона. Недоступные возможности/среда дают blocked, доказанная несовместимость — incompatible; отсутствие ошибок в launch не означает compatible всего набора.
 - [ ] Сформировать compatibility record только по фактам. Для полного покрытия запустить весь набор Яндекса; незавершённые пары остаются в матрице и не объявляются поддержанными. При incompatible/blocked закрыть именно исследование с отчётом и оставить поддержку открытой; Selenium автоматически не добавлять.
 - [ ] Независимое ревью фактов и ограничений; тесты/typecheck; коммит `feat: gate experimental Yandex runs by verified environment`; handoff с отдельным статусом spike и full coverage.
@@ -275,9 +275,21 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 
 - [x] Официальный Yandex stable 26.11.1.1112-1: подпись InRelease, SHA пакета и изолированная установка проверены; отдельный image cc1945b2 прошёл T4 identity/launch/close. Default image c3 не менялся. Сборка содержит source80a, совместимость продукта не подтверждена.
 - [x] Локальная UA-проба показала, что desktop preset скрывает YaBrowser и подставляет Windows/Chrome. Команды и факты сохранены в SDD `task-6-yandex-ua-probe-report.md`.
-- [ ] В T6 исправить общее неявное переопределение User-Agent, сохранив native UA и desktop viewport/input defaults; проверить и независимо принять вместе с gate. Product spike и compatible record остаются открытыми.
+- [x] В T6 исправить общее неявное переопределение User-Agent, сохранив native UA и desktop viewport/input defaults; проверить и независимо принять вместе с gate. Product spike и compatible record остаются открытыми.
+
+Исходники T6 приняты двумя независимыми Astra reviewers после двух раундов исправлений. Итоговый full patch `25f67c9077e8f2a8b1628f22728b801ed155aca9fc85dd610c5c6425847b1b36`: 18 путей; последний GREEN T6 + environment 34 pass / 296 assertions, typecheck 0; независимый code-review повторил три регрессии, 3 pass / 11 assertions. До исправлений сохранены RED для TS2345, отказа/таймаута close и повреждённого JSON. Ранее смежные проверки 66 pass + 5 Media skip. Команды и ограничения — task-6-report.md, gates — task-6-spec-rereview-2.md и task-6-code-rereview-2.md. Source commit готовится отдельно от продуктового spike; каталог остаётся `[]`, совместимость не установлена.
 
 ## T7. Честная публикация браузеров и старых результатов
+
+### Последовательные партии реализации
+
+Разбиение сохраняет требования T7. Каждая партия проходит собственные spec/code-review и scoped commit; это не закрывает внешнюю приёмку T7.
+
+- [ ] T7A: привязанные к фазе/попытке факты живого браузерного процесса и исполненного исходника. Отдельно подтверждать процесс, SHA и происхождение редакции. Проверить реальным изолированным Playwright, включая retry и дополнительный headed browser; старый publisher пока эти факты не потребляет.
+- [ ] T7B: самодостаточный result v2, безопасный legacy reader, общая строгая классификация и локальные отчёты. Одновременно закрыть передачу v2 старому writer и применение неоднозначных legacy фактов к текущим галочкам.
+- [ ] T7C: единый publisher/кампания, частичные обновления, защита истории/сторонних правок, полный readback и аддитивная миграция. Фактическая миграция и продуктовый replay имеют отдельные проверки ниже.
+
+Границы и зависимости записаны в SDD `task-7-batch-seams.md`; детали observer — `task-7-process-evidence-design.md`. Частный адаптер привязан к установленному Playwright 1.64.1 и при неизвестном API/образе даёт unknown. Предварительная проверка среды не доказывает исполнение попытки. Синтетические overlays не подтверждают исходный SHA образа как редакцию исполняемого кода.
 
 **Files:** Modify `automation/runner/run-result.ts`, `juxt-run.ts`, `publish-run.ts`, `journal-document.ts`; Test existing `automation/checks/juxt-publication.test.ts`, new `cross-browser-publication.test.ts`; Create `docs/automation/cross-browser/juxt-migration.md`.
 
@@ -296,7 +308,7 @@ expect(browserCheckbox('passed',false)).toBeUndefined();
 
 На existing Juxt mock проверить: старый v1 webkit report не мутирует Safari; старый Chromium не подтверждает branded Chrome; частичный run не меняет дату невыполненной пары; повтор operationId не дублирует журнал; сторонняя правка даёт conflict, а не перезапись. Reader старого result сохраняет фактические попытки.
 
-- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-publication.test.ts automation/checks/juxt-publication.test.ts`; ожидается FAIL по прежнему mapping/отсутствующим новым полям.
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-publication.test.ts ./automation/checks/juxt-publication.test.ts`; ожидается FAIL по прежнему mapping/отсутствующим новым полям.
 - [ ] Добавить browser evidence в план/результат/HTML/журнал; actual browser берётся из T4. Раздельно показывать запуск продукта и публикацию; partial/blocked не теряются из expected. Сохранять существующие redaction, PNG, cleanup и resume-защиту.
 - [ ] Подготовить миграционный diff схемы Juxt: прочитанные UUID/типы, добавляемые WebKit/Chromium, сохранённые колонки, отчёт legacy данных. Ни одной операции переименования Safari или массового обнуления. Не подставлять выдуманные field UUID; получить их после создания и readback. При недоступной схеме оставить локальные результаты, публикацию blocked.
 - [ ] Применить подготовленную аддитивную миграцию в рамках согласованной реализации, перечитать её, проверить один фактический адресный прогон с публикацией. Убедиться, что Git code общий, WebKit затронул только свою колонку, Safari сохранён. Зафиксировать operationId, before/after и ссылку на журнал без секретов.
@@ -309,7 +321,7 @@ expect(browserCheckbox('passed',false)).toBeUndefined();
 **Interfaces:** Consumes T2 RunPair и проекцию существующих результатов в PairEvidence; Produces CoverageSummary. CSV: `case_id,browser,status,source_sha256,code_revision,os,arch,browser_version,operation_id,artifact,review,blocker`. Не вручную рисовать pass: каждая запись привязана к сохранённому результату. `applicable` вычисляется сравнением сценария, исполняемых зависимостей, конфигурации и среды с проверяемой редакцией; не доверять флагу из непроверенного внешнего файла.
 
 - [ ] Написать `coverage requires every current pair`: для двух кейсов × двух браузеров expected=4; один pass даёт passed=1, missing=3, complete=false; duplicate evidence не увеличивает счётчик; flaky/blocked/not-applicable pass не дают complete. Более поздний fail той же пары имеет приоритет над прежним pass. Две записи с одинаковым временем и противоречивым исходом — unresolved, не произвольный зелёный выбор.
-- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-coverage.test.ts`; ожидается FAIL по отсутствию агрегатора.
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-coverage.test.ts`; ожидается FAIL по отсутствию агрегатора.
 - [ ] Реализовать summarizeCoverage с выбором актуальной записи из нормализованной хронологии результатов. `finishedAt` (ISO UTC) читать из результата; для interrupted/not-run использовать время завершения/фиксации самой операции, не придумывать время продуктовой попытки. Полнота требует отсутствие missing/unresolved и passed===expected; expected=0 не признаётся полной продуктовой приёмкой.
 - [ ] Выполнить полный набор service checks, typecheck, lint, catalog-check. Зафиксировать коммит и собрать из него образ; сохранить revision/digest. Изменения после сборки требуют новой сборки; не подписывать dirty image SHA чистого checkout.
 - [ ] Получить точный основной план `./run-tests --list --browsers all`, выполнить `./run-tests --check-env --browsers all`, затем `./run-tests --browsers all --local` на выделенных аккаунтах. Замерить время подготовки, каждого браузера, повторов и публикации. Для RG-0179 сохранить очередь/readyAfter и вернуться обычным запуском после готовности, не ждать два часа в worker.

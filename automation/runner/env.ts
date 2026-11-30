@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { parse } from 'dotenv';
 import type { AccountNumber } from './accounts';
+import { verifiedYandexExecutableKey } from './browsers';
 
 export const ROOT = resolve(import.meta.dir, '../..');
 export const RUN_RUNS = join(ROOT, 'private', 'runs', 'run');
@@ -63,19 +64,20 @@ export function loadNativeJuxtToken(): void {
   if (token !== undefined) process.env.JUXT_TOKEN_CODEX = token;
 }
 
-export function redact(text: string): string {
+export function redact(text: string, additionalValues: readonly string[] = []): string {
   const plain = stripVTControlCharacters(text);
-  const values = new Set(Object.entries(process.env).flatMap(([key, value]) =>
-    value && (key === 'R7_YANDEX_EXECUTABLE' || credentialKeys.includes(key) ||
-      (value.length >= 4 && /(?:TOKEN|KEY|PASSWORD|SECRET)$/.test(key)))
-      ? [value, JSON.stringify(value).slice(1, -1)] : []));
+  const sensitive = Object.entries(process.env).flatMap(([key, value]) =>
+    value && (key === 'R7_YANDEX_EXECUTABLE' || key === verifiedYandexExecutableKey || credentialKeys.includes(key) ||
+      (value.length >= 4 && /(?:TOKEN|KEY|PASSWORD|SECRET)$/.test(key))) ? [value] : []);
+  const values = new Set([...sensitive, ...additionalValues].flatMap(value =>
+    value ? [value, JSON.stringify(value).slice(1, -1)] : []));
   if (!values.size) return plain;
   const pattern = [...values].sort((a, b) => b.length - a.length)
     .map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
   return plain.replace(new RegExp(pattern, 'g'), '***');
 }
 
-export function redactTestTitle(title: string): string {
+export function redactTestTitle(title: string, additionalValues?: readonly string[]): string {
   const prefix = /^(?:SM|RG)-\d{4} /.exec(title)?.[0] ?? '';
-  return prefix + redact(title.slice(prefix.length));
+  return prefix + redact(title.slice(prefix.length), additionalValues);
 }

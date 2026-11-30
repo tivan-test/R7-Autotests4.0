@@ -1,0 +1,16 @@
+import { mock, spyOn } from 'bun:test';
+
+const project = process.env.FIXTURE_PROJECT;
+const receiptModule = project + '/tests/web-pc/fixtures/group-links/expiry-state';
+const original = { ...await import(receiptModule) };
+mock.module(receiptModule, () => ({ ...original, withReceiptLock: async body => body() }));
+const { chromium } = await import(project + '/node_modules/@playwright/test');
+const launch = spyOn(chromium, 'launch').mockRejectedValue(Error('Fixture stopped before preparation'));
+const { prepareExpiration } = await import(project + '/automation/runner/expiry');
+const signal = new AbortController().signal;
+const failures = [];
+for (const path of [undefined, process.env.FIXTURE_VERIFIED]) {
+  try { await prepareExpiration('yandex', signal, path); }
+  catch (error) { failures.push(error.step); }
+}
+console.log(JSON.stringify({ failures, executables: launch.mock.calls.map(([options]) => options.executablePath) }));

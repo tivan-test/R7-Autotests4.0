@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { accountStatePath } from './automation/runner/accounts';
-import { browserProfile } from './automation/runner/browsers';
+import { browserProfile, verifiedYandexExecutableKey } from './automation/runner/browsers';
 import { baseUrl } from './automation/runner/env';
 import { browserProjectIds, setupProjectName } from './automation/runner/selection';
 
@@ -28,10 +28,11 @@ export default defineConfig({
     video: 'off',
   },
   projects: browserProjectIds.flatMap(id => {
-    const profile = browserProfile(id, process.env);
+    const profile = browserProfile(id, { R7_YANDEX_EXECUTABLE: process.env[verifiedYandexExecutableKey] });
     const setup = setupProjectName(id);
+    const { userAgent: _userAgent, ...desktop } = devices[id === 'edge' ? 'Desktop Edge' : desktopDevices[profile.engine]];
     const use = {
-      ...devices[id === 'edge' ? 'Desktop Edge' : desktopDevices[profile.engine]],
+      ...desktop,
       browserName: profile.engine,
       channel: profile.channel,
       ...(profile.executablePath && { launchOptions: { executablePath: profile.executablePath } }),

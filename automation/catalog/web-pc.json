@@ -1963,7 +1963,7 @@
       "id": "RG-0193",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0193-paste-copied-group-message.spec.ts",
-      "sourceSha256": "6ebba1b78beddab2b0184a2f98d8c5171793ace1a30e676c7727035ebc35d6a9",
+      "sourceSha256": "71f63abaa255783efc4f21873f5feb8c331f4db8d5f1a6b279003dbd1b87a77f",
       "sourceUuid": "049cea73-8a68-4005-9102-c348da9bffc0",
       "registryRowId": "790de327-13b2-48e8-b0d6-4c5b93f14916"
     },
@@ -2571,7 +2571,7 @@
       "id": "RG-0264",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0264-paste-220-letters-into-group-description.spec.ts",
-      "sourceSha256": "b7b6e8605ba08fa18ce89dc656d8a44289aed3fad8ce4343e5a6ab007d2cd691",
+      "sourceSha256": "9c31806c8b84259906be596b6bed71709eb3cee5e9adf72621c138fa2cc20cde",
       "sourceUuid": "c90eadab-43b8-4b31-bcda-3bf9618ec1a6",
       "registryRowId": "9a042276-10c8-4cbb-9309-6f453aaafd19"
     },

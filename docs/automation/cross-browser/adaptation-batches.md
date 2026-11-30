@@ -16,8 +16,8 @@
 | Партия | ID | Синтетика | Продукт | Ревью |
 |---|---:|---|---|---|
 | [CLIP-INVITE](#clip-invite) | 10 | pass, 4 профиля macOS и Linux | not-run | source accepted; product acceptance open |
-| [CLIP-MESSAGE](#clip-message) | 1 | not-run | not-run | not-assigned |
-| [CLIP-DESCRIPTION](#clip-description) | 1 | not-run | not-run | not-assigned |
+| [CLIP-MESSAGE](#clip-message) | 1 | pass, 4 isolated Linux profiles | not-run (4 пары) | source accepted; product acceptance open |
+| [CLIP-DESCRIPTION](#clip-description) | 1 | pass, 4 isolated Linux profiles | not-run (4 пары) | source accepted; product acceptance open |
 | [OFFICE-WORD-VIEW](#office-word-view) | 2 | not-run | not-run | not-assigned |
 | [OFFICE-SLIDE](#office-slide) | 1 | not-run | not-run | not-assigned |
 | [NATIVE-ATTACH](#native-attach) | 8 | Chrome/Edge/Firefox pass; WebKit native unavailable | not-run (32 пары) | source accepted; product acceptance open |
@@ -109,9 +109,9 @@
 
 ## CLIP-MESSAGE
 
-Clipboard inline + `group-messages/rendered-group-message.ts`. Chromium-only grant условный, фокус clipboard в других движках не подтверждён. Без пункта «Копировать» выбранной строки реальная вставка старого sentinel не равна сообщению. Вернуть пункт, скопировать точный новый текст из этой строки, подтвердить его вставку в пустой редактор этой группы. П2 видит то же отправленное сообщение.
+`group-messages/copy-to-group-editor.ts` выбирает единственный точный видимый текст в открытом чате и привязывается к фактическому ID строки. П1 и независимый П2 используют один способ выбора; служебные footer/status отделяются от текста сообщения. Локальный источник подтверждает контрольную строку настоящими клавишами. Один клик «Копировать» и нативная вставка должны дать точный сырой текст. Повтор вставки ограничен и допускается только пока наблюдается контрольная строка. Chromium-only grant исходного продуктового действия сохранён.
 
-Служебные проверки — [automation/checks/assertion-contracts.test.ts](../../../automation/checks/assertion-contracts.test.ts). Отдельного существующего clipboard-контракта сообщения не найдено.
+[Контракт](../../../automation/checks/cross-browser-clipboard-pair.test.ts) в изолированном Linux: `R7_TEST_CLIPBOARD_PAIR=1 R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-clipboard-pair.test.ts --test-name-pattern '^CLIP-MESSAGE '`. Проверены отсутствующая и неработающая команда, неразрывные пробелы, совпадение в метаданных, дубликат, перестановка строки, лишний вложенный текст П2 и восстановление правильного результата. Chrome, Edge, Firefox и Playwright WebKit прошли синтетические проверки. Продуктовая приёмка остаётся открытой.
 
 Продуктовая команда — `./run-tests --ids RG-0193 --browsers all --local`.
 
@@ -121,9 +121,9 @@ Clipboard inline + `group-messages/rendered-group-message.ts`. Chromium-only gra
 
 ## CLIP-DESCRIPTION
 
-Inline + `creation-options/group-creation.ts` `withGroupForm`. Безусловный grant Chromium. Удалить поле либо заблокировать вставку и проверить отказ до показания 220. Восстановить поле и реальной вставкой получить все 220 «А», видимое «220 / 220» и точный counter.
+`creation-options/paste-group-description.ts` использует нативную вставку в пустое поле. Источник `native-clipboard-source.ts` копирует и подтверждает ровно 220 кириллических «А» без JavaScript clipboard API. Проверяются точное значение, счётчик 220 и видимая строка «220 / 220». Общий мастер и его закрытие сохранены.
 
-Служебные проверки — [automation/checks/visible-values-contracts.test.ts](../../../automation/checks/visible-values-contracts.test.ts), рядом. Нужен новый контроль paste.
+[Контракт](../../../automation/checks/cross-browser-clipboard-pair.test.ts) в изолированном Linux: `R7_TEST_CLIPBOARD_PAIR=1 R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-clipboard-pair.test.ts --test-name-pattern '^CLIP-DESCRIPTION '`. Отмена доверенной вставки и 220 латинских A дали отказ; восстановленная вставка U+0410 прошла во всех четырёх профилях. Без явного флага специализированный набор показывает skip, а не успешное выполнение.
 
 Продуктовая команда — `./run-tests --ids RG-0264 --browsers all --local`.
 

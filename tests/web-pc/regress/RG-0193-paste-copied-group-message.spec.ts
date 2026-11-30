@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { withTestGroup } from '../fixtures/group-notifications/group-management';
 import { sendGroupText } from '../fixtures/group-notifications/revisions/8f876a6d38188441/rendered-group-search';
+import { requireVisiblePlainGroupMessage, withGroupMessageClipboard } from '../fixtures/group-messages/copy-to-group-editor';
 import { groupMessage } from '../fixtures/group-messages/rendered-group-message';
 
 test('RG-0193 Скопировать текст сообщения группы в редактор', {
@@ -11,19 +12,15 @@ test('RG-0193 Скопировать текст сообщения группы 
   await withTestGroup(browser, page, testInfo, async peer => {
     const text = 'TEST_Копия_' + crypto.randomUUID();
     await sendGroupText(page, text);
-    await expect(groupMessage(peer, text).row).toBeVisible();
-    const msg = groupMessage(page, text);
-    await expect(msg.editor).toHaveText('');
-    await page.bringToFront();
-    if (browser.browserType().name() === 'chromium')
-      await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:new URL(page.url()).origin});
-    await msg.row.getByTestId('message-bubble').click({button:'right'});
-    await test.step('1. Выбрать «Копировать» в контекстном меню этого сообщения.', () => msg.menu.getByTestId('context-menu-item').and(page.locator('[data-option="copy"]')).click());
-    await test.step('2. Вставить содержимое буфера в пустой редактор той же группы.', async () => {
-      await msg.editor.press('ControlOrMeta+v');
-      // Ожидание 1: После шага 2 в редакторе появился текст выбранного сообщения.
-      await expect(msg.editor).toHaveText(text);
+    await requireVisiblePlainGroupMessage(peer, text);
+    await withGroupMessageClipboard(page, text, async ({ copy, paste }) => {
+      await test.step('1. Выбрать «Копировать» в контекстном меню этого сообщения.', copy);
+      await test.step('2. Вставить содержимое буфера в пустой редактор той же группы.', async () => {
+        const editor = await paste();
+        // Ожидание 1: После шага 2 в редакторе появился текст выбранного сообщения.
+        await expect(editor).toBeVisible();
+      });
     });
-    await msg.editor.fill('');
+    await groupMessage(page, text).editor.clear();
   });
 });

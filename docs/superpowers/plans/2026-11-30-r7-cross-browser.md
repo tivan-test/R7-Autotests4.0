@@ -247,8 +247,11 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 - [x] NATIVE-ATTACH / NATIVE-AVATAR-DIALOG / NATIVE-AVATAR-FILTER: общий helper и 11 specs; GTK-контракты Chrome/Edge/Firefox, документированный отказ WebKit; независимые spec/code-review после трёх раундов исправлений; исходники сохранены в `c031e10`.
 - [ ] Native picker: 44 продуктовые пары. Сохраняются ограничение OS-диалога WebKit Linux, неподтверждённый продуктовый способ делегирования динамического input и требование эксклюзивности аккаунтов.
 - [x] Native picker: точная область и исследование среды сохранены; исходники приняты, продуктовая приёмка отдельно остаётся открытой.
-- [x] Media: 9 specs переведены на общую fixture с наследованием проекта; фактические workers и native capture проверены в четырёх Linux-профилях. RG-0136 требует исходное видео, RG-0142 отклоняет отсутствие control. Независимые spec/code-review приняты после двух раундов; исходники подготовлены к отдельному коммиту.
+- [x] Media: 9 specs переведены на общую fixture с наследованием проекта; фактические workers и native capture проверены в четырёх Linux-профилях. RG-0136 требует исходное видео, RG-0142 отклоняет отсутствие control. Независимые spec/code-review приняты после двух раундов; исходники сохранены в `446eab6`.
 - [ ] Media: 36 продуктовых пар, включая RG-0066 для приёмки T3.
+- [x] CLIP-MESSAGE / CLIP-DESCRIPTION: RG-0193 и RG-0264, настоящие copy/paste в четырёх Linux-профилях; независимые spec/code-review приняты после трёх раундов.
+- [ ] CLIP-MESSAGE / CLIP-DESCRIPTION: восемь продуктовых пар, нужны эксклюзивные аккаунты и актуальная среда.
+- [ ] OFFICE-WORD-VIEW / OFFICE-SLIDE: область трёх сценариев подготовлена; реализация и 12 продуктовых пар открыты.
 
 Остальные первичные партии и непроверенные части CALL-REACTIONS сохраняют статусы в `docs/automation/cross-browser/adaptation-batches.md`; глобальные пункты цикла выше не означают, что все партии уже завершены.
 
@@ -264,6 +267,12 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 - [ ] Провести spike на фактически доступном официальном бинарнике: запуск/закрытие, вход 1/2/3 ролей, репрезентативные ID для popup, файлов, clipboard, media/native picker. Записать точные ID, версии, команды и два последовательных прогона. Недоступные возможности/среда дают blocked, доказанная несовместимость — incompatible; отсутствие ошибок в launch не означает compatible всего набора.
 - [ ] Сформировать compatibility record только по фактам. Для полного покрытия запустить весь набор Яндекса; незавершённые пары остаются в матрице и не объявляются поддержанными. При incompatible/blocked закрыть именно исследование с отчётом и оставить поддержку открытой; Selenium автоматически не добавлять.
 - [ ] Независимое ревью фактов и ограничений; тесты/typecheck; коммит `feat: gate experimental Yandex runs by verified environment`; handoff с отдельным статусом spike и full coverage.
+
+### Подготовка T6, отдельно от продуктовой совместимости
+
+- [x] Официальный Yandex stable 26.11.1.1112-1: подпись InRelease, SHA пакета и изолированная установка проверены; отдельный image cc1945b2 прошёл T4 identity/launch/close. Default image c3 не менялся. Сборка содержит source80a, совместимость продукта не подтверждена.
+- [x] Локальная UA-проба показала, что desktop preset скрывает YaBrowser и подставляет Windows/Chrome. Команды и факты сохранены в SDD `task-6-yandex-ua-probe-report.md`.
+- [ ] В T6 исправить общее неявное переопределение User-Agent, сохранив native UA и desktop viewport/input defaults; проверить и независимо принять вместе с gate. Product spike и compatible record остаются открытыми.
 
 ## T7. Честная публикация браузеров и старых результатов
 

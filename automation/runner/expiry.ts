@@ -1,34 +1,27 @@
-import { chromium } from '@playwright/test';
-import { participant } from './accounts';
+import { participant, withAccountBrowser } from './accounts';
+import type { BrowserId } from './browsers';
 import { PreparationError } from './preparation';
 import { cleanupExpiration, lookupFromBoth, prepareExpiryReceipt, stageExpiration, standTime, withReceiptLock } from '../../tests/web-pc/fixtures/group-links/expiry-state';
 
-export async function prepareExpiration(signal: AbortSignal) {
+export async function prepareExpiration(browserId: BrowserId, signal: AbortSignal) {
   let step = 'Блокировка квитанции';
   try {
     return await withReceiptLock(async () => {
       signal.throwIfAborted();
       step = 'Открытие сессии владельца';
-      const browser = await chromium.launch();
-      const abort = () => { void browser.close().catch(() => {}); };
-      signal.addEventListener('abort',abort,{once:true});
-      try {
-        signal.throwIfAborted();
-        const context = await participant(browser, 1, {serviceWorkers:'block'});
+      return withAccountBrowser(browserId, signal, async browser => {
+        const context = await participant(browser, 1, { browserId, serviceWorkers: 'block' });
         try {
           const page = await context.newPage();
           step = 'Проверка квитанции';
           return await prepareExpiryReceipt({
-            lookup: name => { step = 'Поиск группы после прерванного создания'; return lookupFromBoth(browser,page,name); },
-            stage: () => stageExpiration(browser,page,name => { step = name; }),
-            cleanup: () => { step = 'Очистка своей группы'; return cleanupExpiration(browser,page); },
+            lookup: name => { step = 'Поиск группы после прерванного создания'; return lookupFromBoth(browser, browserId, page, name); },
+            stage: () => stageExpiration(browser, browserId, page, name => { step = name; }),
+            cleanup: () => { step = 'Очистка своей группы'; return cleanupExpiration(browser, browserId, page); },
             serverTime: () => { step = 'Проверка времени стенда'; return standTime(page); },
           });
         } finally { await context.close(); }
-      } finally {
-        signal.removeEventListener('abort',abort);
-        await browser.close();
-      }
+      });
     });
   } catch (error) {
     signal.throwIfAborted();

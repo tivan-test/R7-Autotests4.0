@@ -117,7 +117,7 @@ async function registryLinks(ids: string[]): Promise<{ registry: RunResult['regi
 
 // Links in the saved reports use generated names only. Source attachments may only come from this run.
 export function materializeInlinePngs(runDir: string, report: JSONReport, phase = 'final'): string[] {
-  if (!/^(final|setup|products-\d{4,})$/.test(phase)) throw Error('Некорректная фаза вложений.');
+  if (phase !== 'final' && !isSetupProjectName(phase) && !/^products-\d{4,}$/.test(phase)) throw Error('Некорректная фаза вложений.');
   const errors: string[] = [];
   let pair = 0;
   for (const spec of allSpecs(report.suites)) for (const test of spec.tests) {
@@ -139,7 +139,7 @@ export function materializeInlinePngs(runDir: string, report: JSONReport, phase 
 
 export function saveAttachment(runDir: string, pairNumber: number, retry: number, index: number, source: string, contentType: string, phase?: string) {
   if (!isAbsolute(source)) return undefined;
-  if (phase !== undefined && !/^(setup|products-\d{4,})$/.test(phase)) return undefined;
+  if (phase !== undefined && !isSetupProjectName(phase) && !/^products-\d{4,}$/.test(phase)) return undefined;
   try {
     const artifactRoot = realpathSync(join(runDir, 'artifacts'));
     const path = realpathSync(source);
@@ -271,11 +271,13 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
       status = 'interrupted';
       reason = 'Прогон прерван до предусмотренного повтора. Сохранена только первая неуспешная попытка.';
     }
+    const blockedReason = id && (input.blocked?.get(`${id}:${project}`) ??
+      (!plan.setupProjects ? input.blocked?.get(id) : undefined));
     if (duplicate) {
       reason = 'Playwright вернул несколько результатов для выбранной пары.';
-    } else if (!final && id && input.blocked?.has(id)) {
+    } else if (!final && blockedReason) {
       status = 'blocked';
-      reason = input.blocked.get(id);
+      reason = blockedReason;
     } else if (!final && role === 'product' && setupStatus && ['failed', 'timedOut', 'skipped'].includes(setupStatus)) {
       status = 'blocked';
       reason = `Подготовка ${plan.setupId} не прошла.`;
@@ -353,8 +355,9 @@ function reportMarkdown(result: RunResult): string {
   if (result.registry.uncheckedIds.length) lines.push(
     `UUID не проверены для ${result.registry.uncheckedIds.join(', ')}. ${markdown(result.registry.reason ?? '')}`);
   for (const fact of result.preparation ?? []) {
-    lines.push('', `Подготовка ${markdown(fact.role)} · ${markdown(fact.step)} — ${markdown(fact.message)}`);
-    if (fact.screenshot) lines.push('', `![Подготовка ${markdown(fact.role)}](${fact.screenshot})`);
+    const label = markdown([fact.role, fact.browserId].filter(Boolean).join(' · '));
+    lines.push('', `Подготовка ${label} · ${markdown(fact.step)} — ${markdown(fact.message)}`);
+    if (fact.screenshot) lines.push('', `![Подготовка ${label}](${fact.screenshot})`);
   }
   for (const diagnostic of result.diagnostics) lines.push('', `Диагностика прогона — ${markdown(diagnostic)}`);
   for (const { id, project, test } of [...listed, ...result.unmatchedTests]) {

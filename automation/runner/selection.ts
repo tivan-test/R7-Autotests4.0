@@ -6,6 +6,12 @@ export { legacyBrowserProjectIds as browserNames };
 export const browserProjectIds = Object.freeze([...coreBrowserIds, 'yandex', 'chromium'] as const);
 export const setupProjectName = (browser: BrowserId) => `setup-${browser}` as const;
 
+export function browserIdForProject(project: string): BrowserId {
+  const browserId = browserProjectIds.find(id => id === project || setupProjectName(id) === project);
+  if (!browserId) throw Error('Неизвестный проект Playwright для подготовки сессии.');
+  return browserId;
+}
+
 export function isSetupProjectName(name: string): boolean {
   return name === 'setup' || browserProjectIds.some(id => name === setupProjectName(id));
 }

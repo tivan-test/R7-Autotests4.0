@@ -13,7 +13,7 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T2 принят; следующий шаг T3 — браузерные сессии П1/П2/П3 |
+| Этап | Код T3 принят; следующий шаг T4 runtime/preflight/locks; продуктовая приёмка T3 открыта |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
@@ -21,12 +21,12 @@
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
 | Коммит реализации | T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b` |
-| Изменённый продуктовый код | Реестр browsers.ts и совместимый реэкспорт selection.ts; продуктовые сценарии не менялись |
+| Изменённый продуктовый код | T1–T2 приняты; T3 uncommitted: browser-scoped accounts/readiness/fixtures/setup и проверки |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
-| Независимое ревью реализации | T0 baseline/data ACCEPT; продуктовый код ещё не написан |
-| Следующий точный шаг | T3: после T2 commit дать GO исполнителю по task-3-scope.md, начать с RED контрактов browser/account state |
-| Блокеры выполнения | Product environment/accounts ещё не проверены; native service checks показывают clipboard-сбой, итог ожидается |
+| Независимое ревью реализации | T0–T3 код accepted; T3 два раунда исправлений, product acceptance открыта |
+| Следующий точный шаг | После T3 commit дать GO /root/t4_implementation по task-4-scope.md; RED runtime/preflight/lock checks |
+| Блокеры выполнения | Продуктовые прогоны ждут T4 runtime/locks и ответа об эксклюзивности П1/П2/П3; два baseline service failures открыты до T5 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
 
@@ -37,8 +37,8 @@
 | T0 Baseline, inventory, критерии | done | accepted | n/a: документы | `4a2915e`; reviews.md |
 | T1 Реестр браузеров | done | accepted | accepted | `1bc2e12`; reviews.md |
 | T2 Projects и выбор пар | done | accepted | accepted | `26e845b`; reviews.md |
-| T3 Аккаунты и сессии | not-started | not-started | not-started | — |
-| T4 Среды и preflight | not-started | not-started | not-started | — |
+| T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | Код принят, коммит следует; реальные прогоны ждут T4/эксклюзивности |
+| T4 Среды и preflight | not-started | not-started | not-started | Read-only scope готов; flock incompatibility подтверждена |
 | T5 Партии адаптации сценариев | not-started | not-started | not-started | — |
 | T6 Яндекс spike / gate | not-started | not-started | not-started | — |
 | T7 Juxt и история результатов | not-started | not-started | not-started | — |
@@ -105,7 +105,7 @@ Expiry receipt / readyAfter / способ продолжения:
 
 При любом незакрытом обязательном пункте итог обозначается partial с конкретными условиями продолжения.
 
-## Active checkpoint (supersedes initial preparation table)
+## Historical initial checkpoint (superseded by later entries)
 
 - Checkout: `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01`.
 - Branch: `feat/cross-browser-playwright`; HEAD: `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` (same as spec).
@@ -147,3 +147,23 @@ Uncommitted T2 code stable at report task-2-report.md; review diff task-2-review
 T2 accepted by independent spec and code reviewers after fixes for ordered --list and outside-plan setup role. Supported Playwright default flag now makes direct default Chrome; wildcard internal discovery still checks all six profiles and unexpected projects. Full service run before scoped fixes: 290 pass / 4 skip / 2 fail / 1 error (same baseline failures). Final scoped covering checks 44 pass / 800 assertions, typecheck 0, native lists and real no-browser synthetic worker checks pass. Product login, binary identity and publication remain unverified future stages. T3 scope is ready at task-3-scope.md; actual product pair order must remain RunPlan.expected, browser-scoped live health required after switching, single expiry receipt contract preserved. No active test processes.
 
 T2 committed as `26e845b`. The doc aggregation added an extra trailing blank line noted by diff --check; removed in this documentation-only checkpoint. No executable change after accepted reviews. Next implementation: T3, with actual product acceptance deferred until T4 runtime/lock readiness if unavailable.
+
+## Active T3 checkpoint 2026-11-30T11:41:24.134633+00:00
+
+HEAD/base T3 `e935edd` (T2 code26e845b, documentation checkpoint e935edd). `/root/t3_implementation` Sol high received GO to implement exact task3 + recorded scope. All actual product runs/Juxt publication remain deferred until runtime/preflight/lock readiness T4; T3 code can be independently accepted/committed with its product checkbox open. `/root/t4_implementation` Sol high is READ-ONLY preparing lock/actual-browser evidence scope, no launches/builds/tests/edits. Next: T3 RED/GREEN/report, independent Astra spec and code review, fix rounds then commit; continue T4 to unblock real-browser verification.
+
+Runtime lock evidence: T4 read-only agent confirmed cross-kernel flock is NOT coherent on current Docker Desktop bind mount (both cross-runtime challengers acquired exit0; same-runtime controls refused75). Own throwaway artifacts cleaned; actual runner locks untouched. New native/Docker entrypoints must share atomic directory guard, Docker retains legacy flock. Native product acceptance requires concrete no-old-runner cutover/exclusivity; no bypass flag authorized. User question pending: are configured P1/P2/P3 reserved exclusively across other machines/old runners? Continue code/build/service work, do not infer an answer from elapsed time and do not launch products until confirmed.
+
+## T3 review checkpoint 2026-11-30T11:50:29.125835+00:00
+
+HEAD e935edd. T3 implementer /root/t3_implementation (Sol high): 23 scoped source/test files, diff task-3-review.diff, report task-3-report.md in SDD workspace. Focused 27 pass/128 assertions, typecheck/lint/catalog pass; full explicit-path service suite session43390 in progress (owned by implementer). Independent spec reviewer /root/t3_spec_review Astra high active. T4 read-only preparation complete, no implementation GO. /root/t5_scope Sol high preparing batch map read-only; no source/test launches. No products or Juxt writes. Controller owns these docs; preserve prior 429 untracked campaign entries. Next: collect T3 verdict and suite, fix/review, independent code-review, commit scoped changes; then T4.
+
+T3 review update: full service suite finished 302 pass / 4 skip / 1 fail, 307 tests, 3327 assertions, 200.47s. Sole failure: diagnostics fixture omitted new browserId field; fixing exact assertion. Clipboard and Word checks passed this run, earlier nondeterminism remains documented for T5. Spec reviewer found plain-Error URL/avatar timeout bypassing same-profile renewal; fix round1 active with original implementer. Full suite process ended; only scoped correction checks follow. No product or publication evidence.
+
+T3 fix round1 ready: explicit UI wait timeout returns unconfirmed readiness, storage serialization/write failures remain outside probe catch; exact browserId diagnostic expectation corrected. RED reproduced, GREEN28/130 assertions, diagnostics4/218 assertions, typecheck0. Narrow task-3-fix1.diff; full task-3-review-final.diff. Spec scoped re-review /root/t3_spec_review and full independent code-review /root/t3_code_review (Astra high) running. No product tests, no active full-suite process, no commit yet.
+
+T3 round2 active: spec found waitForURL default load added false failure for slow decorative image; code reviewer found post-launch setup self-block overwrote missing/skipped status. Both targeted fixes with regression checks assigned to original implementer, no commit. T4 remains prepared but not started; T5 scope read-only.
+
+## T3 code closeout 2026-11-30T11:58:51.299764+00:00
+
+Independent Astra spec/code accepted final task-3-review-final-fix2.diff against e935edd. Original timeout, introduced load wait and post-launch setup status overwrite fixed with RED/GREEN. Final accounts6pass and preparation/diagnostics18pass; typecheck/lint/diffcheck0. Full suite before fixes302pass4skip1fail, exact diagnostic failure fixed and targeted verified; no new fullsuite claim. Product checkbox intentionally open pending T4/exclusive P1/P2/P3. Commit subject `fix: scope account preparation to selected browser`. No active tests, no product objects/receipts/publication. Next GO T4, source readiness first then exact clean-SHA image build after reviewed commit.

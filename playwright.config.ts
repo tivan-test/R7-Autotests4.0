@@ -1,7 +1,7 @@
-import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { accountStatePath } from './automation/runner/accounts';
 import { browserProfile } from './automation/runner/browsers';
-import { baseUrl, ROOT } from './automation/runner/env';
+import { baseUrl } from './automation/runner/env';
 import { browserProjectIds, setupProjectName } from './automation/runner/selection';
 
 const smokeFiles = /(?:^|\/)tests\/web-pc\/smoke\/SM-\d{4}-[^/]+\.spec\.ts$/;
@@ -40,7 +40,7 @@ export default defineConfig({
       { name: setup, default: false, testMatch: setupFile, use },
       {
         name: id, default: id === 'chrome', testMatch: [smokeFiles, regressionFiles], grep: /@smoke|@regress/,
-        dependencies: [setup], use: { ...use, storageState: join(ROOT, 'private', 'auth', id, '1.json') },
+        dependencies: [setup], use: { ...use, storageState: accountStatePath(1, id) },
       },
     ];
   }),

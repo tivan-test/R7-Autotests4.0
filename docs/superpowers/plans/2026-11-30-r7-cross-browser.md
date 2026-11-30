@@ -193,7 +193,7 @@ expect(makeRunPlan([rg], {browsers:['webkit'],ids:['SM-0000']})).toMatchObject({
 
 **Interfaces:** `accountStatePath(account: AccountNumber, browser: BrowserId): string`; `prepareAccounts(accounts: readonly AccountNumber[], browser: BrowserId, signal: AbortSignal): Promise<void>` (адаптировать существующие callbacks без потери диагностики). `participant(browser: Browser, account: AccountNumber, options)` сохраняет Browser переданный тестовой fixture; options расширяется обязательным `browserId: BrowserId`. Preparation state ключуется `(browserId, account)`, expiry — существующим ресурсным контрактом, без изменения server-time.
 
-- [ ] Написать `state is bound to browser and account`, `role failure is browser scoped`, `renewal uses selected browser`. Ключевые assertions:
+- [x] Написать `state is bound to browser and account`, `role failure is browser scoped`, `renewal uses selected browser`. Ключевые assertions:
 
 ```ts
 expect(accountStatePath(1,'webkit')).toMatch(/private\/auth\/webkit\/1\.json$/);
@@ -203,12 +203,13 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 
 Через существующий injected ops fixture `runner-preparation.test.ts` смоделировать отказ П3 в Firefox: П1/П2 Firefox и все роли WebKit исполняются; только Firefox-пары `@accounts-3` blocked, у них 0 product attempts. Сменить baseURL/login: старый state отвергается; expired state WebKit обновляется WebKit launcher, не chromium. Пароли отсутствуют в диагностике.
 
-- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-accounts.test.ts automation/checks/runner-preparation.test.ts automation/checks/runner-session-lifetime.test.ts`; ожидается FAIL по неразделённым state/launch.
-- [ ] Передать BrowserId по всей цепочке setup → prepare → ensure/renew → participant. Реальный login и защищённая проверка сессии сохраняются. Метаданные привязки state не содержат пароль/токен; старые общие state не переносятся автоматически.
-- [ ] Сохранить ограниченные повторы подготовки, обработку AbortSignal и очистку контекстов. Проверить, что переключение браузеров не инвалидирует ранее подготовленную сессию незаметно: перед продуктовой парой действует существующий health-check/refresh.
-- [ ] Пересчитать SHA-256 setup и всех изменённых зарегистрированных файлов; обновить только соответствующие записи каталога. Проверить `bun --no-env-file run catalog-check`, typecheck и указанные тесты: PASS.
+- [x] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-accounts.test.ts automation/checks/runner-preparation.test.ts automation/checks/runner-session-lifetime.test.ts`; ожидается FAIL по неразделённым state/launch.
+- [x] Передать BrowserId по всей цепочке setup → prepare → ensure/renew → participant. Реальный login и защищённая проверка сессии сохраняются. Метаданные привязки state не содержат пароль/токен; старые общие state не переносятся автоматически.
+- [x] Сохранить ограниченные повторы подготовки, обработку AbortSignal и очистку контекстов. Проверить, что переключение браузеров не инвалидирует ранее подготовленную сессию незаметно: перед продуктовой парой действует существующий health-check/refresh.
+- [x] Пересчитать SHA-256 setup и всех изменённых зарегистрированных файлов; обновить только соответствующие записи каталога. Проверить `bun --no-env-file run catalog-check`, typecheck и указанные тесты: PASS.
 - [ ] На доступном стенде отдельно выполнить setup и выбранные кейсы с 1/2/3 участниками в четырёх профилях; точные ID брать из T0. Не выдавать synthetic tests за проверку корпоративного входа. При недоступном стенде сохранить blocker, не закрывать продуктовую приёмку.
-- [ ] Независимое ревью diff, ролей, state и cleanup; коммит точных изменённых файлов `fix: scope account preparation to selected browser`; handoff.
+- [x] Независимое ревью diff, ролей, state и cleanup; коммит точных изменённых файлов `fix: scope account preparation to selected browser`; handoff.
+
 
 ## T4. Проверяемые Docker/native среды и сведения о браузере
 

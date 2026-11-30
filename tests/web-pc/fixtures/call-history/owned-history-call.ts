@@ -3,9 +3,11 @@ import { openPeerChat, withTestCleanup } from '../chat';
 import { callModal, callView, participantName, startButton } from '../calls-and-stickers/call';
 
 import { participant, openPreparedSession } from '../../../../automation/runner/accounts';
+import type { BrowserId } from '../../../../automation/runner/browsers';
+import { browserIdForProject } from '../../../../automation/runner/selection';
 
-async function withHistoryActors(browser: Browser, first: Page, body: (second: Page) => Promise<void>) {
-  const context = await participant(browser, 2);
+async function withHistoryActors(browser: Browser, first: Page, browserId: BrowserId, body: (second: Page) => Promise<void>) {
+  const context = await participant(browser, 2, { browserId });
   try {
     const second = await context.newPage();
     for (const [page, n] of [[first, 1], [second, 2]] as const) {
@@ -107,7 +109,7 @@ function browserMinute(page: Page) {
 export async function withHistoryCall(browser: Browser, page: Page, testInfo: TestInfo,
   observer: 1 | 2, requireEmpty: boolean,
   body: (history: ReturnType<typeof historyList>, time: RegExp, verifyNewEntry: () => Promise<void>) => Promise<void>) {
-  await withHistoryActors(browser, page, async second => {
+  await withHistoryActors(browser, page, browserIdForProject(testInfo.project.name), async second => {
     const observerPage = observer === 1 ? page : second;
     const history = historyList(observerPage, participantName(observer === 1 ? 2 : 1));
     // Leave the previous document before subscribing so a response from a discarded document cannot match.

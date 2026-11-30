@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { expect, type Page, type Browser, type TestInfo } from '@playwright/test';
+import type { BrowserId } from '../../../../automation/runner/browsers';
+import { browserIdForProject } from '../../../../automation/runner/selection';
 import { withTestCleanup } from '../chat';
 import { participantName, withPair } from '../calls-and-stickers/call';
 import { groupTile, infoPanel, openGroup } from '../conferences/group';
@@ -126,13 +128,13 @@ export async function searchRoom(page: Page, name: string): Promise<string | nul
   return room._id;
 }
 
-export async function lookupFromBoth(browser: Browser, owner: Page, name: string) {
+export async function lookupFromBoth(browser: Browser, browserId: BrowserId, owner: Page, name: string) {
   let found: string | null = null;
   await withPair(browser,owner,async peer => {
     const [first,second] = await Promise.all([searchRoom(owner,name), searchRoom(peer,name)]);
     if (first !== second) throw Error('Состав группы не подтверждён обоими участниками.');
     found = first;
-  });
+  }, browserId);
   return found;
 }
 
@@ -272,7 +274,7 @@ async function seedHistoricalMessage(first: Page, peer: Page, s: Receipt) {
 }
 
 export type DeadlineProjection = { shownNumeric: number[]; timeZone: 'Europe/Moscow'; expectedEpoch: number; expectedMoscow: string };
-export async function stageExpiration(browser: Browser, first: Page, mark: (step: string, projection?: DeadlineProjection) => void = () => {}) {
+export async function stageExpiration(browser: Browser, browserId: BrowserId, first: Page, mark: (step: string, projection?: DeadlineProjection) => void = () => {}) {
   mark('reserve');
   if (!existsSync(receiptPath())) reserve();
   const s = read();
@@ -337,7 +339,7 @@ export async function stageExpiration(browser: Browser, first: Page, mark: (step
     s.url = address; s.phase = 'ready'; save(s);
     mark('confirm-history-before-expiry');
     await seedHistoricalMessage(first, peer, s);
-  });
+  }, browserId);
   return { sourceUuid, operationId: s.operationId, phase: s.phase, readyAfter: new Date(s.deadline!+60_000).toISOString() };
 }
 
@@ -366,11 +368,11 @@ async function removeOwnerGroup(page: Page, peer: Page, s: Receipt, third?: Page
   } finally { await recovery.close(); }
 }
 
-export async function cleanupExpiration(browser: Browser, owner: Page) {
+export async function cleanupExpiration(browser: Browser, browserId: BrowserId, owner: Page) {
   const state = read();
   if (state.phase === 'cleaned') return;
   if (state.phase === 'reserved') { state.phase = 'cleaned'; save(state); return; }
-  await withPair(browser, owner, peer => removeOwnerGroup(owner, peer, state));
+  await withPair(browser, owner, peer => removeOwnerGroup(owner, peer, state), browserId);
 }
 
 export async function withPreparedExpiration(browser: Browser, first: Page, testInfo: TestInfo,
@@ -394,6 +396,6 @@ export async function withPreparedExpiration(browser: Browser, first: Page, test
       }
       catch (err) { failed = true; throw err; }
     });
-  });
+  }, browserIdForProject(testInfo.project.name));
   });
 }

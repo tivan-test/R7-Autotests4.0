@@ -3,7 +3,7 @@ import { chromium } from '@playwright/test';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { prepareAccounts, savePreparedState } from '../runner/accounts';
+import { prepareAccounts, readPreparedState, savePreparedState } from '../runner/accounts';
 
 test('regular preparation reuses valid sessions and fresh preparation signs in both additional roles once', async () => {
   const calls: string[] = [];
@@ -11,20 +11,22 @@ test('regular preparation reuses valid sessions and fresh preparation signs in b
     async valid(n: number) { calls.push('probe-' + n); return n !== 3; },
     async login(n: number) { calls.push('login-' + n); },
   };
-  await prepareAccounts([1,2,3],io);
+  const signal = new AbortController().signal;
+  await prepareAccounts([1,2,3], 'chromium', signal, { injected: io });
   expect(calls.splice(0)).toEqual(['probe-1','probe-2','probe-3','login-3']);
-  await prepareAccounts([2,3,2],io,{ freshLogin:true });
+  await prepareAccounts([2,3,2], 'chromium', signal, { injected: io, freshLogin:true });
   expect(calls.splice(0)).toEqual(['login-2','login-3']);
-  await prepareAccounts([],io,{ freshLogin:true });
+  await prepareAccounts([], 'chromium', signal, { injected: io, freshLogin:true });
   expect(calls).toEqual([]);
 });
 
 test('fresh preparation propagates a login error and skips any later account', async () => {
   const calls: number[] = [];
-  await expect(prepareAccounts([2,3],{
+  const signal = new AbortController().signal;
+  await expect(prepareAccounts([2,3], 'chromium', signal, { freshLogin: true, injected: {
     async valid() { throw Error('Unexpected cache probe'); },
     async login(n) { calls.push(n); throw Error('UI login failed'); },
-  },{freshLogin:true})).rejects.toThrow('UI login failed');
+  }})).rejects.toThrow('UI login failed');
   expect(calls).toEqual([2]);
 });
 
@@ -32,15 +34,16 @@ test('fresh state is replaced atomically only after serialization succeeds, with
   const dir = mkdtempSync(join(tmpdir(),'r7-state-contract-'));
   const state = join(dir,'peer.json');
   const verified = { cookies:[], origins:[] };
+  const options = { path: state, baseURL: 'https://stand.invalid', source: { R7_USER2_LOGIN: 'fixture' } };
   try {
     writeFileSync(state,'old-state',{mode:0o600});
-    await expect(savePreparedState({ storageState:async () => { throw Error('interrupted write'); } },state)).rejects.toThrow();
+    await expect(savePreparedState({ storageState:async () => { throw Error('interrupted write'); } }, 2, 'chromium', undefined, options)).rejects.toThrow();
     expect(readFileSync(state,'utf8')).toBe('old-state');
     const abort = new AbortController();
-    await expect(savePreparedState({ storageState:async () => { abort.abort(); return verified; } },state,abort.signal)).rejects.toThrow();
+    await expect(savePreparedState({ storageState:async () => { abort.abort(); return verified; } }, 2, 'chromium', abort.signal, options)).rejects.toThrow();
     expect(readFileSync(state,'utf8')).toBe('old-state');
-    await savePreparedState({ storageState:async () => verified },state);
-    expect(JSON.parse(readFileSync(state,'utf8'))).toEqual(verified);
+    await savePreparedState({ storageState:async () => verified }, 2, 'chromium', undefined, options);
+    expect(readPreparedState(2, 'chromium', options)).toEqual(verified);
     expect(statSync(state).mode & 0o777).toBe(0o600);
     expect(readdirSync(dir)).toEqual(['peer.json']);
   } finally { rmSync(dir,{ recursive:true,force:true }); }
@@ -66,7 +69,7 @@ test('abort interrupts a pending UI login before writing either prepared role', 
   try {
     Object.assign(process.env,{ BASE_URL:'https://stand.invalid', R7_USER2_LOGIN:'fixture', R7_USER2_PASSWORD:'fixture', R7_USER2_FULL_NAME:'fixture' });
     delete process.env.R7_NO_DOTENV;
-    const login = prepareAccounts([2,3],undefined,{freshLogin:true,signal:controller.signal});
+    const login = prepareAccounts([2,3], 'chromium', controller.signal, { freshLogin: true });
     const completed = login.then(() => 'resolved',() => 'rejected');
     await Promise.race([request,completed.then(outcome => { throw Error('UI never reached: ' + outcome); })]);
     controller.abort();
@@ -103,7 +106,7 @@ test('corporate POST failure reports only role, stage and endpoint/status and ca
       });
       return c;
     });
-    const error = await prepareAccounts([3],undefined,{freshLogin:true,runDir:dir}).then(() => null,e => e);
+    const error = await prepareAccounts([3], 'chromium', new AbortController().signal, { freshLogin: true, runDir: dir }).then(() => null,e => e);
     expect(error.message).toContain('POST /api/v2/Auth/login/');
     expect(error.message).toContain('HTTP 500');
     expect(error.step).toMatch(/^5\./);

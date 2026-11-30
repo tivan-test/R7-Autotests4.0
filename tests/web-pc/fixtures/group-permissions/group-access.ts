@@ -1,13 +1,15 @@
-import { expect, type Browser, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
 import { participant } from '../../../../automation/runner/accounts';
+import { browserIdForProject } from '../../../../automation/runner/selection';
 import { withPair } from '../calls-and-stickers/call';
 import { groupTile, infoPanel, openGroup, ownedGroup, setOption, thirdName } from '../conferences/group';
 import { withTestCleanup } from '../chat';
 import { groupSettings, sendGroupText } from '../group-notifications/group-management';
 
-export async function withThree(browser: Browser, owner: Page, body: (second: Page, third: Page) => Promise<void>) {
+export async function withThree(browser: Browser, owner: Page, body: (second: Page, third: Page) => Promise<void>,
+  browserId = browserIdForProject(test.info().project.name)) {
   await withPair(browser, owner, async second => {
-    const ctx = await participant(browser, 3);
+    const ctx = await participant(browser, 3, { browserId });
     try {
       const third = await ctx.newPage();
       await third.goto('/contacts');
@@ -17,7 +19,7 @@ export async function withThree(browser: Browser, owner: Page, body: (second: Pa
       await third.goto('/chats');
       await body(second, third);
     } finally { await ctx.close(); }
-  });
+  }, browserId);
 }
 
 async function enableAccess(page: Page, name: string, requests: boolean) {

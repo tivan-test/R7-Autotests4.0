@@ -27,3 +27,18 @@ test('the coordinator renews a near-expiring state and refuses an insufficient r
   saved = state(1);
   await expect(ensureSessionLifetime(origin, { ...io, renew: async () => { saved = state(30); } })).rejects.toThrow('сессии');
 });
+
+test('healthy cookie needs a protected probe on return to a profile', async () => {
+  let saved = state(900);
+  let probes = 0;
+  let renewals = 0;
+  const io = {
+    now: () => now,
+    read: () => saved,
+    verify: async () => ++probes > 1,
+    renew: async () => { renewals++; saved = state(900); },
+  };
+  expect(await ensureSessionLifetime(origin, io)).toBe(true);
+  expect(await ensureSessionLifetime(origin, io)).toBe(false);
+  expect({ probes, renewals }).toEqual({ probes: 2, renewals: 1 });
+});

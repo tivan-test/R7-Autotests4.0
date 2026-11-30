@@ -20,10 +20,12 @@ export function sessionRemainingMs(state: unknown, origin: string, now = Date.no
   return deadlines.length ? Math.max(0, Math.min(...deadlines) - now) : 0;
 }
 export async function ensureSessionLifetime(origin: string, io: {
-  read(): unknown; renew(): Promise<void>; now?(): number;
+  read(): unknown; verify?(): Promise<boolean>; renew(): Promise<void>; now?(): number;
 }): Promise<boolean> {
   const remaining = () => sessionRemainingMs(io.read(), origin, io.now?.() ?? Date.now());
-  if (remaining() > SESSION_RESERVE_MS) return false;
+  if (remaining() > SESSION_RESERVE_MS) {
+    if (!io.verify || (await io.verify() && remaining() > SESSION_RESERVE_MS)) return false;
+  }
   await io.renew();
   if (remaining() <= SESSION_RESERVE_MS) throw Error('Недостаточный срок сессии для следующего теста.');
   return true;

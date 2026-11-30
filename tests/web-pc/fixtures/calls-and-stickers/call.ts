@@ -1,5 +1,6 @@
-import { expect, type Browser, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
 import { participant } from '../../../../automation/runner/accounts';
+import { browserIdForProject } from '../../../../automation/runner/selection';
 import { diagnostic } from './diagnostic';
 import { withTestCleanup } from '../chat';
 
@@ -20,13 +21,14 @@ async function confirmAccount(page: Page, name: string) {
   await expect(page.getByTestId('chats-list')).toBeVisible();
 }
 
-export async function withPair(browser: Browser, first: Page, body: (second: Page) => Promise<void>) {
+export async function withPair(browser: Browser, first: Page, body: (second: Page) => Promise<void>,
+  browserId = browserIdForProject(test.info().project.name)) {
   first.setDefaultTimeout(10_000);
   first.setDefaultNavigationTimeout(20_000);
   const p1 = participantName(1);
   const p2 = participantName(2);
   expect(p1, 'П1 и П2 имеют разные имена тестовых аккаунтов').not.toBe(p2);
-  const context = await participant(browser, 2);
+  const context = await participant(browser, 2, { browserId });
   try {
     context.setDefaultTimeout(10_000);
     context.setDefaultNavigationTimeout(20_000);

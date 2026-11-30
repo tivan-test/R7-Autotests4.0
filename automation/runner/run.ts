@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { JSONReport } from '@playwright/test/reporter';
 import { verifyProductFiles } from '../catalog/entries';
-import { accountStatePath, prepareAccounts, type AccountNumber } from './accounts';
+import { prepareAccounts, readPreparedState, verifyPreparedAccount } from './accounts';
 import { baseUrl, loadRunnerEnv, redact, redactTestTitle, ROOT, RUN_RUNS, testEnv } from './env';
 import { executePreparedPlan, PreparationError, preparationState } from './preparation';
 import { ensureSessionLifetime, PRODUCT_PHASE_MS, SESSION_RESERVE_MS, sessionRemainingMs } from './session-lifetime';
@@ -14,9 +14,9 @@ import { RunJuxt } from './juxt-run';
 import { publishSaved, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
-import { normalizeBrowsers } from './browsers';
+import { normalizeBrowsers, type BrowserId } from './browsers';
 import { makeRunPlan, setupId, verifyRequiredDiscovery, verifySetupDiscovery, type ProductTest, type RunOptions, type RunPlan } from './planning';
-import { isKnownProjectName, normalizeOnly } from './selection';
+import { isKnownProjectName, normalizeOnly, setupProjectName } from './selection';
 
 export { makeRunPlan } from './planning';
 
@@ -150,24 +150,19 @@ async function main(args: string[]): Promise<number> {
   let productPhase = 0;
   const interruptedPairs = new Set<string>();
   let finished = false;
-  const readState = (role: AccountNumber): unknown => {
-    try { return JSON.parse(readFileSync(accountStatePath(role), 'utf8')); }
-    catch { return null; }
-  };
   writeAtomic(join(runDir,'plan.json'),JSON.stringify({operationId,startedAt,codeRevision:process.env.R7_BUILD_REVISION ?? null,
     setupId:plan.setupId,setupProjects:plan.setupProjects,expected:plan.expected,browsers:plan.browsers},null,2)+'\n');
-  async function runPhase(pairs: typeof plan.expected, env: Record<string,string>, phase: 'setup'|'products') {
-    const selected = { ...plan, expected:pairs, browsers:[...new Set(pairs.map(pair => pair.project))] };
-    const phaseName = phase === 'products' ? `products-${String(++productPhase).padStart(4,'0')}` : phase;
+  async function runPhase(browserId: BrowserId, pairs: typeof plan.expected, env: Record<string,string>, phase: 'setup'|'products') {
+    const setupProject = setupProjectName(browserId);
+    const selected = { ...plan, expected: pairs, browsers: [browserId], setupProjects: [setupProject] };
+    const phaseName = phase === 'products' ? `products-${String(++productPhase).padStart(4,'0')}` : setupProject;
     reply = await runSelectedPlaywright(selected, runDir, env, false, controller.signal, phase, phaseName);
     aggregateExitCode = aggregateExitCode || reply.code;
     childSignal ??= reply.signal;
     const interrupted = controller.signal.aborted || reply.timedOut || !!reply.signal || reply.code === 130 || reply.code === 143;
     if (interrupted) {
       for (const pair of pairs) interruptedPairs.add(`${pair.id}:${pair.project}`);
-      if (phase === 'setup') {
-        for (const project of plan.setupProjects) interruptedPairs.add(`${plan.setupId}:${project}`);
-      }
+      if (phase === 'setup') interruptedPairs.add(`${plan.setupId}:${setupProject}`);
     }
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim()));
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
@@ -199,33 +194,34 @@ async function main(args: string[]): Promise<number> {
           try { stand = redact(baseUrl()); } catch { /* Invalid configuration is recorded as a preparation failure. */ }
         }
       },
-      async setup(env) {
-        const setup = await runPhase([], env, 'setup');
-        const entries = allSpecs(setup.suites).filter(spec => spec.file === plan.setupFile && spec.title.startsWith(setupId+' '))
+      async setup(env, browserId) {
+        const setup = await runPhase(browserId, [], env, 'setup');
+        const entries = allSpecs(setup.suites).filter(spec => spec.file === plan.setupFile && spec.title.startsWith(setupId + ' '))
           .flatMap(spec => spec.tests);
-        return !reply?.code && !reply?.signal && !setup.errors.length && entries.length === plan.setupProjects.length &&
-          plan.setupProjects.every(project => {
-            const entry = entries.find(test => test.projectName === project);
-            return entry?.results.filter(attempt => attempt.workerIndex >= 0).at(-1)?.status === 'passed';
-          });
+        return !reply?.code && !reply?.signal && !setup.errors.length && entries.length === 1 &&
+          entries[0].projectName === setupProjectName(browserId) &&
+          entries[0].results.filter(attempt => attempt.workerIndex >= 0).at(-1)?.status === 'passed';
       },
-      login: role => prepareAccounts([role],undefined,{freshLogin:true,signal:controller.signal,runDir}),
-      async ensure(role) {
+      login: (role, browserId) => prepareAccounts([role], browserId, controller.signal, { freshLogin: true, runDir }),
+      async ensure(role, browserId, verify) {
         controller.signal.throwIfAborted();
         try {
-          const renewed = await ensureSessionLifetime(baseUrl(),{read:()=>readState(role),
-            renew:()=>prepareAccounts([role],undefined,{freshLogin:true,signal:controller.signal,runDir})});
-          if (renewed) console.log(`Сессия П${role} обновлена перед следующим тестом.`);
+          const renewed = await ensureSessionLifetime(baseUrl(), {
+            read: () => readPreparedState(role, browserId),
+            ...(verify && { verify: () => verifyPreparedAccount(role, browserId, controller.signal) }),
+            renew: () => prepareAccounts([role], browserId, controller.signal, { freshLogin: true, runDir }),
+          });
+          if (renewed) console.log(`Сессия П${role} · ${browserId} обновлена перед следующим тестом.`);
         } catch (error) {
           controller.signal.throwIfAborted();
           if (error instanceof PreparationError) throw error;
-          throw new PreparationError('Срок сессии',`П${role} · не подтверждён достаточный срок новой сессии.`);
+          throw new PreparationError('Проверка сессии', `П${role} · не подтверждена готовность сессии для следующего теста.`);
         }
       },
-      ready: role => sessionRemainingMs(readState(role),baseUrl()) > SESSION_RESERVE_MS,
-      async expiry() {
+      ready: (role, browserId) => sessionRemainingMs(readPreparedState(role, browserId), baseUrl()) > SESSION_RESERVE_MS,
+      async expiry(browserId) {
         const { prepareExpiration } = await import('./expiry');
-        return prepareExpiration(controller.signal);
+        return prepareExpiration(browserId, controller.signal);
       },
       async products(pairs, env) {
         // Keep the existing redaction context; product fixtures cannot perform trusted preparation.
@@ -235,7 +231,7 @@ async function main(args: string[]): Promise<number> {
         }
         const pair = pairs[0];
         console.log(`[${plan.expected.indexOf(pair)+1}/${plan.expected.length}] ${pair.id} · ${pair.project}: запуск.`);
-        const phase = await runPhase(pairs,child,'products');
+        const phase = await runPhase(pair.project, pairs, child, 'products');
         const attempts=allSpecs(phase.suites).flatMap(spec=>spec.tests).flatMap(test=>test.results.filter(result=>result.workerIndex>=0));
         console.log(`${pair.id} · ${pair.project}: ${attempts.at(-1)?.status ?? 'нет результата'}, попыток ${attempts.length}.`);
       },

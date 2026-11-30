@@ -31,14 +31,18 @@ test('selected Runner operations retain setup, every attempt and their private d
       ] };
     `);
     writeFileSync(join(root, 'global-setup.ts'), `
-      export default () => {
+      import { savePreparedState } from './automation/runner/accounts';
+      export default async () => {
         if (process.env.BASE_URL.endsWith(':9')) process.exit(17);
         if (process.env.BASE_URL.endsWith(':10')) { process.stdout.write('{oops'); process.stderr.write('echo SM'); process.exit(18); }
         if (process.env.BASE_URL.endsWith(':11')) process.kill(process.ppid, 'SIGINT');
         const port = new URL(process.env.BASE_URL).port;
         if (!['12', '13', '14', '15'].includes(port)) return;
         const setupOnly=process.argv.includes('--project=setup-chromium');
-        if(setupOnly){require('node:fs').mkdirSync('private/auth',{recursive:true});require('node:fs').writeFileSync('private/auth/user1.json',JSON.stringify({cookies:[{name:'team-at',value:'fixture',domain:'127.0.0.1',path:'/',secure:false,expires:Date.now()/1000+900}],origins:[]}));}
+        if (setupOnly) await savePreparedState({ storageState: async () => ({
+          cookies: [{ name: 'team-at', value: 'fixture', domain: '127.0.0.1', path: '/', secure: false, expires: Date.now() / 1000 + 900 }],
+          origins: [],
+        }) }, 1, 'chromium');
         const attempt = { workerIndex: 0, retry: 0, status: 'passed', duration: 1,
           startTime: '2026-11-24T08:00:00.000Z', annotations: [], attachments: [], errors: [] };
         const spec = (title, file, projectName, extra = {}) => ({ title, file,
@@ -69,8 +73,10 @@ test('selected Runner operations retain setup, every attempt and their private d
         if (process.env.BASE_URL.endsWith(':8')) {
           await test.step('Авторский шаг входа', () => { throw Error('fixture login failure'); });
         }
-        mkdirSync('private/auth',{recursive:true});
-        writeFileSync('private/auth/user1.json',JSON.stringify({cookies:[{name:'team-at',value:'fixture',domain:'127.0.0.1',path:'/',secure:false,expires:Date.now()/1000+900}],origins:[]}));
+        await savePreparedState({ storageState: async () => ({
+          cookies: [{ name: 'team-at', value: 'fixture', domain: '127.0.0.1', path: '/', secure: false, expires: Date.now() / 1000 + 900 }],
+          origins: [],
+        }) }, 1, 'chromium');
       ` : id === 'SM-0001' ? `
         if (process.env.BASE_URL.endsWith(':6')) test.skip(true, 'Fixture skip reason');
         if (process.env.BASE_URL.endsWith(':7')) test.skip(true);
@@ -96,6 +102,7 @@ test('selected Runner operations retain setup, every attempt and their private d
         import { mkdirSync, writeFileSync } from 'node:fs';
         import { dirname } from 'node:path';
         import { withTestCleanup } from '../../../automation/runner/test-cleanup';
+        import { savePreparedState } from '../../../automation/runner/accounts';
         test('${id} Fixture', { tag: ['@${role === 'setup' ? 'smoke' : role}', '@accounts-${id === 'SM-0002' ? 2 : 1}'] }, async ({}, info) => { ${body} });
       `);
       entry.sourceSha256 = createHash('sha256').update(readFileSync(target)).digest('hex');
@@ -133,7 +140,7 @@ test('selected Runner operations retain setup, every attempt and their private d
     expect(success.saved.executedProductIds).toEqual(['SM-0001']);
     expect(success.product.registryRowId).toMatch(/^[0-9a-f-]{36}$/);
     expect(success.report).toContain(revision);
-    expect(readdirSync(join(success.dir,'phases')).filter(name=>name.endsWith('.json')).sort()).toEqual(['products-0001.json','setup.json']);
+    expect(readdirSync(join(success.dir,'phases')).filter(name=>name.endsWith('.json')).sort()).toEqual(['products-0001.json','setup-chromium.json']);
 
     const mixed = run(2, 1, true, revision, ['SM-0001','SM-0002']);
     expect(mixed.setup.attempts).toHaveLength(1);
@@ -194,7 +201,7 @@ test('selected Runner operations retain setup, every attempt and their private d
     for(const attachment of earlyFailure.saved.tests['SM-0001'].chromium.attempts[0].artifacts)
       expect(readFileSync(join(earlyFailure.dir,attachment)).length).toBeGreaterThan(0);
     expect(readdirSync(join(earlyFailure.dir,'phases')).filter(name=>name.endsWith('.json')).sort())
-      .toEqual(['products-0001.json','products-0002.json','setup.json']);
+      .toEqual(['products-0001.json','products-0002.json','setup-chromium.json']);
 
     const flaky = run(4, 0);
     expect(flaky.product).toMatchObject({ passed: true, flaky: true, retryCount: 1 });
@@ -243,7 +250,9 @@ test('selected Runner operations retain setup, every attempt and their private d
     const prep = run(2, 1, false);
     expect(prep.product).toMatchObject({status:'blocked', attempts:[]});
     expect(prep.setup).toMatchObject({status:'blocked', attempts:[]});
-    expect(prep.saved.preparation).toContainEqual({role:'П1',step:'Конфигурация',message:'Не задан R7_USER1_FULL_NAME.'});
+    expect(prep.saved.preparation).toContainEqual({
+      browserId: 'chromium', role: 'П1', step: 'Конфигурация', message: 'Не задан R7_USER1_FULL_NAME.',
+    });
 
     rmSync(join(root, 'automation/snapshots'));
     const noSnapshot = run(2, 0, true, '');

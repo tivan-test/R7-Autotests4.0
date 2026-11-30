@@ -1,14 +1,20 @@
 // Доверенная подготовка сессий. Модуль не читает env-файлы; participant не выполняет вход и не получает пароли.
 import type { Browser, BrowserContext, Page, Request, Response } from '@playwright/test';
-import { existsSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { browserProfile, type BrowserId } from './browsers';
+import { baseUrl } from './env';
 import { PreparationError } from './preparation';
 import { sm0000 } from './sm0000';
 export type AccountNumber = 1 | 2 | 3;
-export function accountStatePath(account: AccountNumber): string {
+function assertAccount(account: AccountNumber): void {
   if (![1, 2, 3].includes(account)) throw new Error('Допустимы только аккаунты 1, 2, 3');
-  return resolve(dirname(fileURLToPath(import.meta.url)), '../../private/auth', `user${account}.json`);
+}
+export function accountStatePath(account: AccountNumber, browserId: BrowserId): string {
+  assertAccount(account);
+  return resolve(dirname(fileURLToPath(import.meta.url)), '../../private/auth', browserId, `${account}.json`);
 }
 const stand = (source: Record<string, string | undefined> = process.env) => { const url = source.BASE_URL ?? ''; sm0000(url); return url.replace(/\/$/, ''); };
 // Аватар рисуется из localStorage до проверки токена сервером. Готовность подтверждает
@@ -18,10 +24,14 @@ export function contactsSessionReady(page: Page): Promise<boolean> {
     && new URL(r.url()).pathname === '/api/v2/user/list/1'
     && r.request().method() === 'GET' && r.status() === 200, { timeout: 60_000 }).then(async r => {
     if (await r.finished()) throw new Error('Не завершилась загрузка контактов');
-    const { expect } = await import('@playwright/test');
-    await expect(page).toHaveURL(/\/contacts(?:[/?#]|$)/);
-    await expect(page.getByTestId('header-profile-avatar')).toBeVisible();
-    return true;
+    try {
+      await page.waitForURL(/\/contacts(?:[/?#]|$)/, { waitUntil: 'commit', timeout: 5000 });
+      await page.getByTestId('header-profile-avatar').waitFor({ state: 'visible', timeout: 5000 });
+      return true;
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') return false;
+      throw error;
+    }
   });
   const loggedOut = page.getByRole('button', { name: 'Войти через Корп. Сервер', exact: true })
     .waitFor({ state: 'visible', timeout: 60_000 }).then(() => false);
@@ -37,7 +47,7 @@ export type LoginUI = {
 };
 export type Step = (title: string, body: () => Promise<void>) => Promise<unknown>;
 export async function loginWithUI(ui: LoginUI, account: AccountNumber, source: Record<string, string | undefined> = process.env, step: Step = async (_title, body) => body()): Promise<void> {
-  accountStatePath(account);
+  assertAccount(account);
   const values = ['LOGIN', 'PASSWORD', 'FULL_NAME'].map(k => source[`R7_USER${account}_${k}`]);
   if (values.some(v => !v)) throw new Error(`Не заданы R7_USER${account}_LOGIN / _PASSWORD / _FULL_NAME`);
   const titles = sm0000(stand(source)).steps.map(s => s.replace('аккаунта 1', `аккаунта ${account}`));
@@ -114,83 +124,142 @@ export async function loginAccount(page: Page, account: AccountNumber, step?: St
     },
   }, account, process.env, runStep);
 }
+type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>;
+type StateOptions = { path?: string; baseURL?: string; source?: Readonly<Record<string, string | undefined>> };
 type SessionIO = { valid(account: AccountNumber): Promise<boolean>; login(account: AccountNumber): Promise<void> };
-type PreparationOptions = { freshLogin?: boolean; signal?: AbortSignal; runDir?: string };
+type PreparationOptions = { freshLogin?: boolean; runDir?: string; injected?: SessionIO };
 
-export async function savePreparedState(context: Pick<BrowserContext,'storageState'>, path: string, signal?: AbortSignal) {
+function stateBinding(account: AccountNumber, browserId: BrowserId, options: StateOptions) {
+  assertAccount(account);
+  const source = options.source ?? process.env;
+  const login = source[`R7_USER${account}_LOGIN`];
+  if (!login?.trim()) return null;
+  const origin = baseUrl(options.baseURL ?? source.BASE_URL);
+  return createHash('sha256').update(JSON.stringify([1, browserId, account, origin, login])).digest('hex');
+}
+
+export function readPreparedState(account: AccountNumber, browserId: BrowserId, options: StateOptions = {}): StorageState | null {
+  const binding = stateBinding(account, browserId, options);
+  if (!binding) return null;
+  try {
+    const { r7Binding, ...state } = JSON.parse(readFileSync(options.path ?? accountStatePath(account, browserId), 'utf8'));
+    if (r7Binding === binding && Array.isArray(state.cookies) && Array.isArray(state.origins)) return state;
+  } catch { /* Unreadable or legacy state requires fresh preparation. */ }
+  return null;
+}
+
+export async function savePreparedState(context: Pick<BrowserContext, 'storageState'>, account: AccountNumber,
+  browserId: BrowserId, signal?: AbortSignal, options: StateOptions = {}) {
+  const binding = stateBinding(account, browserId, options);
+  if (!binding) throw new Error(`Не задан R7_USER${account}_LOGIN.`);
   const state = await context.storageState();
   const { writeAtomic } = await import('./run-result');
   signal?.throwIfAborted();
-  writeAtomic(path,JSON.stringify(state));
+  const path = options.path ?? accountStatePath(account, browserId);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeAtomic(path, JSON.stringify({ ...state, r7Binding: binding }));
 }
 
-export async function prepareAccounts(accounts: readonly AccountNumber[], injected?: SessionIO, options: PreparationOptions = {}): Promise<void> {
-  const requested = [...new Set(accounts)];
-  requested.forEach(accountStatePath);
-  if (!requested.length) return;
-  async function prepare(io: SessionIO) {
-    for (const n of requested) {
-      options.signal?.throwIfAborted();
-      if (options.freshLogin || !(await io.valid(n))) await io.login(n);
-    }
-  }
-  if (injected) return prepare(injected);
-  if (process.env.R7_NO_DOTENV === '1') throw new Error('Сессия требует доверенной подготовки; агент не выполняет вход');
-  options.signal?.throwIfAborted();
-  const { chromium } = await import('@playwright/test');
-  const browser = await chromium.launch({ headless: true });
+export async function withAccountBrowser<T>(browserId: BrowserId, signal: AbortSignal,
+  operation: (browser: Browser) => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  const { engine, channel, executablePath } = browserProfile(browserId, process.env);
+  const playwright = await import('@playwright/test');
+  const browser = await playwright[engine].launch({ headless: true, channel, executablePath });
   const interrupt = () => { void browser.close().catch(() => {}); };
-  options.signal?.addEventListener('abort',interrupt,{ once:true });
+  signal.addEventListener('abort', interrupt, { once: true });
   try {
-    options.signal?.throwIfAborted();
-    await prepare({
-      async valid(n) {
-        const state = accountStatePath(n);
-        if (!existsSync(state)) return false;
-        const c = await browser.newContext({ storageState: state, baseURL: stand(), locale: 'ru-RU' });
-        try {
-          const valid = await openPreparedSession(await c.newPage());
-          if (valid) await savePreparedState(c,state,options.signal);
-          return valid;
-        } finally { await c.close(); }
-      },
-      async login(n) {
-        const c = await browser.newContext({ baseURL: stand(), locale: 'ru-RU' });
-        try {
-          await loginAccount(await c.newPage(), n);
-          await savePreparedState(c,accountStatePath(n),options.signal);
-        } catch (error) {
-          const visible = c.pages().at(-1);
-          if (!options.runDir || !visible || options.signal?.aborted) throw error;
-          const shot = `attachments/preparation-${n}.png`;
-          let captured = false;
-          try {
-            mkdirSync(resolve(options.runDir,'attachments'), { recursive:true, mode:0o700 });
-            await visible.screenshot({path:resolve(options.runDir,shot), timeout:3000,
-              mask:[visible.locator('input, textarea, [contenteditable], pre, [data-testid="header-profile-avatar"]'),
-                ...['LOGIN','PASSWORD','FULL_NAME'].flatMap(field => {
-                  const value = process.env[`R7_USER${n}_${field}`];
-                  return value ? [visible.getByText(value, {exact:false})] : [];
-                })]});
-            captured = true;
-          } catch { /* The page may already have closed. Preserve the original diagnosis. */ }
-          throw new PreparationError(error instanceof PreparationError ? error.step : 'Сохранение сессии',
-            error instanceof PreparationError ? error.message : 'Не удалось подготовить свежую сессию.', captured ? shot : undefined);
-        } finally { await c.close(); }
-      },
-    });
+    signal.throwIfAborted();
+    return await operation(browser);
   } finally {
-    options.signal?.removeEventListener('abort',interrupt);
+    signal.removeEventListener('abort', interrupt);
     await browser.close();
   }
 }
-export async function participant(browser: Browser, account: AccountNumber, options: { statePath?: string; baseURL?: string; serviceWorkers?: 'block' } = {}): Promise<BrowserContext> {
-  const path = options.statePath ?? accountStatePath(account);
-  if (!existsSync(path)) throw new Error(`Аккаунт ${account}: требуется доверенная подготовка сессии`);
-  const c = await browser.newContext({ storageState: path, baseURL: options.baseURL ?? stand(), locale: 'ru-RU', serviceWorkers:options.serviceWorkers });
+
+async function probePreparedSession(browser: Browser, account: AccountNumber, browserId: BrowserId, signal: AbortSignal): Promise<boolean> {
+  const baseURL = stand();
+  const storageState = readPreparedState(account, browserId, { baseURL });
+  if (!storageState) return false;
+  const context = await browser.newContext({ storageState, baseURL, locale: 'ru-RU', serviceWorkers: 'block' });
   try {
-    const p = await c.newPage();
-    if (!(await openPreparedSession(p))) throw new Error(`Аккаунт ${account}: истёкшая сессия, нужна доверенная подготовка`);
-    await p.close(); return c;
-  } catch (error) { await c.close(); throw error; }
+    const page = await context.newPage();
+    const ready = await openPreparedSession(page).catch(error => {
+      signal.throwIfAborted();
+      if (error instanceof Error && error.name === 'TimeoutError') return false;
+      throw error;
+    });
+    signal.throwIfAborted();
+    if (ready) await savePreparedState(context, account, browserId, signal, { baseURL });
+    return ready;
+  } finally { await context.close(); }
+}
+
+export async function verifyPreparedAccount(account: AccountNumber, browserId: BrowserId, signal: AbortSignal): Promise<boolean> {
+  if (process.env.R7_NO_DOTENV === '1') throw new Error('Сессия требует доверенной подготовки; агент не выполняет вход');
+  return withAccountBrowser(browserId, signal, browser => probePreparedSession(browser, account, browserId, signal));
+}
+
+export async function prepareAccounts(accounts: readonly AccountNumber[], browserId: BrowserId, signal: AbortSignal,
+  options: PreparationOptions = {}): Promise<void> {
+  const requested = [...new Set(accounts)];
+  requested.forEach(assertAccount);
+  if (!requested.length) return;
+
+  async function prepare(io: SessionIO) {
+    for (const account of requested) {
+      signal.throwIfAborted();
+      if (options.freshLogin || !(await io.valid(account))) {
+        signal.throwIfAborted();
+        await io.login(account);
+      }
+    }
+  }
+
+  if (options.injected) return prepare(options.injected);
+  if (process.env.R7_NO_DOTENV === '1') throw new Error('Сессия требует доверенной подготовки; агент не выполняет вход');
+  await withAccountBrowser(browserId, signal, browser => prepare({
+    valid: account => probePreparedSession(browser, account, browserId, signal),
+    async login(account) {
+      const baseURL = stand();
+      const context = await browser.newContext({ baseURL, locale: 'ru-RU' });
+      try {
+        await loginAccount(await context.newPage(), account);
+        await savePreparedState(context, account, browserId, signal, { baseURL });
+      } catch (error) {
+        const visible = context.pages().at(-1);
+        if (!options.runDir || !visible || signal.aborted) throw error;
+        const shot = `attachments/preparation-${browserId}-${account}.png`;
+        let captured = false;
+        try {
+          mkdirSync(resolve(options.runDir, 'attachments'), { recursive: true, mode: 0o700 });
+          await visible.screenshot({
+            path: resolve(options.runDir, shot), timeout: 3000,
+            mask: [visible.locator('input, textarea, [contenteditable], pre, [data-testid="header-profile-avatar"]'),
+              ...['LOGIN', 'PASSWORD', 'FULL_NAME'].flatMap(field => {
+                const value = process.env[`R7_USER${account}_${field}`];
+                return value ? [visible.getByText(value, { exact: false })] : [];
+              })],
+          });
+          captured = true;
+        } catch { /* The page may already have closed. Preserve the original diagnosis. */ }
+        throw new PreparationError(error instanceof PreparationError ? error.step : 'Сохранение сессии',
+          error instanceof PreparationError ? error.message : 'Не удалось подготовить свежую сессию.', captured ? shot : undefined);
+      } finally { await context.close(); }
+    },
+  }));
+}
+
+export async function participant(browser: Browser, account: AccountNumber,
+  options: { browserId: BrowserId; statePath?: string; baseURL?: string; serviceWorkers?: 'block' }): Promise<BrowserContext> {
+  const baseURL = baseUrl(options.baseURL ?? stand());
+  const storageState = readPreparedState(account, options.browserId, { path: options.statePath, baseURL });
+  if (!storageState) throw new Error(`Аккаунт ${account}: требуется доверенная подготовка сессии`);
+  const context = await browser.newContext({ storageState, baseURL, locale: 'ru-RU', serviceWorkers: options.serviceWorkers });
+  try {
+    const page = await context.newPage();
+    if (!(await openPreparedSession(page))) throw new Error(`Аккаунт ${account}: истёкшая сессия, нужна доверенная подготовка`);
+    await page.close();
+    return context;
+  } catch (error) { await context.close(); throw error; }
 }

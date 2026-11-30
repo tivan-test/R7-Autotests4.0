@@ -1,6 +1,8 @@
 import { observePrecondition } from '../../observed-precondition';
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
 import { participant } from '../../../../../../automation/runner/accounts';
+import type { BrowserId } from '../../../../../../automation/runner/browsers';
+import { browserIdForProject } from '../../../../../../automation/runner/selection';
 import { withTestCleanup } from '../../../chat';
 import { callModal, callView, participantName, withPair } from '../../../calls-and-stickers/call';
 import { conference, confirmDevices, connectGroup } from '../../../calls-and-stickers/revisions/5aeb9f5a37916415/group-call';
@@ -17,12 +19,12 @@ interface Meeting {
   restore: (action: () => Promise<void>) => void;
 }
 
-async function withGuests(browser: Browser, first: Page, three: boolean, body: (g: Guests) => Promise<void>) {
+async function withGuests(browser: Browser, first: Page, browserId: BrowserId, three: boolean, body: (g: Guests) => Promise<void>) {
   await withPair(browser, first, async second => {
     if (!three) return body({ second });
     const name = thirdName();
     expect([participantName(1), participantName(2)]).not.toContain(name);
-    const context = await participant(browser, 3);
+    const context = await participant(browser, 3, { browserId });
     try {
       context.setDefaultTimeout(10_000);
       context.setDefaultNavigationTimeout(20_000);
@@ -34,7 +36,7 @@ async function withGuests(browser: Browser, first: Page, three: boolean, body: (
       await third.goto('/chats');
       await body({ second, third });
     } finally { await context.close(); }
-  });
+  }, browserId);
 }
 
 async function acceptModerated(page: Page, group: string) {
@@ -56,7 +58,7 @@ async function acceptModerated(page: Page, group: string) {
 
 export async function withMeeting(browser: Browser, page: Page, testInfo: TestInfo, options: GroupOptions,
   body: (fixture: Meeting) => Promise<void>) {
-  await withGuests(browser, page, options.hands !== undefined, async ({ second, third }) => {
+  await withGuests(browser, page, browserIdForProject(testInfo.project.name), options.hands !== undefined, async ({ second, third }) => {
     const group = ownedGroup(page, options);
     const firstCall = conference(page, group.name);
     const secondCall = conference(second, group.name);

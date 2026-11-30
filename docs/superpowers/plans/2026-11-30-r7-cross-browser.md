@@ -1,0 +1,310 @@
+# R7 Cross-browser Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Расширить существующие web-pc сценарии на Chrome, Edge, Firefox и WebKit с точным выбором прогонов, доказуемыми результатами и отдельным исследованием Яндекса.
+
+**Architecture:** Один набор TypeScript-сценариев запускается проектами Playwright. Реестр браузеров, планирование пар и подготовка сессий обеспечивают единое поведение Runner; существующая публикация расширяется без потери исторических данных. Selenium и настоящий Safari в текущий объём не входят.
+
+**Tech Stack:** TypeScript, Playwright Test, Bun, Docker Compose, существующий Runner и Juxt. На основании прочитанного HEAD: Playwright `1.64.1`, Docker Bun `1.4.4`, TypeScript `~5.9`; использовать согласованный lockfile, не обновлять зависимости попутно.
+
+**Spec:** [../specs/2026-11-30-r7-cross-browser.md](../specs/2026-11-30-r7-cross-browser.md)
+
+## Global Constraints
+
+- Согласованы TypeScript + Playwright и общие сценарии; Selenium требует отдельного решения.
+- `all` означает ровно `chrome,edge,firefox,webkit`; default browser `chrome`, runtime `docker`.
+- WebKit не является Safari; Chromium не является Chrome; никакой скрытой подмены.
+- Сохраняются `workers: 1`, `retries: 1`, последовательные продуктовые процессы и изоляция аккаунтов.
+- Не менять авторские поля ручного кейса, ID, UUID, связи и смысл предусловий.
+- `blocked`, `skipped`, `not-run`, `interrupted` не являются успешным продуктовым результатом.
+- Изменённые specs/setup требуют обновления SHA-256; секреты, state и raw результаты остаются в `private/`.
+- Полная основная приёмка требует актуальных результатов всех N × 4 пар; инфраструктурная готовность учитывается отдельно.
+- Все шаги реализации ниже открыты. Согласование архитектуры не означает, что команды уже работают или браузеры уже проверены.
+
+## Review Focus
+
+1. **Выбран WebKit + regress:** Runner не добавляет Chromium и не теряет RG-пары. Тест T2 `regress uses requested browsers only`.
+2. **Chrome отсутствует / неверный бинарник Яндекса:** нет запуска заменителя и ложного pass. Тест T4 `missing channel never falls back` и T6 `unverified yandex is blocked`.
+3. **Ошибка П3 или устаревшая сессия одного браузера:** здоровые пары продолжаются, state чужого браузера не читается. Тесты T3 `role failure is browser scoped` и `state is bound to browser and account`.
+4. **Прерванный запуск / старый журнал / повтор публикации:** нет новых галочек, дат и дубликатов без доказательства. Тесты T7 `partial run preserves previous facts`, `legacy webkit never updates Safari`.
+5. **Отрицательная UI-проверка стала пустой в другом движке:** сломанное действие не даёт зелёный результат. Тест T5 `negative assertion rejects missing control` на изменённых helpers; полная сверка T8.
+
+---
+
+## Как выполнять и отмечать работу
+
+Использовать SDD в смысле работы от спецификации: требование → задача → проверка → ревью → подтверждённый результат. Рекомендуемый способ исполнения — свежий исполнитель на задачу, затем независимый spec-review, затем code-review. Исполнитель не принимает собственную задачу. Ревью получает spec, diff, точные команды, exit codes, артефакты и список ограничений. Если отдельный агент недоступен, сохранить `awaiting-independent-review`; не изображать независимую проверку. Подготовка этого плана прошла самопроверку автора, не независимое ревью реализации.
+
+После каждого проверяемого шага обновлять чекбокс и `../progress/2026-11-30-r7-cross-browser-handoff.md`. До долгого прогона записывать команду/операцию/путь результата, после — исход. Завершение задачи требует доказательств, ревью и сохранённого коммита. Если Git-запись недоступна, сохранить безопасный patch и статус `blocked: commit`, не придумывать SHA.
+
+Выполнять задачи последовательно. Параллельные агенты могут читать и ревьюить, но не запускают общий стенд одновременно. Каждый новый исполнитель читает spec, plan, handoff и действующие AGENTS.md. Не выполнять `git reset --hard`, массовую очистку `private/`, удаление expiry volume или чужих объектов.
+
+## Карта файлов
+
+Все пути ниже относительно **реального корня R7-Autotests4.0**. Этот пакет содержит только документы; существующие исходники в него не включены.
+
+| Файл | Действие и ответственность |
+|---|---|
+| `automation/runner/browsers.ts` | Новый: канонические браузеры, алиасы, профили запуска |
+| `automation/runner/planning.ts` | Новый: чистый расчёт плана и проверка discovery, выделенные из run.ts |
+| `automation/runner/browser-environment.ts` | Новый: проверка наличия и фактической идентичности браузера |
+| `automation/runner/browser-evidence.ts` | Новый: версии и сведения о среде, необходимые для результата |
+| `automation/runner/cross-browser-coverage.ts` | Новый: проверка полноты матрицы и актуальности доказательств |
+| `playwright.config.ts` | Общие продуктовые проекты и отдельная подготовка каждого браузера |
+| `automation/runner/selection.ts`, `run.ts` | Выбор, CLI, orchestration и сохранение полного плана |
+| `automation/runner/accounts.ts`, `preparation.ts`, `session-lifetime.ts` | Подготовка/обновление сессий в выбранном профиле |
+| `tests/web-pc/setup/SM-0000-login.setup.ts` | Один setup-сценарий, параметризованный проектом |
+| `tests/web-pc/fixtures/`, `smoke/`, `regress/` | Только адресные изменения, определённые инвентаризацией T0/T5 |
+| `automation/catalog/web-pc.json`, `entries.ts` | Стабильная регистрация, хеши, чтение каталога |
+| `automation/runner/run-result.ts`, `juxt-run.ts`, `publish-run.ts`, `journal-document.ts` | Версии результатов, честные browser mappings, безопасная публикация |
+| `run-tests`, `docker/runner/Dockerfile`, `docker/runner/entrypoint.sh`, `docker-compose.yml` | Native/Docker вход, установка и проверка окружения |
+| `automation/checks/*cross-browser*.test.ts` | Новые сфокусированные контракты; конкретные имена ниже |
+| `automation/checks/runner-selection.test.ts`, `accounts-session.test.ts`, `runner-preparation.test.ts`, `runner-session-lifetime.test.ts`, `juxt-publication.test.ts` | Расширение существующих проверок поведения |
+| `docs/automation/cross-browser/` | Реестр исходного состояния, аудит, матрица, результаты исследования, ревью и приёмка |
+| `README.md`, `START.md` | Проверенные команды и ограничения после реализации |
+
+Точное множество изменяемых продуктовых файлов нельзя честно назвать до аудита всех fixtures. T0 создаёт `inventory.json` с существующими путями, T5 — `adaptation-batches.md` с точными Files/Tests для каждой партии **до её изменения**. Это обязательные исполняемые приложения плана, а не разрешение на произвольный рефакторинг.
+
+## Общие интерфейсы между задачами
+
+Следующие типы определить в указанных задачах; не создавать отдельную конкурирующую модель в каждой задаче.
+
+```ts
+// T1: automation/runner/browsers.ts
+type BrowserId = 'chrome' | 'edge' | 'firefox' | 'webkit' | 'yandex' | 'chromium';
+type BrowserProfile = {
+  id: BrowserId; engine: 'chromium' | 'firefox' | 'webkit';
+  channel?: 'chrome' | 'msedge'; executablePath?: string;
+  core: boolean; experimental: boolean;
+};
+normalizeBrowsers(value: string | undefined): BrowserId[];
+browserProfile(id: BrowserId, env: Readonly<Record<string, string | undefined>>): BrowserProfile;
+
+// T2: automation/runner/planning.ts
+type ProductTest = CatalogItem & { projects: readonly string[]; file: string };
+type RunPair = { id: string; project: BrowserId; file: string };
+type RunOptions = SelectionOptions & { browsers: BrowserId[] };
+type RunPlan = {
+  setupId: 'SM-0000'; setupProjects: string[]; expectedProductIds: string[];
+  expected: RunPair[]; browsers: BrowserId[]; additionalAccounts: AccountNumber[];
+  accountCounts: Record<string, AccountNumber>;
+};
+makeRunPlan(catalog: readonly ProductTest[], options: RunOptions): RunPlan;
+
+// T4: automation/runner/browser-evidence.ts
+type BrowserEvidence = {
+  requested: BrowserId; actual: BrowserId; version: string;
+  os: string; arch: string; playwrightVersion: string;
+  runtime: 'native' | 'docker'; emulated: boolean;
+};
+// T4: automation/runner/browser-environment.ts
+type BrowserAvailability =
+  | { status: 'ready'; evidence: BrowserEvidence }
+  | { status: 'blocked'; requested: BrowserId; reason: string };
+probeBrowser(profile: BrowserProfile): Promise<BrowserAvailability>;
+
+// T8: automation/runner/cross-browser-coverage.ts
+type PairEvidence = {
+  id: string; browser: BrowserId; operationId: string;
+  outcome: 'passed' | 'flaky' | 'failed' | 'blocked' | 'skipped' | 'interrupted' | 'not-run';
+  applicable: boolean; artifact: string; finishedAt: string;
+};
+type CoverageSummary = { expected: number; passed: number; missing: RunPair[];
+  unresolved: RunPair[]; complete: boolean };
+summarizeCoverage(expected: readonly RunPair[], evidence: readonly PairEvidence[]): CoverageSummary;
+```
+
+`CatalogItem`, `SelectionOptions`, `AccountNumber` импортировать из существующих модулей; `only: 'all'` нормализовать до отсутствия `only`, не расширять ProductKind до третьего реального типа теста. `accountCounts` — все выбранные ID, включая setup при его отдельном запуске. План не требует переписывать существующую внутреннюю модель результата: новые поля и проекция PairEvidence добавляются адаптером, чтение старых схем сохраняется.
+
+## T0. Зафиксировать исходный контракт и точный объём
+
+**Files:** Create `docs/automation/cross-browser/baseline.md`, `inventory.json`, `criteria-map.md`; Update handoff. Read `AGENTS.md`, `README.md`, `START.md`, каталог, существующие планы и отчёты.
+
+**Interfaces:** Consumes действующий checkout и источники ручных критериев; Produces `inventory.json` со схемой `{revision, productCount, cases:[{id,file,role,registryRowId,sourceSha256,accounts,fixturePaths}], manualWithoutAutomation:[]}`. Для нерешённых ручных строк хранить UUID, ссылку и причину; не изобретать им SM/RG ID.
+
+- [x] Получить рабочий checkout `coverage/web-pc-campaign`, прочитать инструкции, выполнить `git status --short` и `git rev-parse HEAD`; записать SHA и чужие изменения. Создать отдельную рабочую ветку `feat/cross-browser-playwright` по принятому workflow, не перезаписывая существующую одноимённую ветку.
+- [x] Сверить отличие от `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247`; прочитать изменённые Runner/criteria до переноса решений. Если архитектура существенно изменилась — обновить эту часть плана с причиной, сохранив согласованный объём.
+- [x] Сформировать inventory из `webPcTests` и реальных файлов, прочитать связанные ручные строки и действующие критерии Juxt. Зафиксировать N и исходную матрицу; историческое 356 не копировать как актуальное число.
+- [x] Выполнить `rg -n 'chromium|newCDPSession|connectOverCDP|accountStatePath|prepareAccounts|participant\(|clipboard|permissions|launch\(|waitForTimeout|test\.(skip|fixme)' tests automation playwright.config.ts`. Каждый существенный hit классифицировать: запуск / общая fixture / бизнес-контракт / осознанный service test. Не заменять все строки механически.
+- [x] Снять базовые проверки: `bun --no-env-file run typecheck`, `bun --no-env-file run lint`, `R7_NO_DOTENV=1 bun --no-env-file test automation/checks`, `./run-tests --list`. Зафиксировать exit codes, имена упавших проверок и prerequisites; исторический зелёный отчёт не заменяет текущий baseline.
+- [x] Spec-review исходного объёма: подтвердить связи, неизменяемые критерии, блокеры и точные рисковые fixtures; записать в `docs/automation/cross-browser/reviews.md`.
+- [x] Коммитить только созданные документы: `git add docs/automation/cross-browser docs/superpowers` и `git commit -m "docs: record cross-browser baseline and execution plan"`; записать SHA и следующий шаг T1. Не включать `private/`.
+
+## T1. Ввести единый реестр браузеров
+
+**Files:** Create `automation/runner/browsers.ts`; Modify `automation/runner/selection.ts`; Test `automation/checks/cross-browser-registry.test.ts`.
+
+**Interfaces:** Produces BrowserId, BrowserProfile, normalizeBrowsers, browserProfile из общего контракта. `coreBrowserIds` — readonly массив `['chrome','edge','firefox','webkit']`. Профиль Яндекса без пути получает заведомо несуществующий путь `/__r7_yandex_not_configured__/browser`, чтобы конфигурация могла перечислить тесты, но никогда не запустила Chromium вместо Яндекса.
+
+- [ ] Написать тест `canonical browser selection has no silent aliases`:
+
+```ts
+expect(normalizeBrowsers(undefined)).toEqual(['chrome']);
+expect(normalizeBrowsers('all')).toEqual(['chrome','edge','firefox','webkit']);
+expect(normalizeBrowsers('msedge,edge,firefox')).toEqual(['edge','firefox']);
+expect(normalizeBrowsers('chromium')).toEqual(['chromium']);
+expect(() => normalizeBrowsers('safari')).toThrow('Safari');
+expect(() => normalizeBrowsers('chrome,')).toThrow();
+expect(() => normalizeBrowsers('all,yandex')).toThrow();
+expect(browserProfile('chrome', {})).toMatchObject({ engine:'chromium', channel:'chrome' });
+expect(browserProfile('edge', {})).toMatchObject({ channel:'msedge' });
+expect(browserProfile('yandex', {}).executablePath).toBe('/__r7_yandex_not_configured__/browser');
+```
+
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-registry.test.ts`; ожидается FAIL из-за отсутствующего нового модуля/контракта.
+- [ ] Реализовать реестр и нормализацию. Пустая строка, неизвестный browser, `all` в CSV — ошибка. Алиас только `msedge → edge`. CSV дедуплицируется с сохранением порядка пользователя; `all` имеет фиксированный порядок.
+- [ ] Повторить команду теста и typecheck: PASS, без подмены branded профилей. Довести старые импорты `browserNames` до согласованного реестра, не изменяя пока фактические сценарии.
+- [ ] Выполнить независимые spec-review и code-review; закрыть замечания, записать отчёт.
+- [ ] `git add automation/runner/browsers.ts automation/runner/selection.ts automation/checks/cross-browser-registry.test.ts docs/automation/cross-browser/reviews.md` и `git commit -m "feat: define explicit browser profiles and aliases"`; обновить handoff.
+
+## T2. Общая матрица Playwright и точный выбор Runner
+
+**Files:** Create `automation/runner/planning.ts`; Modify `playwright.config.ts`, `automation/runner/run.ts`, `selection.ts`, `automation/checks/runner-selection.test.ts`; Test `automation/checks/cross-browser-planning.test.ts`. Setup fixture изменяется в T3, здесь фиксируется discovery-контракт.
+
+**Interfaces:** Consumes T1; Produces RunPlan/makeRunPlan. `run.ts` реэкспортирует makeRunPlan для существующих потребителей. `verifyRequiredDiscovery(catalog: readonly ProductTest[]): void` находится в planning.ts. Все шесть профилей объявляются для discovery; каждый имеет `setup-<BrowserId>` с единственным SM-0000. Продуктовые проекты используют одинаковый testMatch для smoke и regress.
+
+- [ ] Написать `regress uses requested browsers only`, `setup is per selected browser`, `invalid filters fail before preparation`; расширить текущий fixture `runner-selection.test.ts`:
+
+```ts
+const rg = { id:'RG-0001', title:'RG-0001 Example', tags:['@regress','@accounts-3'],
+  file:'regress/RG-0001-fixture.spec.ts', projects:['chrome','edge','firefox','webkit','yandex','chromium'] };
+expect(makeRunPlan([rg], { browsers:['webkit','firefox'], only:'regress' })).toMatchObject({
+  expected:[{id:'RG-0001',project:'webkit',file:rg.file},{id:'RG-0001',project:'firefox',file:rg.file}],
+  browsers:['webkit','firefox'], setupProjects:['setup-webkit','setup-firefox'], additionalAccounts:[2,3]
+});
+expect(makeRunPlan([rg], {browsers:['webkit'],ids:['SM-0000']})).toMatchObject({
+  expected:[], setupProjects:['setup-webkit'], browsers:['webkit']
+});
+```
+
+В отдельном CLI subprocess-тесте проверить `--only all`, повтор `--only`, пустой CSV, неизвестный ID, неверный regex, `--ids` + `--grep`, пустую выборку: ошибки до вызова login; `--list` без env и бинарников работает в native dependencies environment.
+
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-planning.test.ts automation/checks/runner-selection.test.ts`; ожидается FAIL по старому принудительному Chromium и единственному setup.
+- [ ] Выделить чистое планирование, убрать ветку `@regress → ['chromium']`, сохранить sort/dedup/проверки каталога. Сначала сортируются выбранные case ID существующим правилом smoke перед regress, затем для каждого ID — browsers в нормализованном порядке. `expected` не меняется при блокировке среды.
+- [ ] Создать одинаковые product projects для всех профилей и setup-зависимости `setup-<id>`. Убрать прежнее использование Chrome storageState для всех проектов; путь получает project/browser, реализация T3. Direct Playwright и Runner должны выбирать один и тот же профиль, Runner по-прежнему запускает продукт с `--no-deps` после своей подготовки.
+- [ ] Обновить discovery: один логический SM-0000 представлен шестью setup projects и не считается шестью ручными кейсами; каждый product ID встречается один раз в каждом профиле. Отсутствующий/лишний зарегистрированный кейс — ошибка.
+- [ ] Проверить тесты, typecheck и локальный discovery. Для `--list --browsers all --only regress` ожидать ровно `count(regress) × 4`, без `chromium`; smoke/all аналогично.
+- [ ] Независимые spec-review и code-review, затем коммит **точного списка Files этой задачи**: `git commit -m "feat: plan selected cases across browser projects"`; обновить handoff.
+
+## T3. Подготовка П1/П2/П3 в выбранном браузере
+
+**Files:** Modify `automation/runner/accounts.ts`, `preparation.ts`, `session-lifetime.ts`, `run.ts`, `playwright.config.ts`, `tests/web-pc/setup/SM-0000-login.setup.ts`, `automation/catalog/web-pc.json`; Test `automation/checks/accounts-session.test.ts`, `runner-preparation.test.ts`, `runner-session-lifetime.test.ts`, new `cross-browser-accounts.test.ts`. Точные дополнительные call sites — из inventory T0, перечислить перед изменением в reviews.md.
+
+**Interfaces:** `accountStatePath(account: AccountNumber, browser: BrowserId): string`; `prepareAccounts(accounts: readonly AccountNumber[], browser: BrowserId, signal: AbortSignal): Promise<void>` (адаптировать существующие callbacks без потери диагностики). `participant(browser: Browser, account: AccountNumber, options)` сохраняет Browser переданный тестовой fixture; options расширяется обязательным `browserId: BrowserId`. Preparation state ключуется `(browserId, account)`, expiry — существующим ресурсным контрактом, без изменения server-time.
+
+- [ ] Написать `state is bound to browser and account`, `role failure is browser scoped`, `renewal uses selected browser`. Ключевые assertions:
+
+```ts
+expect(accountStatePath(1,'webkit')).toMatch(/private\/auth\/webkit\/1\.json$/);
+expect(accountStatePath(1,'chrome')).not.toBe(accountStatePath(1,'webkit'));
+expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
+```
+
+Через существующий injected ops fixture `runner-preparation.test.ts` смоделировать отказ П3 в Firefox: П1/П2 Firefox и все роли WebKit исполняются; только Firefox-пары `@accounts-3` blocked, у них 0 product attempts. Сменить baseURL/login: старый state отвергается; expired state WebKit обновляется WebKit launcher, не chromium. Пароли отсутствуют в диагностике.
+
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-accounts.test.ts automation/checks/runner-preparation.test.ts automation/checks/runner-session-lifetime.test.ts`; ожидается FAIL по неразделённым state/launch.
+- [ ] Передать BrowserId по всей цепочке setup → prepare → ensure/renew → participant. Реальный login и защищённая проверка сессии сохраняются. Метаданные привязки state не содержат пароль/токен; старые общие state не переносятся автоматически.
+- [ ] Сохранить ограниченные повторы подготовки, обработку AbortSignal и очистку контекстов. Проверить, что переключение браузеров не инвалидирует ранее подготовленную сессию незаметно: перед продуктовой парой действует существующий health-check/refresh.
+- [ ] Пересчитать SHA-256 setup и всех изменённых зарегистрированных файлов; обновить только соответствующие записи каталога. Проверить `bun --no-env-file run catalog-check`, typecheck и указанные тесты: PASS.
+- [ ] На доступном стенде отдельно выполнить setup и выбранные кейсы с 1/2/3 участниками в четырёх профилях; точные ID брать из T0. Не выдавать synthetic tests за проверку корпоративного входа. При недоступном стенде сохранить blocker, не закрывать продуктовую приёмку.
+- [ ] Независимое ревью diff, ролей, state и cleanup; коммит точных изменённых файлов `fix: scope account preparation to selected browser`; handoff.
+
+## T4. Проверяемые Docker/native среды и сведения о браузере
+
+**Files:** Create `automation/runner/browser-environment.ts`, `browser-evidence.ts`; Modify `run-tests`, `docker/runner/Dockerfile`, `docker/runner/entrypoint.sh`, `docker-compose.yml`, `automation/runner/run.ts`; Test `automation/checks/cross-browser-environment.test.ts`; Create `docs/automation/cross-browser/environments.md`.
+
+**Interfaces:** Consumes BrowserProfile; Produces BrowserEvidence/BrowserAvailability/probeBrowser. `probeBrowsers(ids: readonly BrowserId[]): Promise<BrowserAvailability[]>` сохраняет порядок и не прекращает остальные проверки при отказе одного профиля. Launch используется только с явно выбранными engine/channel/path. `run-tests --runtime native|docker` удаляет runtime-флаг и передаёт остальные аргументы без переинтерпретации кавычек.
+
+- [ ] Написать `missing channel never falls back`, `wrapper preserves argument boundaries`, `list does not launch browsers`. Mock launch для Chrome возвращает отсутствие канала: результат blocked, вызовов default Chromium — 0. Аргумент grep с пробелами/скобками доходит одним argv. `--list` не вызывает probe/login. Некорректный runtime даёт error до Docker/Bun запуска.
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-environment.test.ts`; ожидается FAIL из-за отсутствия preflight/runtime-контракта.
+- [ ] Реализовать preflight наличия и версии; BrowserEvidence формируется из реально запущенного процесса и среды, не только из названия проекта. Для Chrome/Edge проверять branded channel/исполняемый файл; одного userAgent недостаточно. Не выводить секреты и полный личный путь executable в публичный отчёт.
+- [ ] Установить Chrome/Edge в образе через CLI закреплённой версии Playwright; проверить совместимость на Linux amd64. Playwright package/image должны совпадать. Native launcher использует тот же Runner, env-loader, result paths и межпроцессный lock на том же `private/runs`; при невозможности эквивалентного lock native заблокирован до исправления.
+- [ ] Добавить `--check-env`; отсутствие бинарника отражается как blocked и ненулевой exit, без входа в продукт. В обычном запуске сохранить все requested пары, выполнить доступные профили, вернуть incomplete/nonzero при недоступных.
+- [ ] Выполнить unit tests, typecheck, сборку образа из известной редакции, `./run-tests --check-env --browsers all`, native preflight на целевом хосте. Записать OS/arch/runtime/emulation/version и точные команды в environments.md. Не объявлять непроверенные ARM/Linux/macOS комбинации поддержанными.
+- [ ] Независимое ревью launcher, locks и отсутствие fallback; коммит `feat: verify browser runtime before product runs`; handoff.
+
+## T5. Перенести сценарии без ослабления ручных критериев
+
+**Files:** Create `docs/automation/cross-browser/adaptation-batches.md`; Modify конкретные `tests/web-pc/fixtures/...`, `.spec.ts` и `automation/catalog/web-pc.json` из inventory; Test соответствующие существующие contract checks, new `automation/checks/cross-browser-fixtures.test.ts`.
+
+**Interfaces:** Consumes T0 inventory, общий Browser/BrowserContext Playwright, T1–T4. Produces общие сценарии с прежними ID/ожиданиями и документированным списком совместимости. Эта задача — повторяемый цикл по партиям с отдельным ревью/коммитом каждой партии; не один огромный diff.
+
+- [ ] Разбить audit hits на партии по общей fixture: login/participants, clipboard, native picker/upload/download, popup/editors, calls/media, остальные DOM-сценарии. Каждая партия содержит точные файлы, case ID, ручные UUID/критерии, затронутые браузеры, preconditions, команду и reviewer. Размер — один совместно проверяемый helper или группа тесно связанных кейсов.
+- [ ] Для первой и каждой следующей партии записать наблюдаемое несоответствие/риск и добавить contract test, который способен отличить правильное действие от ложного успеха. Для `negative assertion rejects missing control` в synthetic fixture удалить целевой control и проверить rejection, затем восстановить control и проверить предусмотренный сценарий. Использовать реальное имя существующего helper из inventory, не создавать тест только на наличие строки в исходнике.
+- [ ] Запустить конкретный новый contract test: ожидается FAIL по исходному дефекту; сохранить команду/вывод. Если текущая реализация уже корректна во всех профилях, не менять её ради TDD; записать подтверждённую переносимость и перейти к следующей партии.
+- [ ] Исправить минимальный общий helper/сценарий. Не создавать копии `*-firefox.spec.ts`/`*-webkit.spec.ts`; для различий API оставить общий наблюдаемый результат. Не заменять browser-only операции API-подменой бизнес-результата.
+- [ ] Проверить contract test на подходящих движках, пересчитать sourceSha256 изменённых specs/setup, выполнить catalog-check/typecheck/lint. Выполнить каждый затронутый продуктовый ID в четырёх основных браузерах с `--local`, сохранив попытки и cleanup. Сначала маленькая партия, затем расширение, чтобы не тратить полный прогон на один системный дефект.
+- [ ] Spec-review сверяет все авторские пункты и реальные доказательства; code-review проверяет locators/waits/isolation/cleanup/переносимость. Блокер или баг продукта сохраняется отдельным результатом, не «лечится» ослаблением assert.
+- [ ] Коммит только файлов партии с сообщением `fix: preserve <fixture> contract across browsers`; записать SHA, матрицу и оставшиеся партии. Повторить цикл до учёта всех зарегистрированных сценариев.
+
+## T6. Исследовать и ограничить Яндекс
+
+**Files:** Modify `automation/runner/browsers.ts`, `browser-environment.ts`; Test `automation/checks/cross-browser-yandex.test.ts`; Create `docs/automation/cross-browser/yandex-spike.md` и `automation/catalog/yandex-compatibility.json`.
+
+**Interfaces:** `YandexCompatibility = {status:'compatible'|'incompatible'|'blocked'; os:string; arch:string; browserVersion:string; playwrightVersion:string; evidence:string[]}`. Этот файл — результат исследования, не фиктивная гарантия. `checkYandexCompatibility(actual: BrowserEvidence, records: readonly YandexCompatibility[]): boolean` принимает только точное проверенное сочетание с status compatible. Первичный spike использует отдельный документированный экспериментальный запуск, его результат не публикуется как принятое покрытие.
+
+- [ ] Написать `unverified yandex is blocked`: запись compatible версии A не разрешает версию B/другую ОС; records=[] даёт false; неверный путь не вызывает запуск Chrome; `all` по-прежнему исключает Яндекс.
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-yandex.test.ts`; ожидается FAIL по отсутствующему compatibility gate.
+- [ ] Реализовать gate для штатного Runner. Для исследования добавить `--experimental-yandex` только вместе с явным `--browsers yandex --local`; режим допускает ещё не проверенную версию, записывает experimental=true, но никогда не обходит проверку идентичности исполняемого файла. Сочетание с публикацией отклоняется. В README основной интерфейс не обещает работу неподтверждённой версии.
+- [ ] Провести spike на фактически доступном официальном бинарнике: запуск/закрытие, вход 1/2/3 ролей, репрезентативные ID для popup, файлов, clipboard, media/native picker. Записать точные ID, версии, команды и два последовательных прогона. Недоступные возможности/среда дают blocked, доказанная несовместимость — incompatible; отсутствие ошибок в launch не означает compatible всего набора.
+- [ ] Сформировать compatibility record только по фактам. Для полного покрытия запустить весь набор Яндекса; незавершённые пары остаются в матрице и не объявляются поддержанными. При incompatible/blocked закрыть именно исследование с отчётом и оставить поддержку открытой; Selenium автоматически не добавлять.
+- [ ] Независимое ревью фактов и ограничений; тесты/typecheck; коммит `feat: gate experimental Yandex runs by verified environment`; handoff с отдельным статусом spike и full coverage.
+
+## T7. Честная публикация браузеров и старых результатов
+
+**Files:** Modify `automation/runner/run-result.ts`, `juxt-run.ts`, `publish-run.ts`, `journal-document.ts`; Test existing `automation/checks/juxt-publication.test.ts`, new `cross-browser-publication.test.ts`; Create `docs/automation/cross-browser/juxt-migration.md`.
+
+**Interfaces:** Consumes BrowserId/BrowserEvidence и существующие RunResult/RunUpdate. Добавить schemaVersion нового результата и безопасный reader старых схем. `registryBrowserColumn(id: BrowserId): 'Chrome'|'Edge'|'Firefox'|'WebKit'|'Yandex'|'Chromium'`. `browserCheckbox(outcome: PairEvidence['outcome'], applicable: boolean): boolean | undefined`: true только applicable passed; false applicable failed/flaky; undefined для blocked/skipped/interrupted/not-run либо неактуального результата. Поля результата, не выбранные этим прогоном, не обновляются.
+
+- [ ] Написать `legacy webkit never updates Safari`, `partial run preserves previous facts`, `publication replay is idempotent`, `stale report cannot overwrite newer result`:
+
+```ts
+expect(registryBrowserColumn('webkit')).toBe('WebKit');
+expect(registryBrowserColumn('chromium')).toBe('Chromium');
+expect(browserCheckbox('passed',true)).toBe(true);
+expect(browserCheckbox('flaky',true)).toBe(false);
+expect(browserCheckbox('blocked',true)).toBeUndefined();
+expect(browserCheckbox('passed',false)).toBeUndefined();
+```
+
+На existing Juxt mock проверить: старый v1 webkit report не мутирует Safari; старый Chromium не подтверждает branded Chrome; частичный run не меняет дату невыполненной пары; повтор operationId не дублирует журнал; сторонняя правка даёт conflict, а не перезапись. Reader старого result сохраняет фактические попытки.
+
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-publication.test.ts automation/checks/juxt-publication.test.ts`; ожидается FAIL по прежнему mapping/отсутствующим новым полям.
+- [ ] Добавить browser evidence в план/результат/HTML/журнал; actual browser берётся из T4. Раздельно показывать запуск продукта и публикацию; partial/blocked не теряются из expected. Сохранять существующие redaction, PNG, cleanup и resume-защиту.
+- [ ] Подготовить миграционный diff схемы Juxt: прочитанные UUID/типы, добавляемые WebKit/Chromium, сохранённые колонки, отчёт legacy данных. Ни одной операции переименования Safari или массового обнуления. Не подставлять выдуманные field UUID; получить их после создания и readback. При недоступной схеме оставить локальные результаты, публикацию blocked.
+- [ ] Применить подготовленную аддитивную миграцию в рамках согласованной реализации, перечитать её, проверить один фактический адресный прогон с публикацией. Убедиться, что Git code общий, WebKit затронул только свою колонку, Safari сохранён. Зафиксировать operationId, before/after и ссылку на журнал без секретов.
+- [ ] Повторить публикацию того же сохранённого результата; проверить отсутствие дубликатов и регрессий. Проверить все service tests публикации/результатов, typecheck и независимое ревью миграции/истории. Коммит `fix: publish browser evidence without Safari or Chrome mislabeling`; handoff.
+
+## T8. Подтвердить полную матрицу и оформить рабочие команды
+
+**Files:** Create `automation/runner/cross-browser-coverage.ts`, `automation/checks/cross-browser-coverage.test.ts`, `docs/automation/cross-browser/acceptance.md`, `matrix.csv`; Modify `README.md`, `START.md`; Update handoff/reviews.
+
+**Interfaces:** Consumes T2 RunPair и проекцию существующих результатов в PairEvidence; Produces CoverageSummary. CSV: `case_id,browser,status,source_sha256,code_revision,os,arch,browser_version,operation_id,artifact,review,blocker`. Не вручную рисовать pass: каждая запись привязана к сохранённому результату. `applicable` вычисляется сравнением сценария, исполняемых зависимостей, конфигурации и среды с проверяемой редакцией; не доверять флагу из непроверенного внешнего файла.
+
+- [ ] Написать `coverage requires every current pair`: для двух кейсов × двух браузеров expected=4; один pass даёт passed=1, missing=3, complete=false; duplicate evidence не увеличивает счётчик; flaky/blocked/not-applicable pass не дают complete. Более поздний fail той же пары имеет приоритет над прежним pass. Две записи с одинаковым временем и противоречивым исходом — unresolved, не произвольный зелёный выбор.
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-coverage.test.ts`; ожидается FAIL по отсутствию агрегатора.
+- [ ] Реализовать summarizeCoverage с выбором актуальной записи из нормализованной хронологии результатов. `finishedAt` (ISO UTC) читать из результата; для interrupted/not-run использовать время завершения/фиксации самой операции, не придумывать время продуктовой попытки. Полнота требует отсутствие missing/unresolved и passed===expected; expected=0 не признаётся полной продуктовой приёмкой.
+- [ ] Выполнить полный набор service checks, typecheck, lint, catalog-check. Зафиксировать коммит и собрать из него образ; сохранить revision/digest. Изменения после сборки требуют новой сборки; не подписывать dirty image SHA чистого checkout.
+- [ ] Получить точный основной план `./run-tests --list --browsers all`, выполнить `./run-tests --check-env --browsers all`, затем `./run-tests --browsers all --local` на выделенных аккаунтах. Замерить время подготовки, каждого браузера, повторов и публикации. Для RG-0179 сохранить очередь/readyAfter и вернуться обычным запуском после готовности, не ждать два часа в worker.
+- [ ] Сверить N × 4 пар и setup отдельно. Адресные исправления проходят T5 и новый соответствующий прогон; матрица сохраняет редакции и не переносит устаревшие pass. Общая fixture/config меняется — повторяются все затронутые пары, определяется по inventory; при неизвестном влиянии повторить основную матрицу.
+- [ ] Опубликовать только подтверждённые сохранённые факты, сверить Juxt readback и даты, отдельно от успешности сценариев. Недоступные/упавшие пары перечислить как частичную сдачу с точным продолжением. Яндекс отражается отдельной матрицей/статусом, Safari — вне текущего покрытия.
+- [ ] Обновить README/START целевыми командами из spec, фактически проверенными runtime/OS, новым default Chrome и сохранённым `chromium` diagnostic. Добавить экспериментальную команду spike, объяснение `all`, smoke/regress, журналов, старых результатов и команды продолжения публикации. Не обещать inline-плеер Juxt.
+- [ ] Независимый reviewer запускает документированный малый набор и проверяет whole-branch diff, все R1–R12, незакрытые замечания, полноту и отсутствие выдуманных галочек. Коммит `docs: record verified cross-browser commands and acceptance`; сохранить итоговый handoff. Мерж/публикацию кода выполнять по действующему workflow репозитория и имеющимся полномочиям, не считать частью уже выполненной подготовки документов.
+
+## Definition of Done задачи и проекта
+
+Для задачи: необходимые тесты прошли; фактические проверки записаны; spec-review и code-review закрыты; коммит/patch доступен; чекбоксы и handoff совпадают с фактами. Блокер не закрывается галочкой; у него есть причина и следующий шаг.
+
+Для проекта отдельно указать: (1) инфраструктура ready/partial; (2) основная продуктовая матрица complete/partial; (3) Yandex spike compatible/incompatible/blocked и отдельное full coverage; (4) Juxt publication confirmed/blocked; (5) независимое ревью accepted/open. Успех одного пункта не превращает остальные в успех.
+
+## Самопроверка плана автором
+
+- [x] Покрытие спецификации: R1/R5 → T0,T5; R2/R3 → T1,T2; R4 → T3; R6/R9 → T4; R7 → T6; R8 → T7; R10 → protocol/handoff; R11/R12 → T8.
+- [x] Пять Review Focus имеют конкретные проверки в T2–T8.
+- [x] Основные интерфейсы, пути и CLI согласованы; неопределённые продуктовые пути раскрываются обязательной инвентаризацией до изменения.
+- [x] Сохранены старые критерии, история публикаций, blocked/expiry и защита авторских данных.
+- [x] План содержит проверяемые шаги и тестовые контракты, а не полную реализацию.
+- [x] Документ не заявляет, что кроссбраузерная реализация, прогоны, независимое ревью кода или публикация уже выполнены.
+
+Независимое ревью реализации начинается при исполнении. Предпочтённый пользователем процесс SDD сохранён; менять его на исполнение без независимых gate нельзя незаметно.

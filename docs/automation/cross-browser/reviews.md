@@ -560,3 +560,62 @@ RED двух узких регрессий — 2 fail, поддельный nati
 2. `automation/runner/run.ts:179` устанавливает обработчики до discovery. И первая выборка (`:34`), и вторая (`:203`) передают дочернему процессу сигнал и проверяют отмену после его выхода. Guard приобретается перед обычным запуском или публикацией. Сохранённая проверка штатного launcher подтверждает exit 143 для SIGTERM и 130 для SIGINT, а `automation/checks/run-attempt-diagnostics.test.ts:133` проверяет остановку до создания каталога результатов.
 
 Граница этого решения — ревью кода. Docker amd64 из зафиксированного SHA и наблюдение доступности браузеров в нём требуют отдельной проверки. При повторном ревью наборы тестов и продукт не запускались.
+
+## T4: независимая приёмка фактических сред
+
+### T4. Приёмка сред из точной редакции
+
+Редакция `80a20692c7e1ba8824940c42b7bec9e282080dae`. Изменения продуктового кода после этого коммита для проверки не использовались.
+
+#### Docker
+
+Точная сборка завершилась с кодом 0. Docker CLI работал с очищенным окружением PATH/HOME. Compose-проект `r7-t4-80a2069`, image `r7-t4-80a2069-runner:latest`. Build cli session 81013, лог `task-4-docker-build-80a2069.log`.
+
+```sh
+git archive --format=tar 80a20692c7e1ba8824940c42b7bec9e282080dae |
+  docker build --platform linux/amd64 --progress plain \
+    --file docker/runner/Dockerfile \
+    --build-arg R7_BUILD_REVISION=80a20692c7e1ba8824940c42b7bec9e282080dae \
+    --tag r7-t4-80a2069-runner -
+```
+
+Image ID и локальный RepoDigest `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756`, OS/arch `linux/amd64`. Image manifest `sha256:714c9c1a10b28d127f42f54930ed09cd2c2c86485b131a6bd523a6daba16993e`, config `sha256:ff8597ca178a4559f8ceb60673540b6df6a9b0651a0a978fa2317c1afe864131`. Внутри `/etc/r7-runner-build-revision` содержит тот же SHA, Bun 1.4.4, Playwright 1.64.1, Ubuntu 24.04 x86-64. Docker Desktop 29.9.2 daemon Linux/aarch64. Runner зафиксировал `arch:x64`, `daemonArch:arm64`, `emulation:true`. Лог `task-4-docker-metadata-80a2069.log`.
+
+`./run-tests --check-env --browsers all` выполнялся скриптом и Compose из того же архива, в отдельном временном каталоге с пустыми mounts auth/runs/expiry и с scrubbed env, код 0. Все 4 результата имеют `available` и точный SHA. Точная команда из временной копии:
+
+```sh
+env -i PATH="$PATH" HOME="$HOME" R7_NO_DOTENV=1 \
+  COMPOSE_PROJECT_NAME=r7-t4-80a2069 R7_EXPIRY_VOLUME="$PWD/isolated-expiry" \
+  ./run-tests --check-env --browsers all
+```
+
+Успешно запущены Chrome 158.0.8127.88 (пакет 158.0.8127.88-1), Edge 158.0.4370.45 (пакет 158.0.4370.45-1), Playwright Firefox 157.0 r1555 и Playwright WebKit 27.2 r2370. Лог `task-4-docker-preflight-80a2069.log`.
+
+Старый ARM-образ `sha256:f23687f70c1b264d24ee2fbaf7f212d34e3b603cae27f1c93fc90ca735ad4265` и его прежние tags подтверждены без изменений. Временная копия, один созданный контейнер `run --rm` и его пустая сеть удалены. Новый этапный образ сохранён, обычный tag web-pc-01-runner:latest не менялся. Лог удаления созданной временной пустой сети `task-4-docker-cleanup-80a2069.log`. В общие каталоги авторизации и результатов запуск не обращался.
+
+#### Native
+
+Чистый временный detached worktree точного коммита с существующими pinned packages через игнорируемое дерево `node_modules/`, без каталога `private`. Выполнено `env -i PATH="$PATH" HOME="$HOME" R7_NO_DOTENV=1 ./run-tests --runtime native --check-env --browsers all`, код 0. macOS 15.7.7 arm64, Bun 1.4.4, Playwright 1.64.1, `emulation:null`. Доступны Chrome 159.0.8154.34, Edge 158.0.4370.45, Playwright Firefox 157.0 r1555, Playwright WebKit 27.2 r2370. Среда и все 4 результата содержат точный SHA. Worktree удалён после выхода браузеров. Лог `task-4-native-exact-80a2069.log`.
+
+Наблюдения добавлены в `docs/automation/cross-browser/environments.md`. Приёмка подтверждает запуск браузеров в пустых профилях. Доступ к тестовым аккаунтам, продуктовый cutover и проверка эксклюзивности остаются отдельными условиями. Продуктовых запусков и Juxt операций не было.
+
+### Приёмка сред T4 — ✅ одобрено
+
+Две проверенные среды относятся к коммиту `80a20692c7e1ba8824940c42b7bec9e282080dae`. В каждой Chrome, Edge, Firefox и Playwright WebKit получили `available`, оба preflight вернули 0.
+
+| Профиль | Docker Linux amd64 | Native macOS arm64 |
+|---|---|---|
+| Google Chrome, канал chrome | 158.0.8127.88 | 159.0.8154.34 |
+| Microsoft Edge, канал msedge | 158.0.4370.45 | 158.0.4370.45 |
+| Playwright Firefox | 157.0 · firefox-1555 | 157.0 · firefox-1555 |
+| Playwright WebKit | 27.2 · webkit-2370 | 27.2 · webkit-2370 |
+
+**Docker.** Build log фиксирует передачу git archive указанного SHA в docker build для linux/amd64, запись того же SHA в `/etc/r7-runner-build-revision` и код 0 (`task-4-docker-build-80a2069.log:4,658,675`). Независимый docker image inspect для `r7-t4-80a2069-runner:latest` подтвердил linux/amd64. На этом Docker Desktop его `.Id` и digest в локальном `RepoDigests` равны `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756`. BuildKit идентифицирует это значение как digest manifest list; отдельные platform manifest и config указаны в `task-4-docker-build-80a2069.log:667–670`.
+
+В образе зафиксированы Ubuntu 24.04, Bun 1.4.4, Playwright 1.64.1, штатные пакеты Chrome и Edge и полная ревизия (`task-4-docker-metadata-80a2069.log:3–12`). При запуске из Compose проекта этого же образа Runner наблюдал x64, daemon arm64 и эмуляцию. В каждом результате есть PID, executable, идентичность браузера, версия и тот же SHA (`task-4-docker-preflight-80a2069.log:1–110,118`). Отдельная проверка списков Docker не обнаружила контейнеров или сетей проекта приёмки после удаления временной сети.
+
+**Native.** Лог фиксирует создание detached worktree нужного SHA, результат с macOS 15.7.7 arm64, `emulation:null` и Playwright 1.64.1, четыре браузерных процесса и код 0 (`task-4-native-exact-80a2069.log:1–14,19–110,115–116`). Чистая ревизия совпала в среде и во всех четырёх результатах. Независимо проверено отсутствие временного каталога checkout и регистрации этого worktree в Git.
+
+**Предел результата.** Сведения и команды в `docs/automation/cross-browser/environments.md:29,41–65` согласуются с логами. Тег `web-pc-01-runner:latest` по независимому inspect всё ещё указывает на старый ARM-образ `sha256:f23687f70c1b264d24ee2fbaf7f212d34e3b603cae27f1c93fc90ca735ad4265`. Продуктовый запуск требует перехода на новый образ, вывода старых Runner и подтверждения эксклюзивности аккаунтов (`docs/automation/cross-browser/environments.md:74`). Приняты запуски браузеров в пустых профилях. Продуктовые результаты в этой приёмке отсутствуют.
+
+После runtime-review контроллер проверил отсутствие локальных контейнеров/Runner/guard и переключил default Compose tag на тот же проверенный image ID. `docker compose --env-file /dev/null config --images runner` и `docker image inspect` подтвердили defaultTag `web-pc-01-runner`, Linux amd64 и ID `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756`; старый ID по-прежнему доступен. Дополнительного продуктового запуска не было.

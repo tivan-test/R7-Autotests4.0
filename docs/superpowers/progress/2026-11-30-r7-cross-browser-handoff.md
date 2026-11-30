@@ -13,19 +13,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | Код T4 принят; следующая контрольная точка clean-SHA Docker build/preflight; продуктовая приёмка T3 открыта |
+| Этап | T4 завершён; T5 CLIP-INVITE реализуется; продуктовая приёмка T3 ждёт эксклюзивности аккаунтов |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b`; T3 `f4fe7a4` |
+| Коммит реализации | T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b`; T3 `f4fe7a4`; T4 source `80a2069` |
 | Изменённый продуктовый код | T1–T2 приняты; T3 uncommitted: browser-scoped accounts/readiness/fixtures/setup и проверки |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0–T3 код accepted; T3 два раунда исправлений, product acceptance открыта |
-| Следующий точный шаг | Commit T4 source, затем git archive точного SHA → Docker Linux amd64 build; сохранить imageID/metadata и --check-env all |
+| Следующий точный шаг | T5 CLIP-INVITE: получить report/diff и проверки, независимые spec/code-review; реальные T3/T5 прогоны после ответа об аккаунтах |
 | Блокеры выполнения | Продуктовые прогоны ждут T4 runtime/locks и ответа об эксклюзивности П1/П2/П3; два baseline service failures открыты до T5 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -38,8 +38,8 @@
 | T1 Реестр браузеров | done | accepted | accepted | `1bc2e12`; reviews.md |
 | T2 Projects и выбор пар | done | accepted | accepted | `26e845b`; reviews.md |
 | T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | `f4fe7a4`; реальные прогоны ждут T4/эксклюзивности |
-| T4 Среды и preflight | in-progress: Docker acceptance | source accepted | accepted | Код принят после двух раундов; commit/build следуют |
-| T5 Партии адаптации сценариев | not-started | not-started | not-started | — |
+| T4 Среды и preflight | done | accepted incl runtime | accepted | `80a2069`; image c3f9691c…; native/Docker4/4 |
+| T5 CLIP-INVITE (первая партия) | in-progress: synthetic | not-started | not-started | BASE80a2069; /root/t5_clip_invite |
 | T6 Яндекс spike / gate | not-started | not-started | not-started | — |
 | T7 Juxt и история результатов | not-started | not-started | not-started | — |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
@@ -189,3 +189,15 @@ T4 round2 RED captured task-4-fix2-red.log:2fail/0pass for provenance/discovery 
 ## T4 source closeout 2026-11-30T12:31:13.068766+00:00
 
 Independent Astra spec/code accepted task-4-after-fix2.diff vsf4fe7a4, all6findings closed across2rounds. Final15targetpass331assertions+planning9pass100, typecheck/syntax/diffcheck0; native4/4available, realdiscoverySIGTERM143/SIGINT130. Full reports now durable reviews.md; environments.md holds nativeobservations/cutoverlimits. Sourcecommit subject `feat: verify browser runtime before product runs`; SHA nextcheckpoint. T4 Dockerbuild/checkenv checkboxes remain open. Next exactarchive Linuxamd64 build and imageID+embeddedrevision+actualbrowserevidence. No products/Juxt, account-exclusivity question stillpending. CurrentnativeSHA null from dirty/untrackedtree; optionally verify clean committed source in separate temporaryworktree without deleting429historicalartifacts.
+
+## Active build/T5 checkpoint 2026-11-30T12:33:00.649703+00:00
+
+HEAD80a20692c7e1ba8824940c42b7bec9e282080dae. T4 source committed16files, allspec/codefindingsclosed. /root/t4_implementation verification-only: exactgitarchive80a2069 Linuxamd64 Dockerbuild session81013, log .superpowers/sdd/2026-11-30-r7-cross-browser/task-4-docker-build-80a2069.log, dedicatedComposeproject r7-t4-80a2069/newtag; oldimage preserved. Also cleantemporarydetachedworktree nativeprobe authorized, noauth/privatefiles, removeownonly. No T4productioncodeedits; actor may append environments.md evidence. /root/t5_clip_invite Solhigh sole sourceimplementer BASE80a2069, first10IDCLIP-INVITE only; task-5-clip-invite-scope/report forthcoming, full64batchmap initialization docs/automation/cross-browser/adaptation-batches.md. Controllerowns plan/handoff/reviews. ConcurrentT5synthetic work safe because Dockerbuilduses immutablearchive; no product/Juxt. Exclusiveaccounts question stillpending. Next collectbuildpreflight and batchreport, independentreviews beforecommit; preserve allprior429untrackedartifacts.
+
+T4 clean-native verification succeeded at exact80a2069: temporarydetachedworktree had onlyignoredper-package dependencylinks/no privatedirectory/scrubbedenv; all4available, exit0, environment andallbrowserevidence exactSHA. Ownworktree removed, log task-4-native-exact-80a2069.log. Dockerbuild reached finalexport; actualDockerpreflight stillpending.
+
+T4 actualDocker verification reported success: exactarchive80a2069 buildexit0, dedicatedimage r7-t4-80a2069-runner:latest, localID sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756,linux/amd64; embeddedrevision80a2069/Bun1.4.4/PW1.64.1. Exactarchivedwrapper check-envall scrubbedisolatedCompose exit0, all4available, Ubuntu24.04x64,daemonARM64/DockerDesktop29.9.2,emulationtrue. Oldimagef23687 preserved. Runtime report/docsbeingfinalized then independentartifactgate; no product/Juxt. Newimage is dedicatedproject, defaultoldprojecttag not yetdeployed/cutoverpending.
+
+## T4 complete / T5 active 2026-11-30T12:40:19.783412+00:00
+
+T4source80a2069 and runtime independentlyaccepted by /root/t4_spec_review; allT4checkboxesclosed. NativecleanexactSHA4/4, Dockerexactarchive4/4/exit0; imagec3f9691c… Linuxamd64/ARMdaemon emulationtrue. Runtime report/review now durable reviews.md. Controllerdefaultcutover proof task-4-default-cutover.json: defaultweb-pc-01-runner nowverifiedsameimage; oldf23687 image retained. dockerps empty/noRunner/no guard checked beforetag; this doesnotconfirmothermachinesaccountavailability. T4allownprocesses/worktree/tempscleaned, stagedimagekept. T5actor /root/t5_clip_invite sole sourceimplementer, knownscope10cases, nativeclipboard ordinaryawait validatedChrome/Edge/Firefox, WebKitcharsetdiagnosisongoing; adaptation-batches.md initialized. No products/Juxt, all1424productpairsnot-run. Next batchreport and independentreviews, thencommit. Pendinguserexclusiveaccounts remainsrequired beforeactualT3/T5acceptance.

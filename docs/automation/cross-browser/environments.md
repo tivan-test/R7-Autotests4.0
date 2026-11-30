@@ -26,7 +26,7 @@ env -i PATH="$PATH" HOME="$HOME" R7_NO_DOTENV=1 \
   ./run-tests --runtime native --check-env --browsers all
 ```
 
-Повторная проверка всех четырёх профилей завершилась с кодом 0. Наблюдения получены на рабочей копии до фиксации редакции. В выводе `codeRevision` равен `null`.
+Проверка всех четырёх профилей в чистом временном Git worktree редакции `80a20692c7e1ba8824940c42b7bec9e282080dae` завершилась с кодом 0. Эту редакцию Runner записал в `codeRevision` для среды и каждого профиля.
 
 В native `codeRevision` берётся из чистого Git checkout. При локальных изменениях или отсутствии подтверждённого Git checkout Runner записывает `null`. В Docker редакция читается из метаданных, записанных в образ при сборке.
 
@@ -34,19 +34,36 @@ env -i PATH="$PATH" HOME="$HOME" R7_NO_DOTENV=1 \
 
 Compose запрашивает образ `linux/amd64`. Dockerfile использует Playwright image 1.64.1 и устанавливает Chrome и Edge через CLI той же версии. Версии брендовых браузеров зависят от пакетов на момент сборки. Playwright и Bun закреплены в конфигурации и lockfile.
 
-Для проверки сборки используйте архив точного коммита. Замените значение `r7_revision` на полный SHA нужной редакции.
+Для проверки сборки используйте архив принятого коммита. Для другой редакции подставьте её полный SHA и отдельное имя Compose-проекта.
 
 ```sh
-r7_revision='<полный SHA>'
+r7_revision=80a20692c7e1ba8824940c42b7bec9e282080dae
+export COMPOSE_PROJECT_NAME=r7-t4-80a2069
 r7_image=$(docker compose --env-file /dev/null config --images runner)
-git archive "$r7_revision" |
-  docker build --platform linux/amd64 --file docker/runner/Dockerfile \
+git archive --format=tar "$r7_revision" |
+  docker build --platform linux/amd64 --progress plain --file docker/runner/Dockerfile \
     --build-arg "R7_BUILD_REVISION=$r7_revision" --tag "$r7_image" -
 docker image inspect "$r7_image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
-./run-tests --check-env --browsers all
 ```
 
-Docker Desktop на проверяемом хосте сообщает архитектуру daemon `aarch64`. Фактическая Linux amd64 сборка и проверка браузеров из зафиксированной редакции ожидаются. Запись об эмуляции появится после запуска образа с подтверждённой архитектурой процесса и daemon.
+Проверка использовала скрипт и Compose из архива той же редакции, с пустыми каталогами авторизации, отчётов и квитанции.
+
+```sh
+env -i PATH="$PATH" HOME="$HOME" R7_NO_DOTENV=1 \
+  COMPOSE_PROJECT_NAME=r7-t4-80a2069 R7_EXPIRY_VOLUME="$PWD/isolated-expiry" \
+  ./run-tests --check-env --browsers all
+```
+
+Сборка и проверка завершились с кодом 0. Локальный образ `r7-t4-80a2069-runner:latest` имеет digest `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756`.
+
+В образе проверены Ubuntu 24.04, Bun 1.4.4, Playwright 1.64.1 и метаданные редакции в `/etc/r7-runner-build-revision`. Docker Desktop 29.9.2 работал на daemon ARM64, а процесс Runner и образ имели архитектуру x86-64. Runner записал `emulation: true`.
+
+| Профиль | Браузер и версия | Сборка |
+|---|---|---|
+| `chrome` | Google Chrome 158.0.8127.88 | `google-chrome-stable` 158.0.8127.88-1 |
+| `edge` | Microsoft Edge 158.0.4370.45 | `microsoft-edge-stable` 158.0.4370.45-1 |
+| `firefox` | Playwright Firefox 157.0 | `firefox-1555` |
+| `webkit` | Playwright WebKit 27.2 | `webkit-2370` |
 
 ## Общие локальные результаты и блокировка
 
@@ -57,3 +74,7 @@ Docker сохраняет дескриптор прежнего `flock` при �
 Смешанный запуск старых и текущих Runner на общем каталоге не поддерживается. Перед продуктовой приёмкой Docker или native разверните актуальный Docker образ, убедитесь в отсутствии старых локальных Runner и подтвердите эксклюзивность тестовых аккаунтов. Для других машин и каталогов эксклюзивность проверяется отдельно.
 
 Для RG-0179 нужна приватная квитанция с отдельной файловой блокировкой. Docker использует mount `/run/r7-expiry`. В native совместимая блокировка этого ресурса пока не подтверждена, поэтому Runner помечает соответствующую пару как `blocked` и продолжает остальные проверки.
+
+## Локальный образ по умолчанию
+
+После независимой приёмки окружений Compose-проект рабочего checkout `web-pc-01` переключён на тот же проверенный образ: `web-pc-01-runner:latest` → `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756`. Поэтому в этом checkout `./run-tests --check-env --browsers all` выбирает проверенный Linux amd64 образ без дополнительного COMPOSE_PROJECT_NAME. До переключения локальные контейнеры и процессы Runner отсутствовали, общий guard не был занят. Старый ARM-образ сохранён по digest `sha256:f23687f70c1b264d24ee2fbaf7f212d34e3b603cae27f1c93fc90ca735ad4265`; никаких чужих контейнеров или данных не удалялось. Для продуктового запуска по-прежнему требуется эксклюзивность аккаунтов на всех машинах.

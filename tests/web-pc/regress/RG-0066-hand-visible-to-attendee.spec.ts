@@ -1,10 +1,9 @@
 // Источник: Ввод ручных tests, строка 57822aa4-6b29-4bb1-add1-6c23045879b1
 // Редакция: 7262d29b3e1f3490b42330f478003b3d2aca17f45d9b33576f0291afb99e40d3
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/calls-and-stickers/media-test';
 import { withMeeting } from '../fixtures/conferences/revisions/c31b6507b8b801bc/session';
 import { handControl, viewMember } from '../fixtures/conferences/revisions/b1299149e622a7a4/hand';
-
-test.use({ channel: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
 
 test('RG-0066 Увидеть поднятую руку П2 в сессии рядового участника П3', {
   tag: ['@regress', '@accounts-3'],

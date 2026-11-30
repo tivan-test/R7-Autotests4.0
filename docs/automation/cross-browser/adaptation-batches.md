@@ -35,9 +35,9 @@
 | [OFFICE-WORD-DRAFT](#office-word-draft) | 4 | not-run | not-run | not-assigned |
 | [CALL-PERSONAL](#call-personal) | 2 | not-run | not-run | not-assigned |
 | [CALL-HISTORY](#call-history) | 6 | not-run | not-run | not-assigned |
-| [CALL-HAND](#call-hand) | 3 | not-run | not-run | not-assigned |
-| [CALL-VIDEO](#call-video) | 2 | not-run | not-run | not-assigned |
-| [CALL-REACTIONS](#call-reactions) | 6 | not-run | not-run | not-assigned |
+| [CALL-HAND](#call-hand) | 3 | pass, 4 Linux media worker profiles | not-run (12 пар) | media source accepted; product acceptance open |
+| [CALL-VIDEO](#call-video) | 2 | pass, 4 Linux media worker profiles | not-run (8 пар) | media source accepted; product acceptance open |
+| [CALL-REACTIONS](#call-reactions) | 6 | pass, 4 Linux media worker profiles для 4 ID | not-run (24 пары) | media source accepted for 4 ID; 2 ID вне партии |
 | [PARTICIPANTS-ACCESS](#participants-access) | 9 | not-run | not-run | not-assigned |
 | [PARTICIPANTS-EXPIRY](#participants-expiry) | 1 | not-run | not-run | not-assigned |
 | [DOM-NAV](#dom-nav) | 9 | not-run | not-run | not-assigned |
@@ -382,11 +382,19 @@ Inline и `group-messages/rendered-group-message.ts`. Если продукто�
 | [RG-0075](../../../tests/web-pc/regress/RG-0075-select-call-history-mode.spec.ts) | [a172c178-9085-490b-b1b8-0555375c0454](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3288&rowId=a172c178-9085-490b-b1b8-0555375c0454) | `bc299516-32c1-4a71-ab71-10bb91cb2eee` | 2 | 114 |
 | [RG-0076](../../../tests/web-pc/regress/RG-0076-confirm-selected-history-removal.spec.ts) | [197f8409-6516-4dd6-aeae-7f0cac94f55b](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3288&rowId=197f8409-6516-4dd6-aeae-7f0cac94f55b) | `9bdab0b6-2342-4c4c-b516-312efaf6202a` | 2 | 115 |
 
+## Общий медиаворкер
+
+RG-0066–RG-0068, RG-0118, RG-0136, RG-0137 и RG-0140–RG-0142 подключают тестовые устройства через opt-in worker fixture. Playwright выбирает движок, канал и исполняемый файл из проекта. Chromium получает аргумент тестовых устройств поверх аргументов проекта. Firefox получает настройки тестовых устройств и разрешения захвата поверх prefs проекта. WebKit использует штатный захват с разрешениями на origin. Общий `confirmDevices` проверяет точный набор живых треков и останавливает их, включая потоки, пришедшие после тайм-аута. П1, П2 и П3 сохраняют свои контексты. [Фикстура медиаворкера](../../../tests/web-pc/fixtures/calls-and-stickers/media-test.ts), [проверка устройств](../../../tests/web-pc/fixtures/calls-and-stickers/media-devices.ts).
+
+Без явного включения служебный набор показывает пять пропущенных проверок медиаворкера. В изолированном Linux-рантайме без физических устройств команда `R7_TEST_MEDIA_WORKER=1 R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-media-worker.test.ts --test-name-pattern MEDIA-ROUTING` проверяет фактический запуск воркера, наследование параметров проекта, независимость трёх контекстов, отказ захвата на небезопасном origin, восстановление и остановку обычных и поздних треков. Отдельный синтетический проект Chrome проверяет передачу явного `executablePath`. [Контракт медиаворкера](../../../automation/checks/cross-browser-media-worker.test.ts).
+
+В 36 продуктовых парах этой партии сохраняется `not-run`. После подтверждения готовности аккаунтов используется продуктовая команда `./run-tests --ids RG-0066,RG-0067,RG-0068,RG-0118,RG-0136,RG-0137,RG-0140,RG-0141,RG-0142 --browsers all --local`.
+
 ## CALL-HAND
 
 `conferences/revisions/c31b6507b8b801bc/session.ts` `withMeeting`, `conferences/revisions/b1299149e622a7a4/hand.ts`. Медиавход `calls-and-stickers/revisions/5aeb9f5a37916415/group-call.ts`. Не принять отсутствие панели за опущенную руку или значок другого участника за поднятую. Убрать целевой контроль/удалённый tile, затем вернуть и подтвердить поднятие и опускание в требуемых независимых контекстах.
 
-Служебные проверки — [automation/checks/cross-browser-accounts.test.ts](../../../automation/checks/cross-browser-accounts.test.ts) для привязки контекста.
+Служебные проверки — [общий медиаворкер](#общий-медиаворкер) и [контексты аккаунтов](../../../automation/checks/cross-browser-accounts.test.ts).
 
 Продуктовая команда — `./run-tests --ids RG-0066,RG-0067,RG-0068 --browsers all --local`.
 
@@ -400,7 +408,7 @@ Inline и `group-messages/rendered-group-message.ts`. Если продукто�
 
 `calls-and-stickers/revisions/5aeb9f5a37916415/group-call.ts` `confirmDevices`/`connectGroup`, `conferences/revisions/c31b6507b8b801bc/session.ts` `prepareMedia`/`remoteVideo`. Нужно настоящее разрешение устройств/доступный поток, точно идентифицируемый П2 и его видимое состояние на принимающей стороне. Если peer/video не появился до переключения или исчез весь grid, отрицательный контракт отвергается. Восстановить подключение, наблюдать исходный поток и требуемое изменение.
 
-Служебные проверки — [automation/checks/cross-browser-accounts.test.ts](../../../automation/checks/cross-browser-accounts.test.ts) — контекст. Изолированного медиаконтракта нет.
+Служебные проверки — [общий медиаворкер](#общий-медиаворкер) и [контексты аккаунтов](../../../automation/checks/cross-browser-accounts.test.ts).
 
 Продуктовая команда — `./run-tests --ids RG-0118,RG-0136 --browsers all --local`.
 
@@ -413,7 +421,7 @@ Inline и `group-messages/rendered-group-message.ts`. Если продукто�
 
 Активна ревизия `27cdda669d13b44b/group-call.ts`, `calls-and-stickers/call-reactions.ts` `observeCallReactionAttempt`, `group-reactions/revisions/a27092d9f5b9bdbf/details.ts`. При отсутствующем control или palette в чужом меню отклонить. Восстановить отправку реакции и получение у П2, затем проверить реально отключённое действие, раздельность call/chat perms и неизменное счётное состояние по UUID.
 
-Служебные проверки — [automation/checks/assertion-contracts.test.ts](../../../automation/checks/assertion-contracts.test.ts), [automation/checks/saved-reaction-permissions.test.ts](../../../automation/checks/saved-reaction-permissions.test.ts).
+Служебные проверки — [общий медиаворкер](#общий-медиаворкер) для четырёх кейсов партии, [условия реакций](../../../automation/checks/assertion-contracts.test.ts), [сохранённые разрешения](../../../automation/checks/saved-reaction-permissions.test.ts).
 
 Продуктовая команда — `./run-tests --ids RG-0137,RG-0138,RG-0139,RG-0140,RG-0141,RG-0142 --browsers all --local`.
 

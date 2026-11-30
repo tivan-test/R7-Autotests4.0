@@ -1,10 +1,9 @@
 // Источник: Ввод ручных tests, строка f6adf439-80ca-442f-ac71-6ef2053fd579
 // Редакция: 7948db9f9c56a308802535fb723f49127df99e12b393de7f8006dc044fec017f
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/calls-and-stickers/media-test';
 import { withMeeting } from '../fixtures/conferences/revisions/c31b6507b8b801bc/session';
 import { handControl, viewMember } from '../fixtures/conferences/revisions/b1299149e622a7a4/hand';
-
-test.use({ channel: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
 
 test('RG-0068 Увидеть у П3 исчезновение индикатора после того, как П2 опустил руку', {
   tag: ['@regress', '@accounts-3'],

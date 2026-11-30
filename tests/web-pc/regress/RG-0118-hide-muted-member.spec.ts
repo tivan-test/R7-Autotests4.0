@@ -1,12 +1,11 @@
 // Источник: Ввод ручных tests, строка 3c53d1f8-2336-4bd4-9446-5f4f49317eb7
 // Редакция: 6fcfc9e564b60f43dd1dbd9d35e537700f48fc80026478c1e745c11d039f480c
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/calls-and-stickers/media-test';
 import { withTestCleanup } from '../fixtures/chat';
 import { callModal, withPair } from '../fixtures/calls-and-stickers/call';
 import { checkpoint } from '../fixtures/calls-and-stickers/diagnostic';
 import { conference, confirmDevices, connectGroup, ownedGroup } from '../fixtures/calls-and-stickers/revisions/5aeb9f5a37916415/group-call';
-
-test.use({ channel: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
 
 test('RG-0118 Скрыть плитку П2 при выключенных камере и микрофоне', {
   tag: ['@regress', '@accounts-2'],

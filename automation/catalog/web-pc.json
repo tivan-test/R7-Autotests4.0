@@ -715,7 +715,7 @@
       "id": "RG-0066",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0066-hand-visible-to-attendee.spec.ts",
-      "sourceSha256": "e878961674c209fdfa604117553a318095f884f853135ad51c0818a2fdc284c0",
+      "sourceSha256": "27bb41f64236437da2ad190dfd60262991725880825cc3615556ea6da27e10e9",
       "sourceUuid": "57822aa4-6b29-4bb1-add1-6c23045879b1",
       "registryRowId": "44caac87-2943-43cb-b8cf-3116c020198a"
     },
@@ -723,7 +723,7 @@
       "id": "RG-0067",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0067-compare-hand-across-roles.spec.ts",
-      "sourceSha256": "e221aa184f6c2386212a903baa0b5dd67436c3d4ef92894731a8939377f0ac7f",
+      "sourceSha256": "ebc7cc30550af645c5659026719684f169e6dfd83458ab674fa18c231e9679a6",
       "sourceUuid": "9a89ea0f-31ec-4f2f-92d1-119df83f1c61",
       "registryRowId": "30cda174-2881-4742-a62f-0dba3175b392"
     },
@@ -731,7 +731,7 @@
       "id": "RG-0068",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0068-lower-hand-for-attendee.spec.ts",
-      "sourceSha256": "bd1472688d564cb33352d5e553e17ac2d6334cc6961e0b56cccc6ed8bf0900da",
+      "sourceSha256": "d36f1e6ccc6be95250fee157bbca5b2a59f9fccba8e38d57494bb7639bd01886",
       "sourceUuid": "f6adf439-80ca-442f-ac71-6ef2053fd579",
       "registryRowId": "46bba1f7-d940-4295-a16d-ea7b300b6d83"
     },
@@ -1347,7 +1347,7 @@
       "id": "RG-0136",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0136-show-muted-member.spec.ts",
-      "sourceSha256": "d147286853f1198c55c3d898013ae170c9faad8a081f447d3e4326657fb47def",
+      "sourceSha256": "ecd67fa121cb5d6f6354f2f6d0e60906dc5b84f910e13f0397a6cd9beefbe2d3",
       "sourceUuid": "358ebb2b-e054-4cda-8625-79f5a00be555",
       "registryRowId": "ab754c94-53d3-4d19-ae0b-8316ece4105c"
     },
@@ -1355,7 +1355,7 @@
       "id": "RG-0118",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0118-hide-muted-member.spec.ts",
-      "sourceSha256": "f3a6f914b345407e269bc55b8632a1c538ce27976d3515939edcc1fa75fea14c",
+      "sourceSha256": "cca2e80e5b3942789a72a61bb681701daffa4a62b5d7bb6f3aa63ad69234c49a",
       "sourceUuid": "3c53d1f8-2336-4bd4-9446-5f4f49317eb7",
       "registryRowId": "a91193af-d42d-46ae-828c-8dea17c76b85"
     },
@@ -1363,7 +1363,7 @@
       "id": "RG-0141",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0141-call-reaction-when-chat-disabled.spec.ts",
-      "sourceSha256": "88b144dea60bee779ab0df6dcf4d34ce04ebcc63642852f703fba7af701b2a58",
+      "sourceSha256": "13a4e849417dae9d40cacc0452591ad8a1db860c2d31e36d10232806ac086562",
       "sourceUuid": "1967995d-6f3f-4596-b525-27a232846431",
       "registryRowId": "915601ce-44f0-4dab-af85-c9ee73feea9d"
     },
@@ -1371,7 +1371,7 @@
       "id": "RG-0137",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0137-chat-reaction-when-call-disabled.spec.ts",
-      "sourceSha256": "5c26bf7ad9e9a964fd3c7b84c8d8ea9639fc7a89e783a0b343f248935f1ab860",
+      "sourceSha256": "ed9d3133b729b290476c7c345fc47342c1c9d1d032d006fead3432d0e5deaa15",
       "sourceUuid": "11fb0b24-f508-4f81-97f2-9cb81c6ce9c7",
       "registryRowId": "4bab4d41-15a5-433e-af84-8c67fb63424c"
     },
@@ -1395,7 +1395,7 @@
       "id": "RG-0140",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0140-chat-reaction-prohibited.spec.ts",
-      "sourceSha256": "da5a1a9a4366dd9882d7187c0a16dbf3995c86c94d1eafe1cdfa76fe13794134",
+      "sourceSha256": "7aca7f514647959a8753a6467f3ce3907a2b13b6932b5f23b3b80f5438f87276",
       "sourceUuid": "5bc4cce3-50a5-4843-8f83-379105813f67",
       "registryRowId": "91a6bb7c-2263-4ace-b9f0-bd9ebfe124b5"
     },
@@ -1403,7 +1403,7 @@
       "id": "RG-0142",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0142-call-reaction-prohibited.spec.ts",
-      "sourceSha256": "e5654186c95847c55c122a73f75c5d8dc698fcb07ed7b000850a023d9d6d8b49",
+      "sourceSha256": "03a387abbbca5a8d6e8d16126fa8c10ca517d34d4856361a3a51f3d2f7adb2d7",
       "sourceUuid": "6dce1714-68ff-4b07-bc63-3f96f8fdcb4a",
       "registryRowId": "f6cdff14-9de4-4e6c-a7d4-25caf14ef299"
     },

@@ -13,19 +13,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T4 завершён; CLIP-INVITE принят в 17f679f; Native picker source accepted после трёх раундов, подготовлен коммит; продуктовые приёмки открыты |
+| Этап | T4 и Native picker source приняты; T5 Media fix1 по двум замечаниям spec-review; T6 diagnostic launch выполнен, gate ещё не реализован |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `17f679f`; T0 `4a2915e`; T1 `1bc2e12`; T2 `26e845b`; T3 `f4fe7a4`; T4 source `80a2069`, evidence `07db067`; T5 CLIP-INVITE `17f679f` |
-| Изменённый продуктовый код | 18 файлов Native picker приняты независимыми ревьюерами; добавлены документы контроллера. Точный commit SHA будет записан после коммита |
+| Коммит реализации | HEAD `c031e109406ddd0673e2587f08d6b1999ef68ae9`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native picker c031e10 |
+| Изменённый продуктовый код | Незакоммиченная T5 Media: исходный diff 18 файлов плюс согласованное минимальное расширение для двух ручных критериев. 429 прежних untracked записей сохраняются |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0–T4, CLIP-INVITE и Native picker source accepted; у Native нет открытых Important/Critical, один Minor передан итоговому reviewer |
-| Следующий точный шаг | Коммит принятых файлов Native picker и документов; затем свежий исполнитель T5 media по task-5-media-scope.md и task-5-media-probe-report.md |
+| Следующий точный шаг | Получить task-5-media-report.md с fix1 RED/GREEN и fix-only diff; scoped spec re-review двух Important, затем независимое code-review партии и scoped commit |
 | Блокеры выполнения | Эксклюзивность П1/П2/П3 не подтверждена; 9 media specs ещё принуждают Chromium; WebKit Linux не открывает native chooser; для продуктового запуска нужен образ с актуальным кодом |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -40,8 +40,9 @@
 | T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | `f4fe7a4`; реальные прогоны ждут эксклюзивности и T5 media для RG-0066 |
 | T4 Среды и preflight | done | accepted incl runtime | accepted | `80a2069`; image c3f9691c…; native/Docker4/4 |
 | T5 CLIP-INVITE (первая партия) | source accepted; product blocked | accepted native/Linux | accepted | `17f679f`; 40 product not-run |
-| T5 Native picker (3 связанные категории) | source accepted; product blocked | accepted round3 | approved round3 | BASE17f679f; reviewed diff29426667; commit pending, 44 product not-run |
-| T6 Яндекс spike / gate | not-started | not-started | not-started | — |
+| T5 Native picker (3 связанные категории) | source accepted; product blocked | accepted round3 | approved round3 | `c031e10`; 44 product not-run |
+| T5 Media (9 сценариев) | awaiting fix round1 | 2 Important: initial remote video / missing reaction control | not-started | BASE c031e10; worker15/15, related43/43; 36 product not-run |
+| T6 Яндекс spike / gate | launch observed; gate not-started | not-started | not-started | diagnostic image cc1945b; signed package, T4 launch/close0; product compatibility unknown |
 | T7 Juxt и история результатов | not-started | not-started | not-started | — |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
 
@@ -234,3 +235,37 @@ Checkout: `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01`, ве�
 Дальнейшие read-only карты в SDD: `task-5-drawing-scope.md` (RG-0294/CDP, RG-0122 общий helper, 8 пар); `task-5-remaining-clipboard-scope.md` (4 партии, 5 ID, 20 пар); `task-6-scope.md` и `task-6-binary-prep.md` (официальный Linux DEB найден в метаданных; подпись/пакет/установка/запуск не проверены); `task-7-scope.md`; `task-8-scope.md`. Они не являются реализацией или принятыми продуктовыми результатами.
 
 Для итогового whole-branch review сохраняются Minor: диагностика последней clipboard-попытки из CLIP-INVITE и молчаливый выбор первого значения `R7_NATIVE_PROFILE` из Native picker. Все сохранённые native-команды использовали один явный профиль. Архивы исходных diff, фиксов и логов остаются в SDD workspace; промежуточные события этого продолжения сохранены в progress.md, здесь оставлен актуальный компактный checkpoint.
+
+## Коммит Native picker и начало Media — 2026-11-30T14:22:05.800824+00:00
+
+Native picker сохранён в `c031e109406ddd0673e2587f08d6b1999ef68ae9` (`fix: preserve native picker contract across browsers`), ровно 21 файл: 18 файлов партии и 3 документа контроллера. Перед записью 17 файлов вне metadata карты побайтово совпали с reviewed diff; в карте после ревью обновлены только статусы трёх строк. Staged paths проверены точно, diff check завершился с кодом 0. После коммита tracked tree был чистым, все 429 прежних untracked записей остались. Push/merge не выполнялись. Запись коммита: `.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-native-commit.json`.
+
+Свежий `/root/t5_media_implementation`, модель gpt-6.2-sol high, получил GO на 9 сценариев медиапартии по `task-5-media-scope.md` и `task-5-media-probe-report.md`. Сначала точный pre-edit scope, затем meaningful RED маршрутизации реального Playwright Test worker и общая media fixture с подтверждёнными тестовыми устройствами. Отчёт — `task-5-media-report.md`. Это единственный исполнитель исходников; контроллер ведёт plan/handoff/reviews. Product/auth/Juxt по-прежнему не выполняются, 36 media pairs not-run.
+
+## Независимая подготовка среды T6 — 2026-11-30T14:27:29.870903+00:00
+
+`/root/t6_scope` (Sol high) получил разрешение построить отдельный диагностический Linux amd64 образ поверх точного T4 image c3f9691c, используя официальный Yandex stable 26.11.1.1112-1. До установки обязательны проверка подписи InRelease, связанного SHA-256 пакета и simulation зависимостей. Запрещены замена default tag, обновление стека/core browsers, host packages, private mounts и продуктовые действия. После сборки — только штатный T4 identity/launch/close preflight с явным executablePath, в одноразовом network-none контейнере. Это проверка среды, не реализация T6 gate и не принятие совместимости. Отчёт: `task-6-environment-probe-report.md`; точный image ID и handles будут записаны по мере выполнения. Исходники образа останутся 80a2069, перед продуктом нужен актуальный образ.
+
+Единственный исполнитель production остаётся `/root/t5_media_implementation`. Его точный pre-edit scope сохранён в `task-5-media-implementation-scope.md`. Explicit-path контроль — синтетический Chrome с настоящим Chrome, без подмены Yandex.
+
+## Media GREEN and T6 build - 2026-11-30T14:32:38.330634+00:00
+
+Media RED: old Chrome and Edge workers both launched /ms-playwright/chromium-1248/chrome-linux64/chrome (Chromium 156.0.8078.80), exit 1 from actual executable validation; task-5-media-red.log. Current MEDIA-ROUTING: 5/5 projects, 30 assertions, four core profiles plus an explicitly named Chrome executablePath project. Each verified three independent contexts, insecure-origin rejection, native audio/audio+video tracks and ordinary/late track cleanup. Typecheck/lint exit 0 reported; related checks and final report/diff remain in progress. Dedicated automation/checks/cross-browser-media-worker.test.ts is approved to isolate this Linux contract. Evidence uses explicit source overlays on immutable c3 base, not a clean build of the current commit.
+
+T6: official InRelease signature verified by gpgv exit 0, key fingerprint 224974DB7FED6DECB7D855EF60B9CD3A083A7A9A. Signed index and downloaded DEB match pinned version/size/SHA. APT simulation: 0 upgrades, 0 removals, only Yandex and squashfs-tools additions. Build session 16997; Docker CLI PID 93652; tag r7-t6-yandex-diagnostics:26.11.1.1112-1-t4; context /tmp/r7-t6-yandex-0SlsjUqD/context; log task-6-yandex-docker-build.log. Exact command is in task-6-environment-probe-report.md. One bounded network-none preflight is authorized after package attestation, with main media checks completed. Before resuming, inspect this operation rather than repeating it or killing unknown processes. Default image and repository dependencies remain unchanged.
+
+Media initial spec review: `task-5-media-spec-review.md`, reviewed diff8a0b0202 (18 paths). Routing/capture evidence accepted as synthetic; two pre-existing manual-criteria gaps require repair in this batch: RG-0136 lacks initial received-video proof; RG-0142 accepts zero target reaction controls. Controller ruled that the binding manual criteria override routing-only implementation scope; extend exact files before fix1 and preserve identity/hash contracts. No media commit.
+
+T6 environment probe finished. Diagnostic image sha256:cc1945b27dd7e8d3b13412f6305f6b54542c24438f3ddde9ad4963bd85d89563, tag r7-t6-yandex-diagnostics:26.11.1.1112-1-t4. Report task-6-environment-probe-report.md and unchanged task-6-yandex-preflight.json preserve signature/hash/package provenance, exact build and preflight commands. First build16997 failed on local APT --no-download behavior; controlled offline reproduction and recovery are documented. Final build73710 and attestation/preflight/cleanup all exit0. Package delta is exactly Yandex26.11.1.1112-1 and squashfs-tools. Official process identity and one headless launch/close passed T4; no process/container left. Temporary context, host DEB and base alias removed; diagnostic image remains, default c3 unchanged. BrowserVersion26.11.1.1112 is verified package version. The field engineVersion26.11.0.0 is only the Browser.version protocol string; actual Chromium build was not established. This is not compatible status, product spike or an independently accepted T6 implementation. T6 gate/allowlist and representative product attempts remain pending.
+
+## Media fix1 ready for independent re-review - 2026-11-30T14:56:10.248512+00:00
+
+Full current21-path snapshot task-5-media-after-fix1.diff SHA9a729c0386f669d43641219bb53c78f584d51e454b1bc28348c8cc413ae0828a; fix-only6-path d62b4d8c212ad19e889a7ea2b9c9c51c04ddf89f67a6eafa8c9c8c524279a422. Controller inspected report appendix, current media fixtures, final worker log and audit. RED proves both missing positive video baseline and absent reaction control. Final VIDEO-BASELINE4/4, reaction13/13 default plus5/5 each core, normal MEDIA-ROUTING5 Bun/38 assertions and20 PW tests. Type/lint/catalog/diff/reverse exit0;36 product pairs not-run. Original independent spec reviewer resumed for the two findings only. Fresh code review of full21-path source follows spec acceptance. No commit; BASEc031e10.
+
+## Media accepted; next clipboard pair - 2026-11-30T15:05:18.713191+00:00
+
+Checkout: /Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01; branch feat/cross-browser-playwright. Media source accepted by independent spec/code reviewers after two rounds. Final21-path diff70fe75f2ba67a216040c138bcb6e3dc2dd0b18e7349ab6eed924895a657f962c, BASEc031e10. Durable evidence in docs/automation/cross-browser/reviews.md; full commands/log pointers in task-5-media-report.md. Final Linux5 Bun/38 assertions/20PW pass; Darwin default5skip and explicit opt-in fails before capture. All36 product pairs not-run. Deferred final-review Minors: CLIP-INVITE retry diagnostic, Native profile CSV, Media VIDEO-BASELINE marker.
+
+Exact next action: scoped commit21Media paths plus plan/handoff/reviews, record SHA; then GO /root/t5_clipboard_pair_implementation (Sol high) on CLIP-MESSAGE/RG0193 and CLIP-DESCRIPTION/RG0264. Read-only prep done, no source changes. Read task-5-clipboard-pair-brief.md and task-5-clipboard-pair-implementation-scope.md: seven exact paths, actual native clipboard RED/GREEN in four isolated Linux profiles, eight product pairs not-run. Ruling: retain existing Chromium-only RG0193 product grant; a synthetic handler cannot prove the actual product needs no grant. New transport does not modify accepted CLIP-INVITE. Independent spec/code review, fixes and separate commit follow implementation.
+
+Product auth/run/Juxt never executed: exclusivity of P1/P2/P3 across machines and legacy runners remains unconfirmed. Continue independent tasks. Default Docker remains c3/source80a; build accepted current source before product. Diagnostic Yandex image cc1945b2/provenance retained; T6 gate not implemented and product compatibility unverified. After clipboard: Office Word/Slide, drawing with unverified product model/DOM identity, remaining T5 batches and T6-T8. Check actual current state before resuming.

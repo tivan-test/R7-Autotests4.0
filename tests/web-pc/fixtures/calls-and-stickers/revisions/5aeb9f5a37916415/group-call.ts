@@ -113,25 +113,7 @@ export function ownedGroup(page: Page) {
   };
 }
 
-export async function confirmDevices(page: Page, video: boolean) {
-  await page.context().grantPermissions(video ? ['camera', 'microphone'] : ['microphone'], { origin: new URL(page.url()).origin });
-  const devices = await page.evaluate(async video => {
-    const probe = navigator.mediaDevices.getUserMedia({ audio: true, video }).then(stream => {
-      try { return stream.getTracks().filter(t => t.readyState === 'live').map(t => t.kind).sort(); }
-      finally { stream.getTracks().forEach(track => track.stop()); }
-    });
-    let timer: number | undefined;
-    try {
-      return await Promise.race([probe, new Promise<never>((_resolve, reject) => {
-        timer = window.setTimeout(() => reject(Error('MediaAcquisitionTimeout')), 15_000);
-      })]);
-    } finally { window.clearTimeout(timer); }
-  }, video).catch(async error => {
-    await diagnostic(page, video ? 'media-p2' : 'media-p1', error);
-    throw error;
-  });
-  expect(devices, 'Браузер получил тестовые медиапотоки').toEqual(video ? ['audio', 'video'] : ['audio']);
-}
+export { confirmDevices } from '../../media-devices';
 
 export function conference(page: Page, name: string) {
   const view = callView(page).filter({ has: page.getByText(name, { exact: true }) });

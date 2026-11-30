@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { chromium, expect as webExpect, type Browser, type Page } from '@playwright/test';
+import { chromium, firefox, webkit, expect as webExpect, type Browser, type Page } from '@playwright/test';
+import { browserProfile, coreBrowserIds } from '../runner/browsers';
 import { cardTitle } from '../../tests/web-pc/fixtures/collaborative-documents/revisions/9bd03446b20fdebb/document-card-title';
 import { observeCallReactionAttempt } from '../../tests/web-pc/fixtures/calls-and-stickers/call-reactions';
 import { reactions } from '../../tests/web-pc/fixtures/group-numbers/rendered-message-reactions';
@@ -10,7 +11,17 @@ import { observeStickerCatalog } from '../../tests/web-pc/fixtures/message-compo
 import { confirmedAutoWordName } from '../../tests/web-pc/fixtures/shared-files/automatic-word';
 
 let browser: Browser;
-beforeAll(async () => { browser = await chromium.launch(); });
+beforeAll(async () => {
+  const requested = process.env.R7_ASSERTION_BROWSER;
+  if (!requested) {
+    browser = await chromium.launch();
+    return;
+  }
+  const id = coreBrowserIds.find(id => id === requested);
+  if (!id) throw Error(`Unknown assertion browser: ${requested}`);
+  const profile = browserProfile(id, {});
+  browser = await { chromium, firefox, webkit }[profile.engine].launch({ channel: profile.channel });
+});
 afterAll(async () => { await browser?.close(); });
 
 async function withPage(body: (page: Page) => Promise<void>) {
@@ -69,6 +80,43 @@ test('a visible pointer-disabled call control allows its ordinary trusted input 
   const sender = page.locator('#sender');
   expect(await observeCallReactionAttempt(sender, page.locator('#recipient'), 'П2')).toEqual({ paletteAppeared: false, recipientReactionAppeared: false });
   expect(await sender.getAttribute('data-attempt')).toBe('trusted');
+}), 60_000);
+
+test('a missing call reaction control fails until the visible control is restored', () => withPage(async page => {
+  await withPage(async recipientPage => {
+    await page.setContent(`<div id="sender">
+      <button>Микрофон</button>
+      <div id="control-slot" onclick="if(event.isTrusted) this.dataset.attempt='trusted'">
+        <button class="js-tools-reactions conference-tools__link--disabled" aria-disabled="true"
+          style="pointer-events:none">Реакции</button>
+      </div>
+      <template id="removed"></template>
+    </div>`);
+    await recipientPage.setContent('<div id="recipient" style="min-height:20px">Управление П1</div>');
+    const sender = page.locator('#sender');
+    const recipient = recipientPage.locator('#recipient');
+    const control = sender.locator('.js-tools-reactions');
+    const attempt = () => observeCallReactionAttempt(sender, recipient, 'П2');
+    await page.bringToFront();
+    await webExpect(control).toBeVisible();
+    await control.evaluate(button => document.querySelector('template')!.content.append(button));
+    await webExpect(sender.getByRole('button', { name: 'Микрофон' })).toBeVisible();
+    await webExpect(control).toHaveCount(0);
+    let failure: Error | undefined;
+    try {
+      await attempt();
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      failure = error;
+    }
+    expect(failure?.message).toContain('Ожидается одна видимая кнопка реакции в звонке');
+    expect(await sender.locator('#control-slot').getAttribute('data-attempt')).toBeNull();
+
+    await page.locator('#control-slot').evaluate(slot => slot.append(document.querySelector('template')!.content));
+    await webExpect(control).toBeVisible();
+    expect(await attempt()).toEqual({ paletteAppeared: false, recipientReactionAppeared: false });
+    expect(await sender.locator('#control-slot').getAttribute('data-attempt')).toBe('trusted');
+  });
 }), 60_000);
 
 test('the same message palette is visible before permission changes and disappears when disabled', () => withPage(async page => {

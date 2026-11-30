@@ -1,9 +1,8 @@
 // Источник: Ввод ручных tests, строка 5bc4cce3-50a5-4843-8f83-379105813f67
 // Редакция: 0ed5f8c328fa268afe544f4b157020d228d9c802b678cf17eed65ec1120da9cc
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/calls-and-stickers/media-test';
 import { withClosedGroup, controlMessage } from '../fixtures/group-reactions/revisions/9a9c1f39cf3656bd/closed-group';
-
-test.use({ channel: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
 
 test('RG-0140 Проверить запрет новой реакции в чате при разрешённых реакциях в звонке', {
   tag: ['@regress', '@accounts-2'],

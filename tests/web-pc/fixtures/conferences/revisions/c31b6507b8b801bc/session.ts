@@ -119,6 +119,9 @@ export async function prepareMedia(f: Meeting) {
   await f.first.setGrid(true);
   const tileId = await f.first.visiblePeerTileId();
   await expect.poll(() => f.first.tileVisible(tileId)).toBe(true);
+  await expect.poll(() => remoteVideo(f.first.grid, tileId), {
+    message: 'П1 получил активное видео П2 до отключения устройств',
+  }).toBe(true);
   return tileId;
 }
 

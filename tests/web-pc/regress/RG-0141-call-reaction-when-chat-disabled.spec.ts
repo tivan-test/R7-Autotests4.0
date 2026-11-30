@@ -1,11 +1,10 @@
 // Источник: Ввод ручных tests, строка 1967995d-6f3f-4596-b525-27a232846431
 // Редакция: cf1649efeb674e3b08d2d8fed12a3de1fa5b0e80ff463384d4c0534fa53390de
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/calls-and-stickers/media-test';
 import { withClosedGroup, controlMessage } from '../fixtures/group-reactions/revisions/9a9c1f39cf3656bd/closed-group';
 import { participantName } from '../fixtures/calls-and-stickers/call';
 import { conference } from '../fixtures/calls-and-stickers/revisions/27cdda669d13b44b/group-call';
-
-test.use({ channel: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
 
 test('RG-0141 Увидеть реакцию П2 в звонке при запрещённых реакциях в чате', {
   tag: ['@regress', '@accounts-2'],

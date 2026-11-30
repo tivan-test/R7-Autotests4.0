@@ -42,7 +42,7 @@ export async function observeCallReactionAttempt(senderCall: Locator, recipientC
         && element.matches('[tabindex], button, input, select, textarea, a[href], summary, [contenteditable="true"]');
       return { x, y, keyboard };
     }));
-    expect(controls.length).toBeLessThanOrEqual(1);
+    expect(controls, 'Ожидается одна видимая кнопка реакции в звонке').toHaveLength(1);
     const [control] = controls;
     if (control) {
       await senderCall.page().mouse.click(control.x, control.y);

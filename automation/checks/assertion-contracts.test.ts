@@ -5,7 +5,6 @@ import { observeCallReactionAttempt } from '../../tests/web-pc/fixtures/calls-an
 import { reactions } from '../../tests/web-pc/fixtures/group-numbers/rendered-message-reactions';
 
 import type { PeerChat } from '../../tests/web-pc/fixtures/chat';
-import { copyInvitationAddress } from '../../tests/web-pc/fixtures/group-invitations/native-clipboard-editor';
 import { inspectNamedPacks, stickerPicker } from '../../tests/web-pc/fixtures/message-composer/sticker-picker';
 import { observeStickerCatalog } from '../../tests/web-pc/fixtures/message-composer/sticker-catalog';
 import { confirmedAutoWordName } from '../../tests/web-pc/fixtures/shared-files/automatic-word';
@@ -194,16 +193,6 @@ for (const mutation of ['swapped thumbnails', 'swapped grid art', 'inert click w
     });
   }), 60_000);
 }
-
-test('the invited address must come from the current clipboard copy', () => withPage(async page => {
-  const address = 'https://clipboard.invalid/join/sample';
-  await page.route('https://clipboard.invalid/group', route => route.fulfill({ contentType: 'text/html; charset=UTF-8', body:
-    '<button onclick="navigator.clipboard.writeText(\'' + address + '\')">Копировать ссылку</button>' }));
-  await page.goto('https://clipboard.invalid/group');
-  const copy = page.getByRole('button', { name: 'Копировать ссылку' });
-  expect(await copyInvitationAddress(page, address, () => copy.click())).toBe(address);
-  await expect(copyInvitationAddress(page, address, async () => {})).rejects.toThrow('В буфере полная ссылка');
-}), 60_000);
 
 test('the document name comes from the confirmation description and preserves the formatted date', () => withPage(async page => {
   await page.setContent(`<div role="dialog"><h2>Документ создан</h2>

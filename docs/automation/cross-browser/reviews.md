@@ -619,3 +619,116 @@ env -i PATH="$PATH" HOME="$HOME" R7_NO_DOTENV=1 \
 **Предел результата.** Сведения и команды в `docs/automation/cross-browser/environments.md:29,41–65` согласуются с логами. Тег `web-pc-01-runner:latest` по независимому inspect всё ещё указывает на старый ARM-образ `sha256:f23687f70c1b264d24ee2fbaf7f212d34e3b603cae27f1c93fc90ca735ad4265`. Продуктовый запуск требует перехода на новый образ, вывода старых Runner и подтверждения эксклюзивности аккаунтов (`docs/automation/cross-browser/environments.md:74`). Приняты запуски браузеров в пустых профилях. Продуктовые результаты в этой приёмке отсутствуют.
 
 После runtime-review контроллер проверил отсутствие локальных контейнеров/Runner/guard и переключил default Compose tag на тот же проверенный image ID. `docker compose --env-file /dev/null config --images runner` и `docker image inspect` подтвердили defaultTag `web-pc-01-runner`, Linux amd64 и ID `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756`; старый ID по-прежнему доступен. Дополнительного продуктового запуска не было.
+
+## T5 CLIP-INVITE
+
+Исходники и синтетический контракт приняты; продуктовая приёмка 40 пар открыта. Локальные подробные логи хранятся в git-ignored `.superpowers/sdd/2026-11-30-r7-cross-browser/`; ниже сохранены команды, результаты и независимые выводы.
+
+### T5. CLIP-INVITE
+
+База источников `80a20692c7e1ba8824940c42b7bec9e282080dae`. Текущий HEAD `07db067f00a30ac2de358c27defdcdf2a634d6b9` содержит документацию закрытия T4. [Scope, ручные строки и точные предусловия](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-scope.md). [Diff партии для ревью](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-review.diff), SHA-256 `798b504ca5e0dd22563b79f043b7d0abad2606158a56c9dde862368efec1a1c5`.
+
+#### Требования и изменения
+
+| Требование | Изменение и свидетельство |
+|---|---|
+| Доказать настоящий отрицательный результат | В локальном контексте проверка убирает настоящую кнопку копирования в inert template, подтверждает отсутствие именно кнопки и вызывает существующий `copyInvitationAddress` через обычный `await`. Успех отрицательного случая требует ошибки сравнения адреса, события trusted `insertFromPaste` с проверочной строкой и как минимум одной последующей наблюдаемой вставки той же строки. Тайм-аут до фактической вставки не даёт пройти этот контракт. |
+| Восстановить пользовательское действие | Та же кнопка возвращается на страницу. Playwright нажимает её, приложение фикстуры копирует видимую ссылку, helper вставляет и возвращает точный адрес. Проверка отдельно сверяет значение из trusted события и проверяет через `withLocalEditor` вставку адреса на вторую строку. Все страницы и контексты закрываются после проверки. |
+| Исправить только общую точку WebKit | Локальный редактор теперь объявляет UTF-8 непосредственно в своём HTML. В WebKit route-ответ с HTTP `charset=utf-8` без HTML metadata был прочитан в Windows-1251. Русское доступное имя текстового поля исказилось, поэтому исходный helper останавливался на `toHaveValue('')`. Нативные клавиши, разрешения, ожидания, тайм-ауты и очистка исходного helper сохранены. |
+| Убрать ложноположительный путь Bun и проверить каскад | Старый Chromium-кейс с `.rejects` заменён проверкой через обычный `await` в multi-profile файле. Проверка DOCX по-прежнему выполняет прежнее сравнение имени из диалога. Отдельный прогон её полного файла и один Bun-процесс с clipboard перед DOCX завершились без ошибок. |
+| Сопоставить партии с авторскими критериями | Карта содержит 64 партии, 110 smoke, 246 regress и точные ID, пути, UUID, ручные ссылки, строки карты и число ролей. При построении проверены SHA-256 шести авторских полей всех 356 строк по сохранённому срезу. Для CLIP-INVITE проверены 10 файлов каталога, 40 сочетаний сценарий–браузер и статус `not-run` у каждой продуктовой пары. |
+
+Продуктовый вход SM-0109 использует активную ревизию `363307cce397a7b7` с `verifyClipboard: true`. В своём контексте П3 открывает фактически вставленный адрес и сверяет заголовок группы и отправленное сообщение. Ручные проверки полного текста, адреса, срока, добавочного номера, сохранения и отзыва ссылки привязаны к десяти исходным specs в [scope](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-scope.md). Их файлы и каталог сравнили побайтно с базой через Git. Проверка каталога сверила зарегистрированные SHA-256.
+
+#### Фактические проверки
+
+macOS 15.7.7 arm64, Bun 1.4.4 (38afee6c8), Playwright 1.64.1. Chrome и Edge запущены через реальные каналы `chrome` и `msedge`, Firefox и WebKit через соответствующие движки Playwright. [Версии проверенных T4 бинарников](../../../docs/automation/cross-browser/environments.md#macos-arm64) — Chrome 159.0.8154.34, Edge 158.0.4370.45, Firefox 157.0, WebKit 27.2. Запуски выполнены последовательно с очищенным окружением. В каждой команде ниже использовался префикс `env -i "HOME=$HOME" "PATH=$PATH" "TMPDIR=$TMPDIR" R7_NO_DOTENV=1`. Синтетические страницы открывали перехваченный `https://clipboard.invalid/` в пустых контекстах. Прочий сетевой трафик страницы блокировался.
+
+| Проверка | Команда | Результат |
+|---|---|---|
+| Первичный новый контракт с исходным helper | `bun --no-env-file test ./automation/checks/cross-browser-fixtures.test.ts --test-name-pattern 'CLIP-INVITE'` | Код 1. Chrome, Edge и Firefox подтвердили stale и fresh за 5,75–6,67 с каждый. WebKit остановился в синтетическом источнике. [Лог](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-red.log) |
+| Диагностика источника WebKit | Та же команда с шаблоном `'CLIP-INVITE webkit'` | Декодирование подписи кнопки как Windows-1251. Для чистого RED в контроле добавили HTML declaration UTF-8. [Диагностика](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-webkit-source-encoding.log) |
+| RED реального helper | `bun --no-env-file test ./automation/checks/cross-browser-fixtures.test.ts --test-name-pattern 'CLIP-INVITE webkit'` | Код 1, 5,58 с. Кнопка находилась, удалялась и проверялась. Реальный helper завершился на отсутствии русской подписи редактора после 5-секундного ожидания. Тест отклонил эту ошибку вместо того, чтобы принять её как устаревшую ссылку. [Лог](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-webkit-red.log) |
+| Точечный GREEN после UTF-8 | Та же команда WebKit | Код 0, 1/1 за 6,12 с. Отказ после настоящей устаревшей вставки и точная вставка после восстановления кнопки. [Лог](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-webkit-after-encoding.log) |
+| Старый Bun matcher до удаления | `bun --no-env-file test ./automation/checks/assertion-contracts.test.ts --test-name-pattern 'the invited address must come from the current clipboard copy\|the document name comes from the confirmation description and preserves the formatted date'` | Код 0, 2/2 за 37,23 с. Старый Chromium clipboard занял 36,88 с, DOCX после него — 65,11 мс. В историческом baseline были тайм-аут 60 с, поздняя ошибка Playwright и каскадный отказ DOCX. [Лог повтора](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-legacy-bun.log), [baseline](../../../private/cross-browser/baseline/diagnosis.md) |
+| Полный GREEN партии | `bun --no-env-file test ./automation/checks/cross-browser-fixtures.test.ts --test-name-pattern 'CLIP-INVITE'` | Код 0, 4/4, 44 assertions за 27,93 с. Проверки профилей заняли 4,86, 10,86, 6,15 и 5,95 с соответственно. [Лог](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-green.log) |
+| Соседние служебные контракты | `bun --no-env-file test ./automation/checks/assertion-contracts.test.ts` | Код 0, 12/12 за 5,51 с. DOCX прошёл за 36,26 мс. [Лог](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-assertion-contracts.log) |
+| Clipboard и DOCX в одном процессе | `bun --no-env-file test ./automation/checks/cross-browser-fixtures.test.ts ./automation/checks/assertion-contracts.test.ts --test-name-pattern 'CLIP-INVITE\|the document name comes from the confirmation description and preserves the formatted date'` | Код 0, 5/5 за 28,26 с. DOCX прошёл после всех четырёх clipboard-профилей за 105,53 мс. [Лог](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-clipboard-then-docx.log) |
+| Каталог | `bun --no-env-file test ./automation/checks/catalog.test.ts`, тот же каталоговый check с явным путём | Код 0, 5/5. [Лог](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-catalog.log) |
+| Типы и lint | `bun --no-env-file run typecheck` и `bun --no-env-file run lint` | Обе команды завершились с кодом 0. [Typecheck](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-typecheck.log), [lint](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-lint.log) |
+| Карта и diff | Проверка точного порядка ID, продуктовой команды, UUID, путей и всех относительных ссылок в каждом из 64 разделов. `git diff --check` для двух изменённых путей и `git diff --no-index --check /dev/null <path>` для двух новых. | Карта и 40 статусов совпали с назначением. Git не сообщил об ошибках форматирования. |
+
+#### Точные файлы поставки
+
+- [native-clipboard-editor.ts](../../../tests/web-pc/fixtures/group-invitations/native-clipboard-editor.ts)
+- [cross-browser-fixtures.test.ts](../../../automation/checks/cross-browser-fixtures.test.ts)
+- [assertion-contracts.test.ts](../../../automation/checks/assertion-contracts.test.ts)
+- [adaptation-batches.md](../../../docs/automation/cross-browser/adaptation-batches.md)
+
+#### Оставшаяся приёмка
+
+- Четыре синтетических результата получены на macOS. Linux Docker прошёл инфраструктурный preflight T4 и отдельный синтетический прогон, описанный ниже. Приёмка 40 продуктовых сочетаний ожидает выполнения. Продуктовый запуск требует подтверждения эксклюзивности аккаунтов и источника образа текущей партии. Начать с SM-0109 и RG-0163, затем выполнить всю партию по [карте](../../../docs/automation/cross-browser/adaptation-batches.md#clip-invite), сохраняя попытки и очистку.
+- Прогон ограничен перечисленными файлами. Служебный набор целиком в этой партии не запускался. Остальные 63 партии находятся в `not-run`.
+- Независимые spec-review и code-review, коммит, запись итоговых ревью и обновление продуктовых статусов выполняет контроллер после получения доказательств.
+
+#### Синтетический повтор в Linux
+
+Проверенный образ T4 `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756` запущен в режиме linux/amd64. Bun 1.4.4, /etc/r7-runner-build-revision содержит `80a20692c7e1ba8824940c42b7bec9e282080dae`. Три файла текущего незакоммиченного diff подключены только для чтения. Эта проверка относится к наложенной редакции CLIP-INVITE. Контейнер работал без сети, без каталогов авторизации, результатов или других приватных mounts. [Лог](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-linux-overlay.log).
+
+```sh
+set -o pipefail
+docker run --rm --pull never --network none --platform linux/amd64 --init --shm-size 1g \
+  --name r7-t5-clip-invite-synthetic --entrypoint /bin/sh --env R7_NO_DOTENV=1 \
+  --mount "type=bind,src=$PWD/tests/web-pc/fixtures/group-invitations/native-clipboard-editor.ts,dst=/app/tests/web-pc/fixtures/group-invitations/native-clipboard-editor.ts,readonly" \
+  --mount "type=bind,src=$PWD/automation/checks/cross-browser-fixtures.test.ts,dst=/app/automation/checks/cross-browser-fixtures.test.ts,readonly" \
+  --mount "type=bind,src=$PWD/automation/checks/assertion-contracts.test.ts,dst=/app/automation/checks/assertion-contracts.test.ts,readonly" \
+  sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756 \
+  -ec 'printf "%s\n" "Synthetic Linux run with three readonly overlays from the current uncommitted CLIP-INVITE diff" && uname -m && bun --version && cat /etc/r7-runner-build-revision && exec bun --no-env-file test ./automation/checks/cross-browser-fixtures.test.ts ./automation/checks/assertion-contracts.test.ts --test-name-pattern "CLIP-INVITE|the document name comes from the confirmation description and preserves the formatted date"' \
+  2>&1 | tee .superpowers/sdd/2026-11-30-r7-cross-browser/task-5-clip-invite-linux-overlay.log
+```
+
+Код 0, 5 прошли, 11 отфильтрованы, 0 ошибок, 45 assertions за 43,65 с. Chrome 8,97 с, Edge 9,59 с, Firefox 11,31 с, WebKit 11,94 с. DOCX прошёл после четырёх браузеров за 694,75 мс. Состояние контейнера во время прогона подтвердило `network=none`, `autoRemove=true` и три mount с `writable=false`. Контейнер автоматически удалён после выхода. 40 продуктовых сочетаний остаются `not-run`.
+
+### CLIP-INVITE — независимое ревью соответствия требованиям
+
+**Исходники и синтетический контракт одобрены. Продуктовая приёмка открыта.** В четырёх файлах представленного пакета не обнаружено расхождений со scope первой партии. Проверенный SHA-256 пакета — `798b504ca5e0dd22563b79f043b7d0abad2606158a56c9dde862368efec1a1c5`. Для T5 в целом остаются продуктовые прогоны, отдельное ревью качества кода и последующие партии. Основание — `task-5-brief.md:7–13`, `task-5-clip-invite-scope.md:7–17`.
+
+#### Проверенные требования
+
+- В карте 356 уникальных продуктовых кейсов распределены по 64 партиям. Независимая сверка с `task-5-assignment.json` подтвердила состав и порядок каждой партии, продуктовую команду, путь spec, обе UUID, адрес ручной строки, число аккаунтов и ссылку через номер строки карты критериев. Для 356 строк пересчитаны SHA-256 шести авторских полей локального снимка документа 3288, совпадение 356/356. Для десяти кейсов CLIP-INVITE исходные названия, предусловия, ожидаемые результаты и постусловия совпадают с карточками scope, тексты всех шагов воспроизведения найдены в общих spec. Для десяти файлов проверены обе привязки UUID, путь и фактический SHA-256 по каталогу. Пакет не содержит изменений в зарегистрированных specs, каталоге или матрице. См. `docs/automation/cross-browser/adaptation-batches.md:3–18,83–106`, `task-5-clip-invite-scope.md:19–109`, `docs/automation/cross-browser/criteria-map.md:6–12`.
+- Учитывался риск ошибочно привязать SM-0109 к одноимённой неактивной фикстуре. В `tests/web-pc/smoke/SM-0109-third-user-joins-by-link.spec.ts:6,12,20–23` включён `verifyClipboard`, П3 открывает URL и сверяет название группы и отправленное сообщение. В активной редакции `tests/web-pc/fixtures/group-permissions/revisions/363307cce397a7b7/access-with-rendered-message.ts:40,81–87` URL в этом режиме возвращает реальный `copyInvitationAddress`. Для RG-0163 исходное сравнение двух полных адресов, фактической вставки во вторую строку и срока в обеих панелях сохранено в `tests/web-pc/regress/RG-0163-membership-panel-copy-same-address.spec.ts:14–32`. Полный текст, номер, сроки и точное равенство URL остальных кейсов остаются в их прежних assertions. Связи с каждым spec перечислены в `docs/automation/cross-browser/adaptation-batches.md:97–106`.
+- Для проверки риска ложноположительного отказа потребовалось дочитать тело helper, обрезанное контекстом diff. В `tests/web-pc/fixtures/group-invitations/native-clipboard-editor.ts:19–31,34–52` нативные клавиши копируют проверочную строку и вставляют в редактор. После действия реальное значение должно совпасть с ожидаемым адресом. Изменение ограничено HTML локального редактора, содержащим объявление UTF-8, строки 11–17. Сетевая подмена в новом тесте обслуживает синтетический origin. Продуктовый API для получения результата не используется.
+- В `automation/checks/cross-browser-fixtures.test.ts:17–38,43–76` наблюдатель принимает только trusted `insertFromPaste` на textarea. Тест убирает настоящую кнопку из DOM, сверяет число совпадений и вызывает helper через обычный await. Требуются сообщение ошибки сравнения, первая вставка проверочной строки и хотя бы одна следующая вставка того же значения. После возврата той же кнопки тест сверяет результат helper и независимо зарегистрированное значение с видимым адресом. Отдельное действие подтверждает реальную вставку во вторую строку. Старый Bun matcher удалён, соседний DOCX-контракт сохранён, см. `task-5-clip-invite-review.diff:13–29`.
+- Первичный RED относится к синтетическому источнику, где WebKit не находил элемент из-за кодировки (`task-5-clip-invite-red.log:10–25`, `task-5-clip-invite-webkit-source-encoding.log:4–17`). После исправления страницы источника отдельный RED обнаружил отсутствие textbox с русской подписью **в действующем helper**. Контракт отверг этот посторонний отказ вместо зачёта отрицательной проверки (`task-5-clip-invite-webkit-red.log:9–22`). После изменения локального редактора WebKit прошёл точечно, затем на macOS прошли Chrome, Edge, Firefox и WebKit, 44 assertions (`task-5-clip-invite-webkit-after-encoding.log:4–10`, `task-5-clip-invite-green.log:4–12`). Windows-1251 напрямую напечатана в логе источника. Для страницы helper причинная связь с декларацией HTML поддержана RED/GREEN, но отдельного измерения её document.characterSet в логе нет.
+- Соседний DOCX прошёл после четырёх clipboard-контрактов в одном процессе, весь прежний файл после миграции прошёл 12/12, каталог 5/5 (`task-5-clip-invite-clipboard-then-docx.log:4–16`, `task-5-clip-invite-assertion-contracts.log:15–20`, `task-5-clip-invite-catalog.log:4–13`). Прежний matcher на текущем повторе тоже прошёл, запуск не воспроизвёл исторический каскад (`task-5-clip-invite-legacy-bun.log:4–11`). Для typecheck и lint сохранены команды, коды выхода 0 указаны исполнителем (`task-5-clip-invite-report.md:32`).
+
+#### Границы решения
+
+Независимая выборка в `docs/automation/cross-browser/matrix.csv` содержит ровно десять назначенных ID × четыре конкретных браузера, каждая из 40 пар имеет статус `not-run`. Свежая авторизация, роли и очистка в продуктовой среде для этой редакции пока не подтверждены. Linux Docker проходил preflight T4, журнал синтетического clipboard-контракта этой партии в Linux на момент ревью отсутствует. Для продуктовых запусков ожидаются подтверждение эксклюзивности аккаунтов и образ текущей партии. Очерёдность и команды заданы в `docs/automation/cross-browser/adaptation-batches.md:89–93` и `task-5-clip-invite-report.md:42–46`. Проверки выполнялись по сохранённому ручному снимку, текущее состояние удалённого Juxt не опрашивалось. Браузерные и служебные наборы в рамках ревью повторно не запускались.
+
+#### Дополнение по Linux и окончательный вердикт по исходникам
+
+**Принято.** Открытый на первоначальном ревью вопрос о Linux-контракте закрыт для проверенной конфигурации. Журнал Linux x86_64 с Bun 1.4.4 и базовой ревизией `80a2069` фиксирует четыре успешных clipboard-контракта подряд, затем успешный диагностический DOCX в том же процессе, всего 5/5, 45 assertions за 43,65 с. См. `task-5-clip-invite-linux-overlay.log:1–20`. Сохранённая команда в дополнении к `task-5-clip-invite-report.md` привязывает этот результат к образу T4 `sha256:c3f9691c3269278599d84931d6bc52d80fb8183964fd473bd9b38a87ccd89756` с тремя файлами партии, подключёнными только для чтения, без сети и mounts авторизации. Автоудаление задано командой, фактическое удаление отмечено исполнителем.
+
+Обе последовательные правки `task-5-clip-invite-doc-final.diff` и `task-5-clip-invite-doc-status.diff` затрагивают только карту партий. В её текущих строках 18, 85 и 95 верно указаны среды, исполнение на образе T4 с наложенными файлами, принятое ревью исходников и открытая продуктовая приёмка. Независимое ревью кода одобрено с одним неблокирующим ограничением диагностики последней попытки poll (`task-5-clip-invite-code-review.md`, раздел «Замечания»). Все 40 продуктовых пар сохраняют статус `not-run`. Ссылка на раздел `reviews.md#t5-clip-invite` предусмотрена для сводки контроллера до коммита. При сверке дополнения тесты повторно не запускались.
+
+### T5 CLIP-INVITE — code review
+
+**Вердикт по коду: Approved.** Блокирующих замечаний нет. Проверен пакет `798b504ca5e0dd22563b79f043b7d0abad2606158a56c9dde862368efec1a1c5` между базой `80a2069` и контрольной точкой `07db067`.
+
+#### Проверенные свойства
+
+- `tests/web-pc/fixtures/group-invitations/native-clipboard-editor.ts:8–31` — HTML явно объявляет UTF-8 в дополнение к HTTP-заголовку. Русское доступное имя поля, выбор платформенной клавиши, ожидание изменения значения и закрытие вкладки в `finally` сохранены. Ханк обрывался внутри `withLocalEditor`, поэтому дополнительно прочитан остаток helper и `copyInvitationAddress` (`:19–52`).
+- `automation/checks/cross-browser-fixtures.test.ts:17–31,44–64` — настоящая кнопка перенесена в инертный `template`. Синхронно проверяется её отсутствие, callback проходит без попытки кликнуть отсутствующий локатор. Контракт требует ошибку сравнения ожидаемого адреса и отдельное свидетельство native paste: trusted `insertFromPaste` сначала с `TEST_Буфер_…`, затем хотя бы ещё раз с той же строкой. Отказ при открытии редактора или вставке без наблюдаемого stale не удовлетворяет этим проверкам. Проверена обработка исключений в установленном Playwright `node_modules/playwright/lib/matchers/expect.js:13394–13411`, где выброшенная до дедлайна ошибка callback выходит из `expect.poll` без подмены сообщением внешнего сравнения.
+- `automation/checks/cross-browser-fixtures.test.ts:66–82` — возвращается тот же DOM-узел кнопки. Клик по восстановленной кнопке даёт точный видимый адрес и в результате общего helper, и в trusted событии вставки. Прямой вызов `withLocalEditor` отдельно подтверждает точное двухстрочное значение. Контекст и браузер закрываются во вложенных `finally`, локальный редактор закрывается внутри helper.
+- `automation/checks/cross-browser-fixtures.test.ts:10–16,32–38` — каждый профиль запускается в отдельном пустом контексте. Проверен mapping `automation/runner/browsers.ts:1,17–21,50–56` для риска запуска bundled Chromium вместо Chrome или Edge. `automation/checks/assertion-contracts.test.ts:194` сохраняет соседний DOCX-контракт после переноса прежнего clipboard-теста. Сохранённые логи показывают 4/4 синтетических профиля, 5/5 в одном процессе с DOCX, 12/12 в отдельном файле, 5/5 для каталога и успешные typecheck/lint. Повторных прогонов не было.
+
+#### Замечания
+
+- **Minor, диагностическое ограничение** — `tests/web-pc/fixtures/group-invitations/native-clipboard-editor.ts:46–50`, `automation/checks/cross-browser-fixtures.test.ts:60–64`. Если после успешно наблюдённой stale-вставки очередная попытка зависнет до внешнего дедлайна, Playwright может сформировать ошибку сравнения по последнему завершённому результату (`node_modules/playwright-core/lib/coreBundle.js:4754–4774`). Контракт по-прежнему требует фактическую семантическую ошибку и свежую вставку после восстановления. По этой ошибке нельзя отдельно диагностировать последний незавершённый retry.
+
+#### Границы результата
+
+- `docs/automation/cross-browser/adaptation-batches.md:88–95` — приёмка относится к синтетике macOS. Контракт Linux и все 40 продуктовых сочетаний остаются `not-run`. Зарегистрированные сценарии, каталог и матрица вне проверенного диффа. Соответствие авторским критериям проверено отдельным spec-review.
+
+Minor диагностическое ограничение последнего незавершённого poll retry сохранено для финального whole-branch review. Оно не отменяет подтверждённую stale-вставку и положительный контроль; блокирующих замечаний нет.

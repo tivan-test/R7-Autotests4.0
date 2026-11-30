@@ -25,7 +25,7 @@
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0–T3 код accepted; T3 два раунда исправлений, product acceptance открыта |
-| Следующий точный шаг | T5 CLIP-INVITE: получить report/diff и проверки, независимые spec/code-review; реальные T3/T5 прогоны после ответа об аккаунтах |
+| Следующий точный шаг | Commit CLIP-INVITE; затем bounded native-picker implementation по task-5-native-scope.md; реальные T3/T5 прогоны ждут аккаунтов |
 | Блокеры выполнения | Продуктовые прогоны ждут T4 runtime/locks и ответа об эксклюзивности П1/П2/П3; два baseline service failures открыты до T5 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -39,7 +39,7 @@
 | T2 Projects и выбор пар | done | accepted | accepted | `26e845b`; reviews.md |
 | T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | `f4fe7a4`; реальные прогоны ждут T4/эксклюзивности |
 | T4 Среды и preflight | done | accepted incl runtime | accepted | `80a2069`; image c3f9691c…; native/Docker4/4 |
-| T5 CLIP-INVITE (первая партия) | in-progress: synthetic | not-started | not-started | BASE80a2069; /root/t5_clip_invite |
+| T5 CLIP-INVITE (первая партия) | source accepted; product blocked | accepted native/Linux | accepted | 4/4 native+Linux; 40 product not-run; commit следует |
 | T6 Яндекс spike / gate | not-started | not-started | not-started | — |
 | T7 Juxt и история результатов | not-started | not-started | not-started | — |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
@@ -201,3 +201,9 @@ T4 actualDocker verification reported success: exactarchive80a2069 buildexit0, d
 ## T4 complete / T5 active 2026-11-30T12:40:19.783412+00:00
 
 T4source80a2069 and runtime independentlyaccepted by /root/t4_spec_review; allT4checkboxesclosed. NativecleanexactSHA4/4, Dockerexactarchive4/4/exit0; imagec3f9691c… Linuxamd64/ARMdaemon emulationtrue. Runtime report/review now durable reviews.md. Controllerdefaultcutover proof task-4-default-cutover.json: defaultweb-pc-01-runner nowverifiedsameimage; oldf23687 image retained. dockerps empty/noRunner/no guard checked beforetag; this doesnotconfirmothermachinesaccountavailability. T4allownprocesses/worktree/tempscleaned, stagedimagekept. T5actor /root/t5_clip_invite sole sourceimplementer, knownscope10cases, nativeclipboard ordinaryawait validatedChrome/Edge/Firefox, WebKitcharsetdiagnosisongoing; adaptation-batches.md initialized. No products/Juxt, all1424productpairsnot-run. Next batchreport and independentreviews, thencommit. Pendinguserexclusiveaccounts remainsrequired beforeactualT3/T5acceptance.
+
+T4 factualdocs committed07db067 (image remains exactsource80a2069). T5CLIP-INVITE firstbatch realhelper WebKitRED then explicitHTMLcharsetfix4profileGREEN; combinedDOCX5pass/assertionfile12pass/catalog5pass/typecheck/lint0 reported, stable report/diff pending independent review. 40productpairsnot-run. No sourcecommit yet.
+
+## T5 CLIP-INVITE code closeout 2026-11-30T12:54:07.517493+00:00
+
+Independent Astra spec (includingLinuxfacts) and Solhigh code accepted4filebatch; no blockingfindings. Native4clipboardprofiles+diagnosticChromiumDOCX5pass; Linux3ROoverlay on imagec3f9691c5pass45assertions43.65s, noauth/network, containerremoved. Originalhelperspecs/catalog unchanged except sharedlocaleditor UTF8, sourceSHAregisteredfiles unchanged. Newmap356IDs64batches validated. Sourcecommit subject `fix: preserve invitation clipboard contract across browsers`. All40productpairsnot-run; globalT5notcomplete. Deferredminor:lastunfinishedpollretrydiagnostic, finalreviewpointerreviews.md. /root/t5_native_scope Astra completedread-only11cases44pairscope and realLinuxfeasibility: bundledChromiumbaseline4pass; brandedChromeCancel/filterproven; Edge/FirefoxshowOSwindowsbutoldcontrollerrejectstitles; WebKitbutton→inputclick noOSwindow/events. No productruns. Nextfreshnativeimplementer, samecriteria/noCDPfallback/nofakeCancel.

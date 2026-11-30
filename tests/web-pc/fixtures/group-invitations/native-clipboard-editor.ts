@@ -8,7 +8,10 @@ export async function withLocalEditor(page: Page, body: (f: {editor:Locator; pas
   const local = await context.newPage();
   try {
     const address = origin + '/test-local-editor-' + crypto.randomUUID();
-    await local.route(address,route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<label>Локальный редактор<textarea></textarea></label>'}));
+    await local.route(address, route => route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><meta charset="utf-8"><label>Локальный редактор<textarea></textarea></label>',
+    }));
     await local.goto(address);
     const editor = local.getByRole('textbox',{name:'Локальный редактор'});
     await expect(editor).toHaveValue('');

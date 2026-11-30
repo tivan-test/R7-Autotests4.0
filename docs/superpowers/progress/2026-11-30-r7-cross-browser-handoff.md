@@ -2,6 +2,14 @@
 
 Обновлено: 1 декабря 2026, 02:35 МСК (30 ноября 23:35 UTC). Рабочий журнал обновляется после каждого законченного шага.
 
+## Active checkpoint: coverage accepted, canonical first-product in progress
+
+N3 committed `2c7eb4cc5698553f7aec4464326e63a39f81ef69`. Pure coverage two-file patch `af3a3321ff98c706eea8b3a0ac2b6ade86c0a4793f0313fd9122010cff4d71eb` accepted by independent Astra spec and Sol code review. RED missingmodule, GREEN20/45, typecheck0, companion274pass/5opt-in skips/0fail. Preparing explicit2source+3docs commit. SDD task-8-coverage-report.md and both full reviews preserved. Minor literal parameter placeholders queued for the next projection/test edit. Normalization/target applicability/archival integrity/export remain open, with fully read task-8-coverage-projection-preflight.md.
+
+Canonical N3 image `ee8b83541d91e4a35edf68f7c915572c21acaf2091d3bf76c6857f071d009ebb`, project manifest `1db9b840176d5897a79a9958eae54d171d14c8360f4de52e511556510f54efe5`, retained physical store `/Users/t1/R7/R7-Autotests4.0/private/t8-native-canonical-2c7eb4c.l2ZZVqra`. Audit/build full reports read, controller independently checked image/receipt/manifest/tree hashes. Exact eight-scope SM0000/SM0001 core admission authorized and written; sole product actor `/root/native_canonical_audit` (Sol high). Diagnostics session59407, private logs `/Users/t1/R7/R7-Autotests4.0/private/t8-native-first-product.o40ZrwcM`. Product allowed only after diagnostics and fresh shared lock owner check; P1 authorization persists. No result yet, all1424matrix rows remain not-run. Do not poll/kill agent-owned handle or detach its mount. Read task-8-native-first-product-report.md and receipt when READY.
+
+Next source after coverage commit: fresh Sol for task-5-dom-navigation-brief.md + task-5-dom-shell-scope.md (nine IDs,36pairs); exact criteria/negative controls ready. DOM-PROFILE/APPEARANCE scope115lines now fully read, later separate batches. Source writer and product actor must not compete for accounts. Later revisions do not inherit early2c product passes without verified equivalence. Prior checkpoint sections below are historical.
+
 ## Текущий checkpoint — N3 принят, подготовка коммита
 
 N3 принят независимыми spec/code-review после fix1. Три воспроизведённых случая reader закрыты: неоднозначная пара, явный duplicate, совместимость headerless uppercase40. Полные отчёты сохранены в reviews.md и SDD `task-8-native-attempt-{spec,code}-rereview-1.md`. Открытых Critical/Important N3 нет.

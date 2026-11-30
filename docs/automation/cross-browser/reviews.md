@@ -1887,3 +1887,69 @@ Base f15d8d735a63cab057ce05074a54d089990233fc; full913f93089af376db39b128cb9f0a0
 ## Оценка качества
 
 **Approved.** Исправления устраняют оба нарушения на общей границе чтения. Новых дефектов в дельте fix1 не выявлено.
+
+
+## T8 pure coverage independent acceptance
+
+BASE2c7eb4c; full patch af3a3321ff98c706eea8b3a0ac2b6ade86c0a4793f0313fd9122010cff4d71eb. Controller read both complete reports, verified file/patch hashes and strict forward/reverse applicability; empty index, matrix/historic files preserved. No product claims.
+
+
+### task-8-coverage-spec-review.md
+
+### Spec compliance
+
+✅ Первые три пункта T8 выполнены. Проверен двухфайловый патч к `2c7eb4cc5698553f7aec4464326e63a39f81ef69`. Вычисленный SHA-256 патча совпадает с заданным `af3a3321ff98c706eea8b3a0ac2b6ade86c0a4793f0313fd9122010cff4d71eb`.
+
+- `automation/runner/cross-browser-coverage.ts:38` принимает текущий план и нормализованные наблюдения. Проверка ожидаемых ключей отклоняет setup и дубли. Отбор по ожидаемому ключу исключает посторонние факты. `automation/checks/cross-browser-coverage.test.ts:34` проверяет точную сводку для 1 из 4 пар, идемпотентность и 4 из 4.
+- `automation/runner/cross-browser-coverage.ts:29` проверяет UTC-момент, а выбор актуального наблюдения на строке 56 учитывает исход и применимость при равенстве времени. Более поздний однозначный факт вытесняет конфликт. Невалидное время оставляет затронутую пару неопределённой. UUID и путь артефакта сохраняются во входном контракте и не участвуют в выборе победителя.
+- `automation/runner/cross-browser-coverage.ts:66` собирает списки в порядке плана, различает отсутствие наблюдения и наблюдавшийся not-run и требует непустого полного покрытия. Точечно проверен риск ложного зачёта через общий предикат. В `automation/runner/saved-run-result.ts:132` только применимый passed возвращает true. Второй точечный контроль, `automation/runner/planning.ts:23`, подтвердил значение общего setup ID. Патч касается двух оговорённых файлов, изменений продуктовых ID, UUID и ручных критериев в нём нет.
+- `task-8-coverage-red.log:7` фиксирует ожидаемую ошибку отсутствующего модуля. `task-8-coverage-green.log:25` фиксирует 20 успешных тестов и 45 проверок, `task-8-coverage-report.md:35` сообщает успешный typecheck, `task-8-coverage-service.log:315` фиксирует 274 успешных, 5 пропущенных, 0 упавших. Существующие прогоны использованы без повторного запуска.
+
+### Cannot verify from diff
+
+⚠️ Для приёмки потребителя остаются проверки проекции. Завершённой паре соответствует конец попытки, interrupted и not-run — фиксация операции, в том числе после завершённой ранней попытки. Потребитель проверяет привязку ID, роли, пути, UUID, SHA артефакта и попыток, целевую редакцию и среду. `task-8-coverage-report.md:14` и `task-8-coverage-report.md:16` явно сохраняют эти обязательства. Синтетические retry-проверки используют время готового наблюдения. Для отдельной продуктовой приёмки нужны актуальные результаты всех N × 4 пар. В `task-8-coverage-report.md:44` зафиксированы лишь 1 424 строки not-run. Сервисное выполнение и пропуски не дают продуктового результата.
+
+### Strengths
+
+В `automation/checks/cross-browser-coverage.test.ts:41` исходы проверяются в обоих порядках ввода. Примеры с равным моментом в двух формах UTC и с более новым наблюдением покрывают случаи, когда сортировка по строке или UUID дала бы другой ответ. На `automation/checks/cross-browser-coverage.test.ts:144` сохранённые retry-истории проходят через настоящий ридер, классификатор и accessor SHA.
+
+### Issues
+
+- Critical — отсутствуют.
+- Important — отсутствуют.
+- Minor — `task-8-coverage-green.log:5` и `task-8-coverage-green.log:22` показывают буквальный `%s` в параметризованных названиях. В логе нельзя напрямую прочитать значение каждого аргумента. При следующей правке можно дать каждой строке таблицы одно сформированное имя. Проверяемые значения и итог тестов от этого не зависят.
+
+### Assessment
+
+**Task quality — Approved.** Выбор актуального наблюдения и подсчёт покрытия соответствуют контракту чистого агрегатора. Изменения исходников для прохождения этого гейта не требуются.
+
+
+### task-8-coverage-code-review.md
+
+# T8. Code review агрегатора покрытия
+
+## Соответствие требованиям
+
+- ✅ Бриф для первых трёх пунктов T8 выполнен. Патч содержит оба заявленных файла. SHA-256 патча `af3a3321ff98c706eea8b3a0ac2b6ade86c0a4793f0313fd9122010cff4d71eb` совпал, дифф в пакете идентичен патчу. База `2c7eb4cc5698553f7aec4464326e63a39f81ef69`.
+- ✅ Агрегатор использует только ожидаемые ID/браузеры. Он отклоняет setup и повтор ключа в продуктовом плане, сохраняет порядок ожидаемых пар в обоих списках и требует непустой полный план. Пропущенная запись идёт в `missing`, наблюдавшийся `not-run` в `unresolved`. `automation/runner/cross-browser-coverage.ts:38`, `automation/runner/cross-browser-coverage.ts:63`.
+- ✅ Для зачёта требуется строгий `browserCheckbox(...) === true`. Сверен контракт общего предиката, поскольку от него зависит зачёт позднего `failed`, `flaky`, `blocked`, `skipped`, `interrupted`, `not-run` и неприменимого pass. `automation/runner/cross-browser-coverage.ts:69`, `automation/runner/saved-run-result.ts:132`.
+- ⚠️ Нормализация архивов и основная приёмка всех N × 4 пар остаются у потребителя. Граница явно обозначена в типе входа и в отчёте. Из этого патча нельзя подтвердить выбор времени конца попытки для `passed/failed/flaky`, времени операции для `interrupted/not-run` и `blocked/skipped` без завершённой продуктовой попытки, принадлежность к целевой редакции и среде, ID/роль/путь/UUID, SHA архива и каждой попытки, проверку подмены под одним operationId и сохранение ручных критериев. Эти условия проверяются при интеграции с текущим планом. Инфраструктурные прогоны учитываются отдельно. `automation/runner/cross-browser-coverage.ts:5`, `task-8-coverage-report.md:12`.
+
+## Сильные стороны
+
+- Сравнение как моментов UTC сохраняет эквивалентность форм записи. Метка конфликта сохраняется только на максимальном моменте, новый однозначный факт её вытесняет, а некорректное время оставляет затронутую пару неопределённой. UUID, путь артефакта и порядок чтения не участвуют в выборе. `automation/runner/cross-browser-coverage.ts:29`, `automation/runner/cross-browser-coverage.ts:48`.
+- Тесты сверяют точные сводки, проходят оба порядка конфликтующих фактов и проверяют две формы сохранённого ретрая через `readSavedResult`, `classifyPair` и `verifiedSourceSha256`. Видимый `passed: true` не превращает ни один из этих ретраев в зачтённый строгий pass. `automation/checks/cross-browser-coverage.test.ts:32`, `automation/checks/cross-browser-coverage.test.ts:48`, `automation/checks/cross-browser-coverage.test.ts:140`.
+- Проверил риск применения истории публикации как входа. Принятый `savedPairCurrentProblem` зависит от каталога текущей публикации и проверяет факты, для которых определено значение поля. `compareBrowserHistory` работает с квитанциями и текущим состоянием полей. Агрегатор отделён от обоих путей. `automation/runner/publish-run.ts:452`, `automation/runner/publish-run.ts:560`, `automation/runner/cross-browser-coverage.ts:1`.
+- Проверил риск побочных действий от импорта `setupId` через планирование. Ссылка на setup строится из статического каталога на уровне модуля, функция использует только свои входы. `automation/runner/planning.ts:23`, `automation/catalog/entries.ts:5`, `automation/runner/cross-browser-coverage.ts:38`.
+- Сохранённые логи показывают целевой RED по отсутствующему импорту, GREEN с 20 пройденными тестами и 45 проверками, вывод `tsc --noEmit` и 274 пройденные сервисные проверки с пятью явно отмеченными пропусками. Повторный запуск для этого ревью не потребовался. `task-8-coverage-report.md:33`.
+
+## Замечания
+
+- Критических, важных и мелких замечаний к двум файлам патча нет.
+
+## Оценка
+
+**Качество задачи — Approved.** Расчёт линейный по числу входных пар и наблюдений. Агрегатор сохраняет границу доверия между подготовкой доказательств и подсчётом покрытия.
+
+
+Controller disposition of cross-task verification: archive projection/time normalization/current target and N x4 acceptance are explicit remaining consumer/acceptance obligations, not supplied by this pure function. Scope preserved in task-8-coverage-projection-preflight.md. Minor log title placeholders remain queued for that next test edit.

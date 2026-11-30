@@ -1,6 +1,6 @@
 # R7 cross-browser: состояние и передача агенту
 
-Обновлено: 30 ноября 2026, МСК. Это рабочий журнал, следующий исполнитель обновляет его после каждого законченного шага и перед остановкой.
+Обновлено: 1 декабря 2026, 00:38 МСК (30 ноября 21:38 UTC). Это рабочий журнал, следующий исполнитель обновляет его после каждого законченного шага и перед остановкой.
 
 ## Читать сначала
 
@@ -13,22 +13,22 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | Пользователь возобновил работу до конца плана. T7B закоммичен fe99c7d; T7C1 принят обоими независимыми ревью после fix2, controller фиксирует коммит. Остальные партии и продуктовая приёмка T5 открыты |
+| Этап | Пользователь возобновил работу до конца плана. T7B fe99c7d, T7C1 7b4c9a8; T7C2 принят после двух независимых раундов исправлений и подготовлен к коммиту. Далее T8 native buildhost. Остальные партии и продуктовая приёмка T5 открыты |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `fe99c7dc24f109f885a30ff207ff38b1ced08a58`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c; T7A2 3133992; T7B fe99c7d |
-| Незакоммиченные изменения | C1: 13 tracked source/test путей; fix2 изменяет 4 из них. Последний reviewed full5c41f678/fix1 принят по исходным 8 замечаниям, 2 новых исправляются. Последние проверки fix1: 244 pass/2729 assertions, typecheck 0. Отдельно controller plan/handoff и новый juxt-migration.md; индекс пуст, все 429 исторических untracked сохранены |
+| Коммит реализации | HEAD `7b4c9a89e403dd8f1158258aaeb9a01f4a4046e6`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff; T7A1 96ecf4c; T7A2 3133992; T7B fe99c7d; T7C1 7b4c9a8 |
+| Незакоммиченные изменения | C2 frozen full783f5df7…: 9 source/check путей, controller plan/handoff/reviews/juxt-migration. Подготовка адресного коммита13путей от BASE7b4c9a8. Индекс пуст,429исторических untracked сохранены; фактический commit/readback записать в task-7c2-commit.json |
 | Продуктовые прогоны этой работы | Не выполнялись |
-| Изменения Juxt этой работы | Не выполнялись |
+| Изменения Juxt этой работы | 30.11 20:44 UTC: добавлены только пустые boolean WebKit и Chromium в 3282; 357/367 полных строк и прежние схемы/связи совпали before/after. Receipt task-7-migration-receipt.json; независимый post-review PASS task-7-migration-readback-review.md. Browser-результаты не публиковались |
 | Независимое ревью реализации | T0–T4 и все перечисленные закоммиченные партии T5 приняты. Открытых Critical/Important этих партий нет; Minor — в `final-review-queue.md` |
-| Следующий точный шаг | Зафиксировать точный C1 commit и затем GO свежему Sol на C2 по task-7c-implementation-scope.md и task-7c2-preflight.md. Перед правкой сверить C1 findCompletedRunReport/receipt API, сохранить все регрессии. C1 final8d3f0f27, original8+new2 закрыты; Minor catalog lifecycle входит C2. Native scope и coverage preflight T8 готовы, без source GO |
+| Следующий точный шаг | Закоммитить принятый C2 full783f5df72ed4e097d9a4b4f7e6e77a5bacbe7dbf7e26649f3e0be7096ded9582. Оба task-7c2-{spec,code}-rereview-2.md прочитаны и приняты; final210pass2231/type0, все10существенных замечаний закрыты, Minor snapshotCLI в final queue. После успешного commit дать source GO Sol /root/t8_native_build: task-8-native-build-brief.md + preflight, только первая часть host build/manifest/UDRO и tests. N2 launch/N3 attempt evidence затем отдельно |
 | Блокеры выполнения | WebKit Linux не открывает native chooser; drawing SDK/DOM identity не подтверждены; для продуктового запуска нужен образ с актуальным кодом. Принуждение Chromium в 9 media specs исправлено в 446eab6 |
 
-Разрешение пользователя: «займи аккаунты если тебе нужно» после вопроса об эксклюзивности П1/П2/П3. Аккаунты разрешено занять для продуктовых прогонов; повторного разрешения не требуется. Пока не заняты: перед запуском проверить локальные процессы и владельца общей блокировки, затем использовать штатную блокировку Runner; чужие процессы/lock не удалять. Это снимает блокер разрешения, но не подтверждает техническую готовность или успешный продуктовый запуск.
+Разрешение пользователя: «займи аккаунты если тебе нужно» после вопроса об эксклюзивности П1/П2/П3. Аккаунты разрешено занять для продуктовых прогонов; повторного разрешения не требуется. П1 занят штатной блокировкой на время setup-only операции b61bb0ee, затем освобождён: процесс завершён, lock отсутствует. П2/П3 в этой операции не использовались. Перед следующим запуском снова проверить локальные процессы и владельца общей блокировки; чужие процессы/lock не удалять. Разрешение не подтверждает техническую готовность или успешный продуктовый запуск.
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
 
@@ -50,8 +50,8 @@
 | T5 Office Word/Slides | source accepted; product blocked | accepted round1 | accepted, EOF round2 | `c5297e7`; 12/12 contracts; 12 product not-run |
 | T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | `ad2ed86`; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
 | T6 Яндекс spike / gate | source committed; product blocked | accepted round2 | accepted round2 | 06fffff; final T6+env34/34; совместимость не установлена |
-| T7 Juxt и история результатов | A1 committed96ecf4c; A2 diagnostics3133992 with proof blocker; B committedfe99c7d; C1 accepted awaiting commit | C1 accepted round2 | C1 accepted round2 | Full04018f50…; original8+new1 closed; finalaffected98/type0, independentCLI4+3; source unknown, revision.confirmed=null |
-| T8 Полная матрица и документация | not-started | not-started | not-started | — |
+| T7 Juxt и история результатов | A1 96ecf4c; A2 diagnostics3133992; B fe99c7d; C1 7b4c9a8; C2 accepted pending commit | C2 accepted round2 | C2 accepted round2 | Full783f5df7…; original8+new2 closed; affected210/type0, independentcode6/spec3; actual source unknown/revision null. Additive migration verified, live product/replay open |
+| T8 Полная матрица и документация | native buildhost preflight READY; source GO after C2 commit | not-started | not-started | task-8-native-build-brief.md/preflight; coverage preflight ready; full product0/1424 |
 
 Допустимые статусы: not-started, in-progress, blocked, awaiting-review, done. У T5 вести отдельную строку на каждую партию. У T6 разделять завершение исследования и подтверждение полной совместимости. `done` допускается только при выполненных условиях соответствующей задачи.
 
@@ -83,10 +83,11 @@ Expiry receipt / readyAfter / способ продолжения:
 
 ## Журнал прогонов
 
-Пока записей нет. Добавлять каждую попытку с реальными значениями, включая провалы подготовки.
+Добавлять каждую попытку с реальными значениями, включая провалы подготовки. Setup-only наблюдение ниже не является продуктовой приёмкой.
 
 | Время | operationId | SHA / image | Команда | Браузеры/версии | Пар план/факт | Итог | Артефакт | Juxt readback |
 |---|---|---|---|---|---|---|---|---|
+| 30.11 21:05:57–21:06:36 UTC | b61bb0ee-a3de-4e7f-a55d-d390ff9e5362 | checkout 7b4c9a8, общие зависимости; source unknown, revision null | `./run-tests --runtime native --ids SM-0000 --browsers all --local` | Chrome159.0.8154.34, Edge158.0.4370.45, Firefox157.0, WebKit27.2 | setup4/4; product0/0 | exit0; 4 setup passed с первой попытки, evidenceApplicable=false | `private/runs/run/2026-11-30T21-05-57-755Z_b61bb0ee-a3de-4e7f-a55d-d390ff9e5362/`; SDD task-3-native-setup-observation.md | published=false |
 
 Полные результаты хранить в предусмотренных Runner каталогах `private/runs/`; в этот файл не копировать секреты и storageState. Для передачи между машинами обеспечить доступ к приватным артефактам разрешённым способом, иначе указать evidence unavailable. Отсутствующий артефакт нельзя заменить воспоминанием агента.
 

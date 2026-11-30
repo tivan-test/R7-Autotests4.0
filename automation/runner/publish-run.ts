@@ -3,7 +3,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readF
   unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { sourceUuidFromSpec, webPcTests } from '../catalog/entries';
+import { sourceUuidFromSpec, validateCatalog } from '../catalog/entries';
 import { readVerifiedPair, SNAPSHOT_ROOT } from './backup';
 import { phaseCodeRevision } from './browser-evidence';
 import { compatibleYandexTuple, parseYandexCompatibility, sameYandexTuple } from './browser-environment';
@@ -233,6 +233,7 @@ export function findCompletedRunReport(client: Pick<RunJuxt, 'findReport'>, dir:
     ? legacyImportedBodies(result) : undefined;
   return client.findReport(nameOf(result.startedAt), result.operationId, reportBodies(result, images, true), imported);
 }
+type PublicationReader = Pick<RunJuxt, 'findReport' | 'checkRegistry' | 'inspectResult'>;
 type Publisher = Pick<RunJuxt, 'findReport' | 'createReport' | 'completeReportImages'> &
   Partial<Pick<RunJuxt, 'checkRegistry' | 'inspectResult' | 'record'>>;
 
@@ -260,6 +261,8 @@ type PairFact = {
   operationId: string; id: string; browser: BrowserId; file: string; role: 'setup' | 'product'; outcome: PairOutcome;
   uuid?: string; endedAt?: string; value?: boolean; sourceSha256?: string; revision?: string;
 };
+export type PublicationPairKey = { id: string; uuid: string; browser: BrowserId };
+export type RelatedRegistryChange = { before: RegistryRow; after: RegistryRow };
 type PairReceipt = PairFact & {
   columnId?: string; state: 'confirmed' | 'newer' | 'deferred' | 'conflict'; reason: string;
 };
@@ -268,20 +271,21 @@ type RowIntent = {
 };
 type CurrentPublication = Publication & { schemaVersion: 2; pairs: PairReceipt[]; writes: RowIntent[] };
 
+function pairFact(result: RunResultV2, id: string, pair: BrowserResultV2) {
+  const { outcome, evidenceApplicable, endedAt, reason } = pair.classification;
+  const evidence = pair.attempts.at(-1)?.evidence;
+  const value = browserCheckbox(outcome, evidenceApplicable);
+  const fact: PairFact = { operationId: result.operationId, id, browser: pair.requestedBrowser!, file: pair.file, role: pair.role, outcome,
+    ...(pair.registryRowId && { uuid: pair.registryRowId }), ...(endedAt && { endedAt }),
+    ...(value !== undefined && { value }),
+    ...(evidence?.source.status === 'verified' && { sourceSha256: evidence.source.observedSha256 }),
+    ...(evidence?.revision.confirmed && { revision: evidence.revision.confirmed }) };
+  return { fact, pair, reason: reason ?? (value === undefined ? `Исход ${outcome} не обновляет реестр.` : '') };
+}
+
 function plannedPairs(result: RunResultV2) {
   const plan = result.expectedProductIds.length ? result.expected : result.expectedSetup;
-  return plan.map(({ id, project, file }) => {
-    const pair = result.tests[id][project];
-    const { outcome, evidenceApplicable, endedAt, reason } = pair.classification;
-    const evidence = pair.attempts.at(-1)?.evidence;
-    const value = browserCheckbox(outcome, evidenceApplicable);
-    const fact: PairFact = { operationId: result.operationId, id, browser: pair.requestedBrowser!, file, role: pair.role, outcome,
-      ...(pair.registryRowId && { uuid: pair.registryRowId }), ...(endedAt && { endedAt }),
-      ...(value !== undefined && { value }),
-      ...(evidence?.source.status === 'verified' && { sourceSha256: evidence.source.observedSha256 }),
-      ...(evidence?.revision.confirmed && { revision: evidence.revision.confirmed }) };
-    return { fact, pair, reason: reason ?? (value === undefined ? `Исход ${outcome} не обновляет реестр.` : '') };
-  });
+  return plan.map(({ id, project }) => pairFact(result, id, result.tests[id][project]));
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -380,7 +384,7 @@ export function readPublishableResult(dir: string) {
   return readPublishableArchive(dir).result;
 }
 
-type ArchiveBinding = ReturnType<typeof artifactHashes> & {
+export type ArchiveBinding = ReturnType<typeof artifactHashes> & {
   kind: ReturnType<typeof readPublishableArchive>['kind']; operationId: string;
 };
 type PublishOptions = { binding?: ArchiveBinding; runnerLockHeld?: true };
@@ -390,19 +394,40 @@ export function readYandexCompatibility() {
   catch { return []; }
 }
 
-function currentProblem(result: RunResultV2, fact: PairFact, pair: BrowserResultV2, revision: string | null) {
-  const entry = webPcTests.find(test => test.id === fact.id);
+type CurrentCatalogEntry = {
+  id: string; registryRowId: string; file: string; role: string; sourceSha256: string; sourceUuid?: string;
+};
+
+function currentCatalog() {
+  const revision = publicationRevision();
+  if (!revision) return;
+  try {
+    const path = join(realpathSync(ROOT), 'automation/catalog/web-pc.json');
+    if (realpathSync(path) !== path || !lstatSync(path).isFile()) return;
+    const bytes = readFileSync(path);
+    const catalog: NonNullable<Parameters<typeof validateCatalog>[0]> = JSON.parse(bytes.toString('utf8'));
+    validateCatalog(catalog);
+    const entries: CurrentCatalogEntry[] = [...catalog.tests, ...catalog.campaignTests];
+    if (publicationRevision() !== revision || !bytes.equals(readFileSync(path))) return;
+    return { entries, revision };
+  } catch { /* No verified catalogue for the current checked-out revision. */ }
+}
+
+type CurrentCatalog = ReturnType<typeof currentCatalog>;
+function currentProblem(result: RunResultV2, fact: PairFact, pair: BrowserResultV2, catalog: CurrentCatalog) {
+  if (!catalog || fact.revision !== catalog.revision) return 'Редакция исполнения сейчас не подтверждена.';
+  const { revision, entries } = catalog;
+  const entry = entries.find(test => test.id === fact.id);
   if (!fact.uuid || result.registry.uncheckedIds.includes(fact.id) || !entry || entry.registryRowId !== fact.uuid ||
-      entry.file !== 'tests/web-pc/' + fact.file || (entry.role === 'setup') !== (fact.role === 'setup'))
+      entry.file !== 'tests/web-pc/' + fact.file || entry.role !== (fact.role === 'setup' ? 'setup' : fact.file.split('/')[0]))
     return 'План, каталог и снимок Runner не подтверждают ID, UUID или файл.';
-  if (!revision || fact.revision !== revision) return 'Редакция исполнения сейчас не подтверждена.';
   try {
     const file = join(realpathSync(ROOT), entry.file);
     if (realpathSync(file) !== file || !lstatSync(file).isFile()) return 'Канонический сценарий недоступен.';
     const bytes = readFileSync(file);
     const sha = createHash('sha256').update(bytes).digest('hex');
     if (sha !== entry.sourceSha256 || sha !== fact.sourceSha256 ||
-        entry.sourceUuid && sourceUuidFromSpec(bytes.toString('utf8'), entry.file) !== entry.sourceUuid)
+        entry.sourceUuid !== undefined && sourceUuidFromSpec(bytes.toString('utf8'), entry.file) !== entry.sourceUuid)
       return 'Изменились байты или UUID источника сценария.';
     if (pair.attempts.some(({ evidence }) => !evidence || evidence.source.status !== 'verified' ||
         evidence.source.observedSha256 !== sha || evidence.revision.confirmed !== revision))
@@ -423,21 +448,36 @@ function publicationRevision() {
   return process.env.R7_RUNNER_RUNTIME === 'docker' ? null : phaseCodeRevision('native');
 }
 
-async function savedRegistry(result: RunResultV2) {
+export function savedPairCurrentProblem(result: RunResultV2, id: string, project: string) {
+  const input = result.tests[id]?.[project];
+  if (!input || input.outsidePlan) return 'Пара отсутствует в плане Runner.';
+  const { fact, pair, reason } = pairFact(result, id, input);
+  return fact.value === undefined ? reason : currentProblem(result, fact, pair, currentCatalog());
+}
+
+export async function readExecutionSnapshot(result: RunResultV2) {
   const { snapshot, exportedAt } = result.registry;
   if (!snapshot || !exportedAt || !/^[A-Za-z0-9][A-Za-z\d._-]*$/.test(snapshot) ||
       Date.parse(exportedAt) > Date.parse(result.startedAt)) return;
   try {
     const directory = join(realpathSync(SNAPSHOT_ROOT), snapshot);
     if (realpathSync(directory) !== directory) return;
-    const { webPc } = await readVerifiedPair(directory);
-    if (webPc.exportedAt === exportedAt) return webPc;
+    const pair = await readVerifiedPair(directory);
+    if (pair.input.exportedAt === exportedAt && pair.webPc.exportedAt === exportedAt) return pair;
   } catch { /* Missing baseline prevents current writes, not journal delivery. */ }
 }
 
 function intentHasPair(intent: RowIntent, pair: PairReceipt) {
   return intent.before.id === pair.id && intent.before.uuid === pair.uuid && pair.columnId !== undefined &&
     Object.hasOwn(intent.after, pair.columnId) && intent.after[pair.columnId] === pair.value;
+}
+
+function confirmedWrite(publication: Publication, pair: PairReceipt) {
+  return publication.writes?.find(intent => intent.confirmed && intentHasPair(intent,pair));
+}
+
+export function recordedPublicationPairs(publication: Publication) {
+  return publication.published ? publication.pairs?.filter(pair => confirmedWrite(publication,pair)) ?? [] : [];
 }
 
 function patchReadback(intent: RowIntent) {
@@ -475,14 +515,14 @@ function priorReceipts(dir: string, operationId: string, schema: RegistrySchema)
   return receipts;
 }
 
-async function rowHistory(row: RegistryRow, receipts: PriorReceipt[], client: Publisher) {
+async function rowHistory(row: RegistryRow, receipts: PriorReceipt[], client: Pick<RunJuxt, 'findReport'>) {
   const facts: PairReceipt[] = [];
   const unverified: PairReceipt[] = [];
   let sharedAnchor: RowIntent | undefined;
   for (const receipt of receipts) {
     const { dir, result, publication } = receipt;
-    const candidates = publication.pairs.filter(pair => pair.uuid === row.uuid && pair.id === row.id && pair.columnId && pair.endedAt &&
-      publication.writes.some(intent => intent.confirmed && intentHasPair(intent, pair)));
+    const candidates = recordedPublicationPairs(publication).filter(pair =>
+      pair.uuid === row.uuid && pair.id === row.id && pair.columnId && pair.endedAt);
     const common = publication.writes.find(intent => ownsShared(row, intent));
     if (!candidates.length && !common) continue;
     if (receipt.verified === undefined) {
@@ -554,7 +594,7 @@ function ownsShared(row: RegistryRow, intent: RowIntent) {
     (row.updatedAt === undefined || intent.confirmedUpdatedAt === row.updatedAt);
 }
 
-type Snapshot = Awaited<ReturnType<typeof savedRegistry>>;
+type Snapshot = NonNullable<Awaited<ReturnType<typeof readExecutionSnapshot>>>['webPc'] | undefined;
 function snapshotMatches(snapshot: Snapshot, row: RegistryRow, field: string, browser?: BrowserId): boolean | undefined {
   if (!snapshot) return;
   const rows = snapshot.rows.filter(item => item.data[registryIdField] === row.id);
@@ -570,10 +610,10 @@ async function applyCurrent(dir: string, client: Publisher, result: RunResultV2,
   persist: () => void, guard?: (id: string) => Promise<void>) {
   const planned = plannedPairs(result);
   if (!publication.columns && !planned.some(({ fact }) => fact.value !== undefined)) return;
-  const revision = publicationRevision();
+  const catalog = currentCatalog();
   const active = planned.filter(({ fact, pair }, index) => {
     if (fact.value === undefined) return false;
-    const reason = currentProblem(result, fact, pair, revision);
+    const reason = currentProblem(result, fact, pair, catalog);
     if (reason) assignState(publication.pairs[index], 'deferred', reason);
     return !reason;
   });
@@ -593,7 +633,7 @@ async function applyCurrent(dir: string, client: Publisher, result: RunResultV2,
     return;
   }
 
-  const snapshot = await savedRegistry(result);
+  const snapshot = (await readExecutionSnapshot(result))?.webPc;
   const prior = priorReceipts(dir, result.operationId, schema);
   const byId = new Map<string, typeof active>();
   for (const item of active) {
@@ -674,10 +714,10 @@ async function applyCurrent(dir: string, client: Publisher, result: RunResultV2,
         let sent = false;
         try {
           const readback = await record.call(client, { ...target, schema, before: row, after }, owner, () => {
-            const currentRevision = publicationRevision();
+            const latestCatalog = currentCatalog();
             for (const candidate of eligible) {
               const { fact, pair } = group.find(item => item.fact.browser === candidate.browser)!;
-              const reason = currentProblem(result, fact, pair, currentRevision);
+              const reason = currentProblem(result, fact, pair, latestCatalog);
               if (!reason) continue;
               assignState(candidate, 'deferred', reason);
               rejected.add(candidate.browser);
@@ -711,7 +751,6 @@ async function applyCurrent(dir: string, client: Publisher, result: RunResultV2,
     let unchanged = false;
     try { unchanged = isDeepStrictEqual(await checkRegistry.call(client), schema); }
     catch { /* Treat unavailable final schema as an incomplete confirmation. */ }
-    const endRevision = publicationRevision();
     for (const receipt of prior) receipt.verified = undefined;
     for (const [id, group] of byId) {
       const settled = publication.pairs.filter(pair => pair.id === id && (pair.state === 'confirmed' || pair.state === 'newer'));
@@ -721,11 +760,13 @@ async function applyCurrent(dir: string, client: Publisher, result: RunResultV2,
         await guard?.(id);
         const row = await inspectResult.call(client, { id, uuid: settled[0].uuid! }, schema);
         const history = await rowHistory(row, prior, client);
+        await guard?.(id);
+        const latestCatalog = currentCatalog();
         const sharedAnchor = history.sharedAnchor ?? publication.writes.find(intent => ownsShared(row, intent));
         for (const item of settled) {
           const own = publication.writes.slice().reverse().find(intent => intent.confirmed && intentHasPair(intent, item));
           const input = group.find(({ fact }) => fact.browser === item.browser)!;
-          const reason = currentProblem(result, input.fact, input.pair, endRevision);
+          const reason = currentProblem(result, input.fact, input.pair, latestCatalog);
           const { decision } = compareBrowserHistory(item, row, history, own);
           if (reason) assignState(item, 'deferred', reason);
           else if (decision) assignState(item, decision.state, decision.reason);
@@ -751,6 +792,105 @@ function verifyArchive(dir: string, expected?: ArchiveBinding) {
       expected.resultSha256 !== publication.resultSha256 || expected.reportSha256 !== publication.reportSha256))
     throw Error('Сохранённое исполнение Runner изменилось перед публикацией.');
   return archive;
+}
+
+export async function inspectSavedPublication(dir: string, client: PublicationReader, options: {
+  binding: ArchiveBinding & { kind: 'v2' };
+  pairs: readonly PublicationPairKey[];
+  guard?: (id: string, result: RunResultV2) => Promise<void>;
+  relatedChange?: RelatedRegistryChange;
+}) {
+  const { binding, guard, relatedChange } = options;
+  const archive = verifyArchive(dir, binding);
+  if (archive.kind !== 'v2' || !archive.publication.published || !archive.publication.docId)
+    throw Error('Отсутствует завершённая квитанция v2 Runner.');
+  const { result } = archive;
+  const publication = archive.publication as CurrentPublication;
+  const { docId, journal: url, columns } = publication;
+  const verifyReport = async () => {
+    if (await findCompletedRunReport(client, dir, result) !== docId)
+      throw Error('Не подтверждён полный журнал Runner ' + result.operationId);
+  };
+  await verifyReport();
+  const inputs = plannedPairs(result);
+  const pairs = options.pairs.map(({ id, uuid, browser }) => {
+    const index = publication.pairs.findIndex(pair => pair.id === id && pair.uuid === uuid && pair.browser === browser);
+    if (index === -1) throw Error('Квитанция не содержит запланированную пару ' + id + ' · ' + browser);
+    return { receipt: publication.pairs[index], input: inputs[index], current: false, newer: false,
+      reason: publication.pairs[index].reason, row: undefined as RegistryRow | undefined };
+  });
+  const targets = new Set(pairs.map(({ receipt }) => receipt.id));
+  let prior: PriorReceipt[] | undefined;
+  for (const id of targets) {
+    const group = pairs.filter(({ receipt }) => receipt.id === id &&
+      (receipt.state === 'newer' || confirmedWrite(publication,receipt)));
+    if (!group.length) continue;
+    try {
+      if (!columns || !isDeepStrictEqual(await client.checkRegistry(), columns))
+        throw Error('Изменились ID браузерных колонок.');
+      const uuid = group[0].receipt.uuid!;
+      await guard?.(id,result);
+      const observed = await client.inspectResult({ id, uuid }, columns);
+      // A campaign Git-link PATCH changes updatedAt without changing a Runner field.
+      // Compare the unchanged projection against the registry revision checked before that PATCH.
+      const before = relatedChange?.before;
+      const row = before && before.id === observed.id && before.uuid === observed.uuid &&
+        isDeepStrictEqual(before.values, observed.values) &&
+        isDeepStrictEqual(relatedChange.after, observed) ? before : observed;
+      prior ??= priorReceipts(dir, result.operationId, columns);
+      const history = await rowHistory(row, prior, client);
+      const sharedAnchor = history.sharedAnchor ?? publication.writes.find(intent => ownsShared(row, intent));
+      await verifyReport();
+      const last = await client.inspectResult({ id, uuid }, columns);
+      await guard?.(id,result);
+      if (!isDeepStrictEqual(last, observed)) throw Error('Строка изменилась во время чтения реестра.');
+      if (!isDeepStrictEqual(await client.checkRegistry(), columns)) throw Error('Изменились ID браузерных колонок.');
+      for (const checked of group) {
+        const catalog = currentCatalog();
+        const { receipt, input } = checked;
+        const own = confirmedWrite(publication,receipt);
+        const { decision, latest } = compareBrowserHistory(receipt,row,history,own);
+        if (decision?.state === 'newer' && sharedAnchor && latest) {
+          // Keep the receipt that supplied the history fact, even if directories reuse an operation ID.
+          const successor = prior.find(run => run.publication.pairs.includes(latest));
+          const matching = successor && plannedPairs(successor.result).find(({ fact }) =>
+            fact.id === id && fact.uuid === uuid && fact.browser === receipt.browser);
+          if (successor && matching && !currentProblem(successor.result,matching.fact,matching.pair,catalog)) {
+            const { operationId, resultSha256, reportSha256, docId } = successor.publication;
+            if (await findCompletedRunReport(client,successor.dir,successor.result)!==docId)
+              throw Error('Не подтверждён журнал более новой операции Runner '+operationId);
+            try { await guard?.(id,successor.result); }
+            catch (error) {
+              checked.reason=errorReason(error);
+              continue;
+            }
+            if (!isDeepStrictEqual(await client.inspectResult({ id, uuid },columns),observed) ||
+                !isDeepStrictEqual(await client.checkRegistry(),columns))
+              throw Error('Реестр изменился во время проверки более новой операции.');
+            const fresh = verifyArchive(successor.dir,{ kind:'v2',operationId,resultSha256,reportSha256 });
+            if (!isDeepStrictEqual(fresh.publication,successor.publication))
+              throw Error('Квитанция более новой операции Runner изменилась во время проверки.');
+            const problem = currentProblem(successor.result,matching.fact,matching.pair,currentCatalog());
+            if (!problem) Object.assign(checked,{ newer:true, reason:decision.reason, row:observed });
+            else checked.reason=problem;
+            continue;
+          }
+        }
+        const reason = currentProblem(result,input.fact,input.pair,catalog) ??
+          (decision?.state === 'newer' ? 'Чтение не подтвердило поля более новой операции.' : decision?.reason) ??
+          (receipt.state !== 'confirmed' || !own || !rowMatchesOwnPair(row,receipt,own,sharedAnchor)
+            ? 'Чтение не подтвердило поля этой операции.' : '');
+        Object.assign(checked, { current:!reason, reason, row:observed });
+      }
+    } catch (error) {
+      for (const checked of group) Object.assign(checked,{
+        current:false, newer:false, reason:errorReason(error), row:undefined,
+      });
+    }
+  }
+  const current = verifyArchive(dir, binding);
+  if (!isDeepStrictEqual(current.publication, publication)) throw Error('Квитанция Runner изменилась во время проверки.');
+  return { docId, url, pairs: pairs.map(({ input: _input, ...pair }) => pair) };
 }
 
 export async function publishSaved(dir: string, client: Publisher, guard?: (id: string) => Promise<void>, options: PublishOptions = {}) {

@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { sourceUuidFromSpec } from '../catalog/entries';
 import { readPublishableArchive } from '../runner/publish-run';
 import { writeAtomic } from '../runner/run-result';
+import type { RunResultV2 } from '../runner/saved-run-result';
 import { browserNames } from '../runner/selection';
 
 export const remoteRef = 'refs/heads/coverage/web-pc-campaign';
@@ -105,7 +106,7 @@ export async function publishedFile(root: string, sha: string, file: string, dig
   return url;
 }
 
-export type RunEvidence = { operationId: string; result: string; report: string; sha: string; digest: string;
+export type RunEvidence = { operationId: string; result: string; report: string; sha: string | null; digest: string; kind?: 'v2';
   resultSha256: string; reportSha256: string; ids: string[]; executedIds: string[]; finishedAt: string; reason?: string; confirmedIds?:string[]; superseded?:string[]; deferred?:Record<string,string>; gitPending?:Record<string,string>; published?: boolean; docId?: number; newer?: string[]; historical?: true };
 export type RunSource = { testId?: string; registryUuid?: string; file?: string };
 export function readCampaignSavedResult(root: string, path: string) {
@@ -113,12 +114,23 @@ export function readCampaignSavedResult(root: string, path: string) {
   const dir = dirname(absolute), runs = realpathSync(join(root, 'private/runs/run'));
   if (dirname(dir) !== runs || basename(absolute) !== 'result.json') throw Error('Требуется исходный result.json в каталоге прогона Runner.');
   if (realpathSync(join(dir, 'report.md')) !== join(dir, 'report.md')) throw Error('Требуется исходный report.md в каталоге прогона Runner.');
-  const saved = readPublishableArchive(dir);
-  if (saved.kind !== 'legacy') throw Error('Публикация результата v2 в кампании пока недоступна.');
-  return { dir, ...saved };
+  return { dir, ...readPublishableArchive(dir) };
 }
 export function readEvidence(root: string, path: string, sources: RunSource[]) {
-  const { dir, result, publication } = readCampaignSavedResult(root, path);
+  const saved = readCampaignSavedResult(root, path);
+  const { dir, publication } = saved;
+  const common = {
+    operationId: saved.result.operationId, result: relative(root, dir) + '/result.json',
+    report: relative(root, dir) + '/report.md', sha: saved.result.codeRevision,
+    resultSha256: publication.resultSha256, reportSha256: publication.reportSha256,
+    ids: saved.result.expectedProductIds, executedIds: saved.result.executedProductIds, finishedAt: saved.result.finishedAt,
+  };
+  if (saved.kind === 'v2') {
+    validateCampaignPlan(root, saved.result, sources);
+    const record = { ...common, kind: 'v2' as const, digest: publication.resultSha256 };
+    return { kind: 'v2' as const, result: saved.result, record, dir };
+  }
+  const { result } = saved;
   if (!fullSha(result.codeRevision) ||
     !Array.isArray(result.expectedProductIds) || !result.expectedProductIds.length ||
     result.setupId !== 'SM-0000' || new Set(result.expectedProductIds).size !== result.expectedProductIds.length ||
@@ -159,9 +171,24 @@ export function readEvidence(root: string, path: string, sources: RunSource[]) {
   }
   // Only Runner publication metadata can change when publishing the same execution.
   const { docId: _doc, journal: _url, published: _published, ...immutable } = result;
-  const record: RunEvidence = { operationId: result.operationId, result: relative(root, resolve(root,path)),
-    report: join(dirname(relative(root, resolve(root,path))), 'report.md'), sha: result.codeRevision,
-    resultSha256: publication.resultSha256, reportSha256: publication.reportSha256,
-    ids: result.expectedProductIds, executedIds: result.executedProductIds, finishedAt: result.finishedAt, digest: hash(JSON.stringify(immutable)) };
-  return { result, record, dir };
+  const resultPath = relative(root, resolve(root,path));
+  const record = { ...common, result: resultPath, report: join(dirname(resultPath), 'report.md'),
+    sha: result.codeRevision, digest: hash(JSON.stringify(immutable)) };
+  return { kind: 'legacy' as const, result, record, dir };
+}
+
+function validateCampaignPlan(root: string, result: RunResultV2, sources: RunSource[]) {
+  if (!result.expectedProductIds.length) throw Error('Для волны требуется продуктовый план Runner.');
+  const setup = json(join(root, 'automation/catalog/web-pc.json')).tests.find((test: Entry) => test.id === result.setupId);
+  for (const { id, file, project } of [...result.expectedSetup, ...result.expected]) {
+    const source = id === result.setupId && setup
+      ? { file: setup.file, registryUuid: setup.registryRowId }
+      : sources.find(s => s.testId === id);
+    const pair = result.tests[id][project];
+    if (!source?.registryUuid || file !== source.file?.replace('tests/web-pc/', '') ||
+      pair.registryRowId !== undefined && pair.registryRowId !== source.registryUuid ||
+      pair.registryRowId === undefined && !result.registry.uncheckedIds.includes(id)) {
+      throw Error('План, файл или UUID волны не совпадают для ' + id + ' · ' + project);
+    }
+  }
 }

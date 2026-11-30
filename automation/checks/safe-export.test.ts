@@ -346,3 +346,45 @@ test('failed pointer publication cleans only this attempt and preserves the prev
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('C2 snapshot accepts additive browser-only results and preserves history', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-additive-snapshot-'));
+  try {
+    await refreshSnapshot(root, fixture().client, () => time);
+    const { input, webPc } = await readCurrentSnapshot(root);
+    const historic = { input: structuredClone(input), webPc: structuredClone(webPc) };
+    const [first, second] = campaignTests;
+    webPc.schema.columns.push(
+      { id: 'chrome', name: 'Chrome', type: 'boolean' },
+      { id: 'safari', name: 'Safari', type: 'boolean' },
+    );
+    const legacy = webPc.rows.find(row => row.id === sm1Uuid)!;
+    Object.assign(legacy.data, { chrome: true, safari: false });
+    await writeSnapshotPair(root, { input, webPc });
+    const archive = await readCurrentSnapshot(root);
+    webPc.schema.columns.push(
+      { id: 'webkit', name: 'WebKit', type: 'boolean' },
+      { id: 'chromium', name: 'Chromium', type: 'boolean' },
+    );
+    const one = webPc.rows.find(row => row.id === first.registryRowId)!;
+    const two = webPc.rows.find(row => row.id === second.registryRowId)!;
+    Object.assign(one.data, { chrome: true, webkit: false });
+    Object.assign(two.data, { chromium: false });
+    await writeSnapshotPair(root, { input, webPc });
+    const current = await readCurrentSnapshot(root);
+    expect(current.input).toEqual(historic.input);
+    expect(current.webPc.rows.find(row => row.id === sm1Uuid)).toEqual(archive.webPc.rows.find(row => row.id === sm1Uuid));
+    expect(current.webPc.rows.find(row => row.id === one.id)?.data).toMatchObject({ chrome: true, webkit: false });
+    expect(current.webPc.rows.find(row => row.id === two.id)?.data).toMatchObject({ chromium: false });
+    for (const column of [{ id: 'chrome', name: 'WebKit', type: 'boolean' }, { id: 'webkit', name: 'WebKit', type: 'text' }] as const) {
+      const bad = structuredClone(current);
+      bad.webPc.schema.columns[bad.webPc.schema.columns.findIndex(item => item.name === 'WebKit')] = column;
+      await expect(verifyWebPcSnapshot(bad)).rejects.toThrow();
+    }
+    const badLink = structuredClone(current);
+    badLink.input.rows[0].data.r7_coverage_smoke = [{ id: two.id, label: first.id }];
+    await expect(writeSnapshotPair(root, badLink)).rejects.toThrow(/ссылка/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

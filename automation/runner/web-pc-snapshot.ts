@@ -37,8 +37,15 @@ export async function verifyWebPcSnapshot({ input, webPc }: SnapshotPair, requir
   const status = column(webPc, 'Фактический прогон', 'select');
   const checkedAt = column(webPc, 'Последняя проверка', 'datetime');
   const git = webPc.schema.columns.find(column => column.name === 'Git code');
-  const browserColumns = webPc.schema.columns.filter(col => col.type === 'boolean' &&
-    ['Chrome', 'Firefox', 'Safari', 'Edge', 'Yandex'].includes(col.name));
+  const browserColumns = webPc.schema.columns.filter(col =>
+    ['Chrome', 'Firefox', 'Safari', 'Edge', 'Yandex', 'WebKit', 'Chromium'].includes(col.name));
+  if (browserColumns.some(col => col.type !== 'boolean') ||
+      new Set(browserColumns.map(col => col.name)).size !== browserColumns.length ||
+      new Set(webPc.schema.columns.map(col => col.id)).size !== webPc.schema.columns.length) {
+    throw Error('Таблица 3282: неоднозначная схема браузерных колонок.');
+  }
+  // A pre-migration snapshot could not have received a current browser-only write.
+  const currentBrowserSchema = ['WebKit', 'Chromium'].every(name => browserColumns.some(column => column.name === name));
   const registry = new Map(webPc.rows.map(row => [row.data[registryId], row]));
   const known = new Set(webPcTests.map(test => test.id));
   const missing = [...(requireRegistered ? known : historicalIds)].filter(id => !registry.has(id));
@@ -49,6 +56,7 @@ export async function verifyWebPcSnapshot({ input, webPc }: SnapshotPair, requir
   // Архивные снимки могут предшествовать регистрации новых строк.
   const present = webPcTests.filter(test => registry.has(test.id));
   const statuses: Record<string, string | null> = {};
+  const withBrowserResult = new Set<string>();
   for (const { id, role, file, registryRowId } of present) {
     const row = registry.get(id)!;
     if (row.id !== registryRowId) throw Error(`Таблица 3282: изменился ${historicalIds.has(id) ? 'исторический ' : ''}UUID ${id}.`);
@@ -57,12 +65,15 @@ export async function verifyWebPcSnapshot({ input, webPc }: SnapshotPair, requir
     const outcome = row.data[status];
     const date = row.data[checkedAt];
     const marks = browserColumns.map(col => row.data[col.id]).filter(value => !empty(value));
-    if (!historicalIds.has(id) && empty(outcome) && empty(date) && !marks.length) {
+    if (marks.some(value => typeof value !== 'boolean')) throw Error(`Таблица 3282: неверная отметка браузера у ${id}.`);
+    const canonicalMark = browserColumns.some(col => col.name !== 'Safari' && typeof row.data[col.id] === 'boolean');
+    if (currentBrowserSchema && canonicalMark) withBrowserResult.add(id);
+    if (!historicalIds.has(id) && empty(outcome) && empty(date) && (!marks.length || currentBrowserSchema && canonicalMark)) {
       statuses[id] = null;
     } else {
       if (outcome !== 'Работает' && outcome !== 'Упал') throw Error(`Таблица 3282: у ${id} нет фактического результата.`);
       if (typeof date !== 'string' || !Number.isFinite(Date.parse(date))) throw Error(`Таблица 3282: у ${id} нет даты фактического прогона.`);
-      if (!historicalIds.has(id) && !marks.some(value => typeof value === 'boolean')) throw Error(`Таблица 3282: у ${id} нет отметки браузера.`);
+      if (!historicalIds.has(id) && !marks.length) throw Error(`Таблица 3282: у ${id} нет отметки браузера.`);
       statuses[id] = outcome;
     }
     if (git && !empty(row.data[git.id])) {
@@ -103,7 +114,7 @@ export async function verifyWebPcSnapshot({ input, webPc }: SnapshotPair, requir
       if (requestedKind !== 'auto' && requestedKind !== spec.role) throw Error(`Ввод 3288: вид исходной строки ${uuid} расходится с ${id} (${spec.role}).`);
       if (source.data[autotest] !== 'Готово') continue;
     }
-    if (source.data[autotest] !== 'Готово' || statuses[id] === null) throw Error(`Ввод 3288: для ${id} нужны статус «Готово» и фактический результат.`);
+    if (source.data[autotest] !== 'Готово' || statuses[id] === null && (historical || !withBrowserResult.has(id))) throw Error(`Ввод 3288: для ${id} нужны статус «Готово» и фактический результат.`);
     const links = referenceLinks(source.data[coverage]);
     if ((historical && links.length !== 1) || !links.some(link => link.id === spec.registryRowId && link.label === id)) {
       throw Error(`Ввод 3288: связь исходной строки ${uuid} с ${id} неверна.`);

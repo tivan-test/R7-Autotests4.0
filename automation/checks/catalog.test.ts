@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import manifest from '../catalog/web-pc.json';
-import { verifyProductFiles } from '../catalog/entries';
+import { validateCatalog, verifyProductFiles } from '../catalog/entries';
 
 const root = resolve(import.meta.dir, '../..');
 const productDir = 'tests/web-pc';
@@ -66,4 +66,26 @@ test('проверка обнаруживает изменение одного 
     writeFileSync(path, source.replace(originalExpectation, 'await expect(calls).toHaveCount(2);'));
     expect(() => verifyProductFiles(directory)).toThrow(`Не совпадает SHA-256: ${file}`);
   });
+});
+
+test('C2 fix2 explicitly declared UUIDs of original entries must be valid', () => {
+  const valid=structuredClone(manifest);
+  expect(()=>validateCatalog(valid)).not.toThrow();
+  for (const sourceUuid of ['',null,'not-a-uuid']) {
+    const catalog=structuredClone(valid);
+    Object.assign(catalog.tests[1],{sourceUuid});
+    expect(()=>validateCatalog(catalog)).toThrow(/UUID источника/);
+  }
+});
+
+test('C2 fix2 declared UUIDs must be unique across original and campaign entries', () => {
+  const catalog=structuredClone(manifest);
+  Object.assign(catalog.tests[1],{sourceUuid:catalog.campaignTests[0].sourceUuid});
+  expect(()=>validateCatalog(catalog)).toThrow(/UUID источника/);
+  const original=structuredClone(manifest);
+  const firstSource='8753ac75-f78d-47c9-8dfd-59ad21144638';
+  Object.assign(original.tests[1],{sourceUuid:firstSource});
+  expect(()=>validateCatalog(original)).not.toThrow();
+  Object.assign(original.tests[2],{sourceUuid:firstSource});
+  expect(()=>validateCatalog(original)).toThrow(/UUID источника/);
 });

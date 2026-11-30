@@ -7,11 +7,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { readCurrentSnapshot } from '../runner/backup';
 import { redact } from '../runner/env';
 import { redactor } from '../runner/export-redaction';
-import { DOC, isRowId, JuxtAccessDenied, juxtToken, type Row } from '../runner/juxt';
-import { CurrentRowDeferred, journalUrl, type HistoricalBrowser, type HistoricalRunUpdate } from '../runner/juxt-run';
-import { findCompletedRunReport, historicalCompletedRows, publishSaved, readPublication } from '../runner/publish-run';
+import { DOC, isRowId, JuxtAccessDenied, type Row } from '../runner/juxt';
+import type { BrowserId } from '../runner/browsers';
+import { CurrentRowDeferred, journalUrl, type RegistryRow } from '../runner/juxt-run';
+import { findCompletedRunReport, historicalCompletedRows, inspectSavedPublication, publishSaved, readExecutionSnapshot,
+  readPublication, recordedPublicationPairs, savedPairCurrentProblem, type ArchiveBinding, type PublicationPairKey, type RelatedRegistryChange } from '../runner/publish-run';
 import { writeAtomic, type RunResult } from '../runner/run-result';
 import { referenceLinks } from '../runner/safe-export';
+import { observedAttemptKey, type BrowserResultV2, type RunResultV2 } from '../runner/saved-run-result';
+import { setupProjectName } from '../runner/selection';
 import { authors, CampaignJuxt, field, fields } from './juxt';
 import { bindCatalog, fullSha, hash, inspectFile, json, publishedFile, pushSavedSha, readCampaignSavedResult, readEvidence, remoteRef, type RunEvidence } from './evidence';
 import { reserveTestId } from './reservations';
@@ -24,21 +28,21 @@ type Context = { root: string; directory: string; campaignId: string; offline?: 
   loadClient?: () => CampaignJuxt | undefined;
   gitFile?: (sha: string, file: string, digest: string, proof?: string) => Promise<string>;
   refreshBinding?: (testId: string, registryUuid: string) => Promise<string>; capture?: () => Promise<Baseline> };
-type Op = { id: string; sent?: boolean; confirmed?: boolean; targetStatus?: string; targetBlock?: string };
+type Op = { id: string; sent?: boolean; confirmed?: boolean; targetStatus?: string; targetBlock?: string; targetLinks?: ReturnType<typeof referenceLinks> };
 type Item = { sourceUuid: string; initialRevision?: string; sourceRevision: string;
   priorRuns?: string[]; registeredFields?: Row['data']; registrationData?:Row['data']; catalogDigest?: string; history?: object[]; claimFrom?: string; compensation?: Op; open: Op; claim?: Op; registration?: Op; terminal?: Op;
   blockedReason?: string; draft?: string; kind?: 'smoke'|'regress'; testId?: string; file?: string; fileSha256?: string;
-  registryUuid?: string; runnerSnapshot?: string; gitUrl?: string; gitOperation?: string; operationId?: string; runDocId?: number; agentDocId?: number;
+  registryUuid?: string; runnerSnapshot?: string; gitUrl?: string; gitOperation?: string; gitChange?: { before: RegistryRow; after?: RegistryRow; url: string; sha: string }; operationId?: string; runDocId?: number; agentDocId?: number;
   testedSha?: string; status?: string; reason?: string; recheckRevision?: string; previousBlock?: string; block?: string };
 type ReviewRow = {sourceUuid: string; sourceRevision: string; fileSha256?: string; disposition: 'automated'|'product-failure'|'blocked'};
 type Review = { campaignId: string; waveId: number; model: string; testedSha: string | null; specification: string; quality: string; rows: ReviewRow[] };
-type Push = Op & {sha:string; ref:typeof remoteRef; remoteTip?:string; reason?:string};
-type Wave = { waveId: number; pushes?:Push[]; rows: Item[]; runs: RunEvidence[]; closeRequested?: boolean; review?: string; reviewDigest?: string;
-  solVerdict?: Review; remoteRef: string; testedSha?: string; proof?: string; proofs?: Record<string,string>; agent?: Op; agentBody?: string; agentDocId?: number; reason?: string };
+type Push = Op & {sha:string; ref:typeof remoteRef; reviewDigest?:string; remoteTip?:string; reason?:string};
+type Wave = { waveId: number; pushes?:Push[]; rows: Item[]; runs: RunEvidence[]; closeRequested?: boolean; currentClose?: true; review?: string; reviewDigest?: string;
+  solVerdict?: Review; remoteRef: string; testedSha?: string; proof?: string; proofs?: Record<string,string>; proofReviews?: Record<string,string>; agent?: Op; agentBody?: string; agentDocId?: number; reason?: string };
 type Ledger = { version: 1; campaignId: string; baselineSha256: string; waves: Wave[];
   gitAccess?: {at:string; cause:string; denied:boolean}; access?: { service: 'Juxt'; at: string; cause: string; denied: boolean } };
 const operation = (): Op => ({ id: randomUUID() });
-const scrub = (error: unknown) => redactor([juxtToken()])(redact(error instanceof Error ? error.message : String(error))).slice(0, 600);
+const scrub = (error: unknown) => redactor([process.env.JUXT_TOKEN_CODEX ?? '', process.env.JUXT_TOKEN ?? ''])(redact(error instanceof Error ? error.message : String(error))).slice(0, 600);
 const wait = (message: string): never => { throw Error(message); };
 
 function marker(item: Item, op: Op, message: string) {
@@ -128,10 +132,24 @@ function remaining(w: Wave) {
 
 function execution(root: string, wave: Wave, run: RunEvidence) {
   const info = readEvidence(root, run.result, wave.rows);
-  if (info.record.digest !== run.digest || info.record.operationId !== run.operationId ||
-      info.record.resultSha256 !== run.resultSha256 || info.record.reportSha256 !== run.reportSha256)
+  const immutable = ['digest', 'operationId', 'resultSha256', 'reportSha256', 'sha', 'ids', 'executedIds', 'finishedAt'] as const;
+  if (immutable.some(key => !isDeepStrictEqual(info.record[key], run[key])) ||
+      info.kind === 'v2' && (run.kind !== 'v2' || run.historical || info.record.result !== run.result || info.record.report !== run.report) ||
+      info.kind === 'legacy' && run.kind !== undefined)
     throw Error('Сохранённое исполнение Runner изменилось.');
   return info;
+}
+
+type CurrentExecution = Extract<ReturnType<typeof execution>, { kind: 'v2' }>;
+function currentBinding(info: CurrentExecution): ArchiveBinding & { kind: 'v2' } {
+  const { operationId, resultSha256, reportSha256 } = info.record;
+  return { kind: 'v2', operationId, resultSha256, reportSha256 };
+}
+
+function currentExecutions(root: string, wave: Wave) {
+  if (new Set(wave.runs.map(run => run.operationId)).size !== wave.runs.length)
+    throw Error('Повтор операции Runner в волне.');
+  return wave.runs.map(run => execution(root, wave, run)).filter(info => info.kind === 'v2');
 }
 
 function requestWave(waves: readonly Wave[], req: Request): Wave | undefined {
@@ -143,16 +161,21 @@ function admitRunInputs(ctx: Context, req: Request, ledger?: Ledger) {
   const all = ledger?.waves ?? [];
   const selected = requestWave(all, req);
   const waves = req.action === 'sync-pending' || req.action === 'verify' ? all : selected ? [selected] : [];
+  let incoming;
   if (req.action === 'attach-run') {
     if (!req.result) throw Error('Требуется точный путь result.json.');
-    if (selected) readEvidence(ctx.root, req.result, selected.rows);
-    else readCampaignSavedResult(ctx.root, req.result);
+    incoming = selected ? readEvidence(ctx.root, req.result, selected.rows) : readCampaignSavedResult(ctx.root, req.result);
   }
-  for (const wave of waves) for (const run of wave.runs) execution(ctx.root, wave, run);
-  if ((req.action === 'attach-run' && (req.pushSha || req.proof)) ||
-      (req.action === 'close' && waves.some(wave => wave.runs.length)) ||
-      (req.action === 'sync-pending' && waves.some(wave => wave.runs.length &&
-        (wave.pushes?.some(push => !push.confirmed) || wave.closeRequested && wave.rows.some(row => !row.terminal?.confirmed))))) {
+  const formats = waves.map(wave => ({
+    wave, current: currentExecutions(ctx.root, wave).length > 0,
+  }));
+  const pendingSource = waves.some(wave => wave.rows.some(row => !row.open.confirmed ||
+    row.claim && !row.claim.confirmed || row.registration && !row.registration.confirmed));
+  if (incoming?.kind === 'legacy' && (req.pushSha || req.proof) ||
+      req.action === 'close' && formats.some(({ wave, current }) => wave.runs.length && !current) ||
+      req.action === 'sync-pending' && !pendingSource && !formats.some(({ current }) => current) &&
+        formats.some(({ wave }) => wave.runs.length &&
+          (wave.pushes?.some(push => !push.confirmed) || wave.closeRequested && wave.rows.some(row => !row.terminal?.confirmed)))) {
     throw Error('Исторический результат Runner не подтверждает новую запись Git code, push или закрытие волны.');
   }
 }
@@ -216,44 +239,53 @@ export async function coordinate(ctx: Context, req: Request) {
       if (item.file && item.file !== req.file) throw Error('Запрос содержит другой путь ранее назначенного файла.');
       item.file = req.file; item.registration ??= operation(); save();
     }
-    let attachedSha: string | undefined;
+    let attached: ReturnType<typeof readEvidence> | undefined;
     if (req.action === 'attach-run' && wave) {
       if (!req.result) throw Error('Требуется точный путь result.json.');
-      const { record } = readEvidence(ctx.root,req.result,wave.rows);
-      attachedSha = record.sha;
+      attached = readEvidence(ctx.root,req.result,wave.rows);
+      const { record } = attached;
       const found = wave.runs.find(r=>r.operationId===record.operationId);
-      if (found && (found.digest !== record.digest || found.result !== record.result || found.resultSha256 && found.resultSha256!==record.resultSha256 || found.reportSha256 && found.reportSha256!==record.reportSha256)) throw Error('Идентичность сохранённого результата изменилась.');
-      if (!found) wave.runs.push({ ...record, historical: true });
-      else { found.resultSha256=record.resultSha256; found.reportSha256=record.reportSha256; }
-      save();
+      if (found) {
+        const previous = execution(ctx.root, wave, found);
+        if (previous.kind !== attached.kind || previous.record.digest !== record.digest ||
+            previous.record.result !== record.result || previous.record.resultSha256 !== record.resultSha256 ||
+            previous.record.reportSha256 !== record.reportSha256) throw Error('Идентичность сохранённого результата изменилась.');
+      }
+      if (!found) wave.runs.push(attached.kind === 'legacy' ? { ...record, historical: true } : record);
     }
-    if (req.pushSha) {
-      if (!wave || !['attach-run','close'].includes(req.action) || !fullSha(req.pushSha) || !wave.runs.some(run=>run.sha===req.pushSha))
-        throw Error('Намерение push требует испытанного полного SHA этой волны.');
-      const intents=wave.pushes ??=[];
-      if (!intents.some(p=>p.sha===req.pushSha)) intents.push({...operation(),sha:req.pushSha,ref:remoteRef});
-      save();
+    const requestedReview = req.review && (req.action === 'close' || req.action === 'attach-run' && (req.proof || req.pushSha))
+      ? resolve(ctx.root,req.review) : undefined;
+    if (wave && requestedReview) {
+      const digest = hash(readFileSync(requestedReview));
+      if (wave.agent?.sent && digest !== wave.reviewDigest) throw Error('Ревью уже использовано для создания документа.');
+      wave.review = requestedReview; wave.reviewDigest = digest;
     }
-    if ((req.action === 'close' || req.action === 'attach-run') && wave && req.proof) {
-      const path = resolve(ctx.root,req.proof);
-      const sha = attachedSha ?? req.pushSha ?? receiptSha(path);
-      if (!fullSha(sha) || !wave.runs.some(run => run.sha === sha)) throw Error('Пакет доказательств требует испытанный SHA этой волны.');
-      (wave.proofs ??= {})[sha] = path;
-      save();
+    if (req.pushSha || req.proof) {
+      if (!wave || !['attach-run','close'].includes(req.action)) throw Error('Требуется одобренная волна испытанного SHA.');
+      const proof = req.proof ? resolve(ctx.root,req.proof) : undefined;
+      const sha = req.pushSha ?? attached?.record.sha ?? (proof && receiptSha(proof));
+      if (!fullSha(sha) || attached && (attached.kind !== 'v2' || attached.record.sha !== sha) ||
+          proof && receiptSha(proof) !== sha) throw Error('Пакет доказательств требует испытанный SHA этой волны.');
+      await reviewedSha(ctx, baseline, wave, sha, attached?.result.operationId);
+      if (req.pushSha) {
+        const intents = wave.pushes ??= [];
+        if (!intents.some(push=>push.sha===sha && push.reviewDigest===wave!.reviewDigest))
+          intents.push({...operation(),sha,ref:remoteRef,reviewDigest:wave.reviewDigest});
+      }
+      if (proof) {
+        (wave.proofs ??= {})[sha] = proof;
+        (wave.proofReviews ??= {})[sha] = wave.reviewDigest!;
+      }
     }
     if (req.action === 'close' && wave) {
       wave.closeRequested = true;
-      if (req.review) {
-        const path = resolve(ctx.root,req.review), digest = hash(readFileSync(path));
-        if (wave.agent?.sent && digest !== wave.reviewDigest) throw Error('Ревью уже использовано для создания документа.');
-        wave.review = path; wave.reviewDigest = digest;
-      }
-      save();
+      if (currentExecutions(ctx.root, wave).length) wave.currentClose = true;
     }
+    if (attached || req.action === 'close' || req.pushSha || req.proof) save();
     const relevant = ['sync-pending','verify','resume','init'].includes(req.action) ? ledger.waves : wave ? [wave] : [];
     const offline = 'Juxt недоступен. Ведомость сохранена для sync-pending.';
     const canRetry = req.retryAccess || !ledger.access || !ledger.access.denied && Date.now()-Date.parse(ledger.access.at)>900000;
-    let client = canRetry && req.action !== 'resume' ? (ctx.client ?? ctx.loadClient?.()) : undefined;
+    let client = !ctx.offline && canRetry && req.action !== 'resume' ? (ctx.client ?? ctx.loadClient?.()) : undefined;
     function fault(error: unknown) {
       const reason = scrub(error);
       if (!reason.startsWith('GitHub:') && (error instanceof JuxtAccessDenied || /fetch failed|unable to connect|timed? ?out|timeout|network|ENOTFOUND|ECONN|TLS handshake|HTTP 50[234]/i.test(reason))) {
@@ -310,23 +342,27 @@ export async function coordinate(ctx: Context, req: Request) {
             catch(error) { r.reason = fault(error); problems.push(r.sourceUuid + ': ' + r.reason); save(); }
           }
         }
-        if ((req.action === 'attach-run' || req.action === 'sync-pending') && w.runs.length) {
+        if (req.action === 'attach-run' || req.action === 'sync-pending') {
           for (const run of w.runs) try {
-            await advanceHistoricalRun(context, w, run);
+            const info = execution(ctx.root, w, run);
+            if (info.kind === 'legacy') await advanceHistoricalRun(context, w, run);
+            else if (req.action === 'sync-pending' || run.operationId === attached?.result.operationId)
+              await advanceCurrentRun(context, w, run, info);
             if (run.reason) { delete run.reason; save(); }
           } catch (error) {
             run.reason = fault(error); problems.push(run.operationId + ': ' + run.reason); save();
           }
-          continue;
         }
-        if (['attach-run','close','sync-pending'].includes(req.action)) {
+        if (req.action === 'close' || req.action === 'sync-pending' || req.action === 'attach-run' && attached?.kind === 'v2') {
           for (const push of w.pushes ?? []) {
-            if (push.confirmed) continue;
+            if (push.confirmed || !push.reviewDigest || push.reviewDigest !== w.reviewDigest) continue;
             try {
               if (ctx.offline) throw Error('Push ожидает подключения.');
               if (ledger.gitAccess && !req.retryAccess && (ledger.gitAccess.denied || Date.now()-Date.parse(ledger.gitAccess.at)<900000))
                 throw Error(ledger.gitAccess.cause);
-              if (!w.runs.some(r=>r.sha===push.sha) || push.ref!==remoteRef) throw Error('Потеряна привязка намерения push.');
+              if (push.ref!==remoteRef) throw Error('Потеряна привязка намерения push.');
+              const decisions = await reviewedSha(ctx, baseline, w, push.sha);
+              for (const [row, decision] of decisions) await verifyDecision(context, w, row, decision);
               push.sent=true; save();
               push.remoteTip=pushSavedSha(ctx.root,push.sha);
               push.confirmed=true; delete push.reason;
@@ -335,13 +371,13 @@ export async function coordinate(ctx: Context, req: Request) {
               const denied=/permission denied|authentication failed|HTTP (401|403)/i.test(push.reason);
               if (denied || /timed out|ENOTFOUND|ECONN|could not resolve host/i.test(push.reason)) {
                 if (ledger.gitAccess?.cause!==push.reason || req.retryAccess)
-                  ledger.gitAccess={at:new Date().toISOString(),cause:push.reason,denied};
+                  ledger.gitAccess={at:new Date().toISOString(),denied,cause:'GitHub: '+push.reason};
               }
               problems.push(push.sha+': '+push.reason);
             }
             save();
           }
-          if (w.closeRequested) {
+          if (w.closeRequested && (w.currentClose || !w.runs.length || w.rows.every(row => !!row.blockedReason))) {
             try { await closeWave(context,w,problems); delete w.reason; }
             catch (error) { w.reason = fault(error); problems.push(w.reason); }
             save();
@@ -429,7 +465,7 @@ async function adoptRevision(c: Work,w: Wave,r: Item,revision: string) {
   r.initialRevision ??= r.sourceRevision; r.sourceRevision=revision; r.claim=operation(); r.claimFrom=status || undefined;
   r.terminal=undefined; r.registration=undefined; r.fileSha256=undefined; r.priorRuns=w.runs.map(x=>x.operationId);
   r.agentDocId=undefined; r.runDocId=undefined; r.operationId=undefined; r.testedSha=undefined; r.recheckRevision=undefined; r.compensation=undefined;
-  w.closeRequested=false; w.solVerdict=undefined; w.review=undefined; w.reviewDigest=undefined; w.testedSha=undefined;
+  w.closeRequested=false; w.currentClose=undefined; w.solVerdict=undefined; w.review=undefined; w.reviewDigest=undefined; w.testedSha=undefined;
   w.agentDocId=undefined; w.agent=undefined; w.agentBody=undefined; w.reason=undefined;
   c.save();
 }
@@ -519,6 +555,10 @@ async function advanceSource(c: Work, w: Wave, r: Item, action: Request['action'
   r.registration.confirmed=true; c.save();
 }
 
+function includesLinks(actual: ReturnType<typeof referenceLinks>, expected: ReturnType<typeof referenceLinks>) {
+  return expected.every(link=>actual.some(candidate=>candidate.id===link.id && candidate.label===link.label));
+}
+
 async function transition(c: Work, r: Item, op: Op, before: string, after: string, message: string, link = false, verifyDependencies?: () => Promise<void>) {
   const client = c.getClient();
   const actual = await manual(c,r);
@@ -530,15 +570,22 @@ async function transition(c: Work, r: Item, op: Op, before: string, after: strin
   }
   const current = actual.row.data, status = current[fields.status] ?? '';
   const text = mergeFeedback(current[fields.feedback],r,block);
+  const replay = op.sent && status===after;
   const data: Row['data'] = { [fields.status]:after, [fields.feedback]:text };
   if (link) {
     const links = referenceLinks(current[fields.links]);
+    const owned = { id:r.registryUuid!, label:r.testId! };
     const registry = await client.readTable(c.baseline.tables.webPc);
-    for (const l of [...links,{id:r.registryUuid!,label:r.testId!}])
+    for (const l of [...links,owned])
       if (!registry.some(x=>x.id===l.id && x.data[fields.id]===l.label)) throw Error('Связь не подтверждается по UUID и ID.');
-    data[fields.links] = links.some(l=>l.id===r.registryUuid) ? links : [...links,{id:r.registryUuid,label:r.testId}];
+    const required = op.targetLinks ?? [owned];
+    if (replay && (!includesLinks(links,required) || !includesLinks(links,[owned])))
+      throw Error('Не подтверждены сохранённые связи 3288 → 3282 '+r.testId);
+    data[fields.links] = includesLinks(links,[owned]) ? links : [...links,owned];
   }
-  if (!(op.sent && status===after && sameFields(current,data,r,block))) {
+  const { [fields.links]: expectedLinks, ...expectedFields } = data;
+  if (!(replay && sameFields(current,expectedFields,r,block))) {
+    if (replay && op===r.terminal) throw Error('Изменился подтверждённый итог строки.');
     if (status!==before || r.block && !feedbackBlock(String(current[fields.feedback]),r,r.block)) throw Error('Сменился статус или владелец строки.');
     // Recheck after reading any references, immediately before the single partial status/feedback patch.
     await verifyDependencies?.();
@@ -548,7 +595,9 @@ async function transition(c: Work, r: Item, op: Op, before: string, after: strin
       last.row.data[fields.feedback] !== current[fields.feedback] &&
       sameFeedback(last.row.data[fields.feedback],current[fields.feedback],r,block) &&
       isDeepStrictEqual({...last.row.data,[fields.feedback]:current[fields.feedback]},current))) throw Error('Строка изменилась перед записью. Сверить повторно.');
-    op.sent=true; op.targetStatus=after; op.targetBlock=block; c.save();
+    op.sent=true; op.targetStatus=after; op.targetBlock=block;
+    if (link) op.targetLinks=referenceLinks(data[fields.links]);
+    c.save();
     await client.patch(DOC.input,r.sourceUuid,data);
   }
   const observed = await manual(c,r);
@@ -556,7 +605,9 @@ async function transition(c: Work, r: Item, op: Op, before: string, after: strin
     if (op===r.terminal) await reconcileConflict(c,r,observed.row,observed.revision,after,block);
     validateRevision(r,observed.revision);
   }
-  if (!sameFields(observed.row.data,data,r,block)) throw Error('Juxt не подтвердил записанные поля.');
+  if (!sameFields(observed.row.data,expectedFields,r,block) ||
+      link && !includesLinks(referenceLinks(observed.row.data[fields.links]),referenceLinks(expectedLinks)))
+    throw Error('Juxt не подтвердил записанные поля.');
   if (verifyDependencies) {
     try { await verifyDependencies(); }
     catch (error) {
@@ -593,34 +644,23 @@ function lastAttempt(result: RunResult,id: string) {
     return a && ['passed','failed','timedOut'].includes(t.status) ? [Date.parse(a.startTime)+a.ms] : [];
   }));
 }
-async function gitLink(c: Work,w: Wave,r: Item,run: RunEvidence,result: RunResult,verify=false,browsers?:HistoricalRunUpdate['browsers']) {
-  if (!r.testId || !r.registryUuid || !r.file || !r.fileSha256 || !r.kind) throw Error('Нет привязки для Git code.');
+async function historicalGitLink(c: Work, w: Wave, r: Item, run: RunEvidence, result: RunResult) {
+  if (!r.testId || !r.registryUuid || !r.file || !r.fileSha256 || !r.kind || !fullSha(run.sha))
+    throw Error('Нет привязки для архивного Git code.');
   bindCatalog(c.ctx.root,{id:r.testId,role:r.kind,file:r.file,sourceSha256:r.fileSha256,registryRowId:r.registryUuid,sourceUuid:r.sourceUuid},true);
-  const check = c.ctx.gitFile ?? ((sha,file,digest,proof)=>publishedFile(c.ctx.root,sha,file,digest,proof));
   const manifest = w.proofs?.[run.sha] ?? legacyProof(c.ctx.directory,w.proof,run.sha);
-  const url = await check(run.sha,r.file,r.fileSha256,manifest ? proofFor(manifest,r.testId) : undefined);
-  const read = async () => {
-    const row=await c.getClient().readRow(c.baseline.tables.webPc,r.registryUuid!);
-    if (row.data[fields.id]!==r.testId) throw Error('UUID указывает на другой ID.');
-    const expected=historicalCompletedRows(result).find(update=>update.id===r.testId);
-    if (!expected || await c.getClient().inspectHistoricalResult(expected,browsers)!=='confirmed') throw Error('Расходятся фактический исход, браузер или дата '+r.testId);
-    const at = row.data[fields.at];
-    if (typeof at!=='string' || Date.parse(at)!==lastAttempt(result,r.testId!)) throw Error('Реестр содержит другой результат или более свежую версию ' + r.testId);
-    return row.data[fields.git];
-  };
-  const old=await read();
-  if (old!==url) {
-    if (verify || old && old!==r.gitUrl) throw Error('Git code изменён или не подтверждён ' + r.testId);
-    r.gitOperation ??= randomUUID(); c.save();
-    await ownedRow(c,r);
-    const latest=await read();
-    if (latest!==old && latest!==url) throw Error('Git code изменился перед записью '+r.testId);
-    if (latest!==url) await c.getClient().patch(DOC.webPc,r.registryUuid,{[fields.git]:url});
-    if (await read()!==url) throw Error('Чтение Git code не подтвердило значение.');
-  }
-  await ownedRow(c,r,verify);
-  if (!verify) { r.gitUrl=url; r.testedSha=run.sha; c.save(); }
+  const url = await c.ctx.gitFile!(run.sha,r.file,r.fileSha256,manifest ? proofFor(manifest,r.testId) : undefined);
+  const row=await c.getClient().readRow(c.baseline.tables.webPc,r.registryUuid);
+  if (row.data[fields.id]!==r.testId) throw Error('UUID указывает на другой ID.');
+  const expected=historicalCompletedRows(result).find(update=>update.id===r.testId);
+  if (!expected || await c.getClient().inspectHistoricalResult(expected)!=='confirmed')
+    throw Error('Расходятся исторический исход, браузер или дата '+r.testId);
+  const at = row.data[fields.at];
+  if (typeof at!=='string' || Date.parse(at)!==lastAttempt(result,r.testId) || row.data[fields.git]!==url || r.gitUrl!==url)
+    throw Error('Исторический Git code или результат не подтверждён '+r.testId);
+  await ownedRow(c,r,true);
 }
+
 function receiptSha(path: string) {
   const manifest = json(path);
   const first = manifest.files ? Object.keys(manifest.files)[0] : undefined;
@@ -643,7 +683,9 @@ function proofFor(path: string,id: string) {
   return doc.files ? resolve(dirname(path), doc.files[id] ?? wait('В пакете доказательств отсутствует ' + id)) : path;
 }
 async function advanceHistoricalRun(c: Work, wave: Wave, run: RunEvidence) {
-  const { result, dir, record } = execution(c.ctx.root, wave, run);
+  const info = execution(c.ctx.root, wave, run);
+  if (info.kind !== 'legacy') throw Error('Ожидался исторический результат Runner.');
+  const { result, dir, record } = info;
   const client = c.getClient();
   if (run.published) {
     const receipt = readPublication(dir, result, record.resultSha256);
@@ -665,17 +707,12 @@ async function advanceHistoricalRun(c: Work, wave: Wave, run: RunEvidence) {
     c.save();
   }
 }
-function publishedFor(run:RunEvidence,id:string) {
-  return !run.historical && !!run.docId && !run.deferred?.[id] && !run.superseded?.includes(id) &&
-    (run.published || run.confirmedIds?.includes(id));
-}
-
-function validateReview(c: Work,w: Wave) {
+function validateReview(ctx: Context,w: Wave) {
   if (!w.review || !w.reviewDigest) throw Error('Ожидает независимое ревью Sol.');
   const bytes=readFileSync(w.review);
   if (hash(bytes)!==w.reviewDigest) throw Error('Сохранённое независимое ревью изменилось.');
   const review: Review=JSON.parse(bytes.toString('utf8'));
-  if (review.model!=='gpt-6.2-sol' || review.campaignId!==c.ctx.campaignId || review.waveId!==w.waveId ||
+  if (review.model!=='gpt-6.2-sol' || review.campaignId!==ctx.campaignId || review.waveId!==w.waveId ||
     review.specification!=='accepted' || review.quality!=='accepted' || !Array.isArray(review.rows) ||
     review.rows.length!==w.rows.length || new Set(review.rows.map(row=>row.sourceUuid)).size!==w.rows.length)
     throw Error('Нет двух принятых вердиктов Sol по каждому UUID волны.');
@@ -688,93 +725,302 @@ function validateReview(c: Work,w: Wave) {
   }
   return review;
 }
-function classify(c: Work,w: Wave,review: Review,r: Item) {
-  const runs=new Set<RunEvidence>();
-  const browsers:HistoricalRunUpdate['browsers']={};
-  if (r.blockedReason) return { status:'Ошибка', text:r.blockedReason, runs, browsers };
-  const id=r.testId!;
-  const all=w.rows.filter(r=>r.testId).map(r=>r.testId!);
-  const groupRuns=w.runs.filter(run=>run.sha===review.testedSha && !r.priorRuns?.includes(run.operationId) &&
-    publishedFor(run,id) && run.ids.length===all.length && all.every(x=>run.ids.includes(x)))
-    .sort((a,b)=>Date.parse(a.finishedAt)-Date.parse(b.finishedAt));
-  const official=groupRuns.at(-1);
-  if (!official) throw Error('Ожидает общий подтверждённый запуск всех ID на SHA Sol.');
-  const firstGroupTime=Date.parse(groupRuns[0].finishedAt);
-  const current=w.runs.filter(run=>run.sha===review.testedSha && run.ids.includes(id) && publishedFor(run,id) &&
-    Date.parse(run.finishedAt)>=firstGroupTime).sort((a,b)=>Date.parse(b.finishedAt)-Date.parse(a.finishedAt))[0];
-  if (!current || current.newer?.includes(id) || r.operationId!==current.operationId || !r.gitUrl || r.testedSha!==review.testedSha)
-    throw Error('Ожидает актуальный Git code и подтверждённую попытку ' + id);
-  if (w.runs.some(run=>run.sha===review.testedSha && run.ids.includes(id) && !r.priorRuns?.includes(run.operationId) &&
-      Date.parse(run.finishedAt)>=Date.parse(current.finishedAt) && (!publishedFor(run,id) || run.reason || run.gitPending?.[id])))
-    throw Error('Ожидает сверки последнего сохранённого запуска '+id);
-  const result=execution(c.ctx.root,w,current).result, setup=result.tests[result.setupId].setup;
-  if (!result.finished || setup.status!=='passed' || !setup.attempts.length || setup.attempts.at(-1)?.status!=='passed' ||
-    result.signal || result.diagnostics.length || result.tests[id].chromium?.outsidePlan) throw Error('Неполное исполнение или сбой setup ' + id);
-  const requiredProjects=new Set(groupRuns.flatMap(run=>execution(c.ctx.root,w,run).result.expected.filter(p=>p.id===id).map(p=>p.project)));
-  const evidenceByProject=new Map<string,RunEvidence>();
-  const applicable=w.runs.filter(run=>run.sha===review.testedSha && run.ids.includes(id) && publishedFor(run,id) &&
-    !r.priorRuns?.includes(run.operationId) && Date.parse(run.finishedAt)>=firstGroupTime)
-    .sort((a,b)=>Date.parse(a.finishedAt)-Date.parse(b.finishedAt));
-  const pairs=new Map<string,RunResult['tests'][string][string]>();
-  for (const run of applicable) {
-    const actual=execution(c.ctx.root,w,run).result;
-    for (const [browser,test] of Object.entries(actual.tests[id])) {
-      pairs.set(browser,test); evidenceByProject.set(browser,run);
-    }
-  }
-  if ([...requiredProjects].some(browser=>!pairs.has(browser))) throw Error('Не подтверждена вся матрица '+id);
-  const projects=[...pairs.entries()];
-  if (projects.some(([,p])=>!['passed','failed','timedOut'].includes(p.status) || !p.attempts.length ||
-    p.flaky || p.attempts.some(a=>a.cleanupErrors.length) ||
-    (p.status==='passed' && p.attempts.some(a=>a.status!=='passed')))) throw Error('Ожидает чистую проверку ' + id);
-  const verdict=review.rows.find(s=>s.sourceUuid===r.sourceUuid)!;
-  const bad=projects.filter(([,t])=>t.status!=='passed');
-  if (bad.length && verdict.disposition!=='product-failure' || !bad.length && verdict.disposition!=='automated')
-    throw Error('Требуется подтверждение исхода Sol для ' + id);
-  runs.add(official); runs.add(current);
-  evidenceByProject.forEach(run=>runs.add(run));
-  const outcome=projects.map(([browser,t])=>{
-    browsers[browser as HistoricalBrowser]=t.status==='passed';
-    if (t.status==='passed') return browser + ' — прошёл с первой попытки.';
-    const a=t.attempts.at(-1)!;
-    if (!a.step || !(a.expectation || t.expectation) || !a.error) throw Error('Нет шага, ожидания или факта для ' + id);
-    // Count the final attempt itself first, then one corroborating attempt on this revision.
-    const source=evidenceByProject.get(browser)!;
-    const candidates=[source,...w.runs.filter(run=>run!==source && run.sha===review.testedSha && run.ids.includes(id) &&
-      publishedFor(run,id) && !r.priorRuns?.includes(run.operationId))];
-    let count=0;
-    for (const run of candidates) {
-      const attempts=execution(c.ctx.root,w,run).result.tests[id][browser]?.attempts ?? [];
-      const corroborating=attempts.filter(attempt=>['failed','timedOut'].includes(attempt.status) && attempt.step===a.step &&
-        attempt.expectation===a.expectation && !attempt.cleanupErrors.length);
-      if (corroborating.length) { runs.add(run); count+=corroborating.length; }
-      if (count>=2) break;
-    }
-    if (count<2) throw Error('Ожидает воспроизведения продуктового падения ' + id);
-    return browser + ' — ' + a.step + '. Ожидание: ' + (a.expectation || t.expectation) + '. Факт: ' + scrub(a.error).slice(0,350);
-  }).join(' ');
-  const urls=[...runs].map(run=>journalUrl(run.docId!));
-  return { status:bad.length ? 'Ошибка' : 'Готово', text:id+' · '+outcome+' Прогон '+urls.join(' · '), runs, browsers };
+async function snapshotSourceRevision(baseline: Baseline, r: Item, result: RunResultV2) {
+  const snapshot = await readExecutionSnapshot(result);
+  if (!snapshot || result.registry.uncheckedIds.includes(r.testId!)) return;
+  const rows = snapshot.webPc.rows.filter(row => row.data[fields.id] === r.testId);
+  if (rows.length !== 1 || rows[0].id !== r.registryUuid) return;
+  const source = snapshot.input.rows.find(row => row.id === r.sourceUuid);
+  if (!source) return;
+  const diff = compareCampaignInput(baseline, { ...snapshot.input, rows: [source] });
+  return diff.changedRevisions.find(change => change.sourceUuid === r.sourceUuid)?.after ??
+    baseline.sources.find(row => row.sourceUuid === r.sourceUuid)?.sourceRevision;
 }
 
-async function verifyDecision(c:Work,w:Wave,r:Item,decision:ReturnType<typeof classify>) {
-  if (!r.testId) {
-    await ownedRow(c,r,true);
+function checkSourceFile(ctx: Context, r: Item) {
+  const { testId, kind, file, sourceUuid, fileSha256, registryUuid } = r;
+  if (!r.registration?.confirmed || !testId || !kind || !file || !fileSha256 || !registryUuid ||
+      inspectFile(ctx.root, testId, kind, file, sourceUuid) !== fileSha256) {
+    throw new SourceConflict('Изменились каталог, файл или привязка участника '+sourceUuid);
+  }
+  bindCatalog(ctx.root, { id:testId, role:kind, file, sourceSha256:fileSha256, registryRowId:registryUuid, sourceUuid }, true);
+}
+
+async function currentOwner(c: Work, r: Item, result: RunResultV2) {
+  if (r.priorRuns?.includes(result.operationId) ||
+      await snapshotSourceRevision(c.baseline,r,result) !== r.sourceRevision)
+    throw new CurrentRowDeferred('Снимок исполнения не подтверждает текущую авторскую редакцию '+r.sourceUuid);
+  await readRegisteredRegistryRow(c,r);
+  await ownedRow(c, r, true);
+  checkSourceFile(c.ctx, r);
+}
+
+async function inspectParticipantPairs(c: Work, row: Item, info: CurrentExecution, pairs: readonly PublicationPairKey[]) {
+  const change = row.gitChange?.after ? confirmedGitChange(row,await readGitLink(c,row)) : undefined;
+  const report = await inspectSavedPublication(info.dir,c.getClient(),{
+    binding:currentBinding(info), pairs, guard:(_id,result)=>currentOwner(c,row,result), relatedChange:change,
+  });
+  const drift = report.pairs.find(pair=>!pair.current && !pair.newer);
+  if (drift) throw Error('Расходится результат '+row.testId+' · '+drift.receipt.browser+' — '+drift.reason);
+}
+
+async function advanceCurrentRun(c: Work, w: Wave, run: RunEvidence, info: CurrentExecution) {
+  const owner = (id: string) => {
+    const row = w.rows.find(row => row.testId === id);
+    if (!row || !info.result.expected.some(pair => pair.id === id)) throw Error('ID отсутствует в плане участника.');
+    return currentOwner(c,row,info.result);
+  };
+  const binding = currentBinding(info);
+  const previous = readPublication(info.dir, info.result, run.resultSha256);
+  if (previous.published && previous.docId === run.docId &&
+      previous.pairs?.every(pair => pair.state === 'confirmed' || pair.state === 'newer')) {
+    let inspected = false;
+    for (const row of w.rows) {
+      const pairs = previous.pairs.filter(pair=>pair.id===row.testId).map(({ id,uuid,browser })=>({ id,uuid:uuid!,browser }));
+      if (!pairs.length || row.priorRuns?.includes(info.result.operationId)) continue;
+      const revision = await snapshotSourceRevision(c.baseline,row,info.result);
+      if (revision !== undefined && revision !== row.sourceRevision) continue;
+      await inspectParticipantPairs(c,row,info,pairs);
+      inspected = true;
+    }
+    if (!inspected) await inspectSavedPublication(info.dir,c.getClient(),{ binding,pairs:[] });
     return;
   }
-  for (const run of decision.runs) {
-    const {result,dir}=execution(c.ctx.root,w,run);
-    if (!publishedFor(run,r.testId) || await findCompletedRunReport(c.getClient(),dir,result)!==run.docId)
-      throw Error('Не подтверждён документ Runner '+run.operationId);
+  const outcome = await publishSaved(info.dir, c.getClient(), owner, { binding });
+  const current = execution(c.ctx.root, w, run);
+  const receipt = readPublication(info.dir, current.result, run.resultSha256);
+  if (!receipt.published || receipt.journal !== outcome.url || receipt.reportSha256 !== run.reportSha256 || outcome.historical)
+    throw Error('Runner не подтвердил текущий журнал.');
+  if (run.docId !== receipt.docId || run.published !== receipt.published ||
+      !isDeepStrictEqual(run.deferred, outcome.deferred) || !isDeepStrictEqual(run.newer, outcome.newer)) {
+    Object.assign(run, { docId:receipt.docId, published:receipt.published, deferred:outcome.deferred, newer:outcome.newer });
+    c.save();
   }
-  const current=w.runs.find(run=>run.operationId===r.operationId)!;
-  await gitLink(c,w,r,current,execution(c.ctx.root,w,current).result,true,decision.browsers);
+  if (Object.keys(outcome.deferred).length) throw Error(Object.entries(outcome.deferred)
+    .map(([pair, reason]) => pair + ' — ' + reason).join('. '));
+}
+
+type Observation = {
+  run: CurrentExecution; browser: BrowserId; test: BrowserResultV2; time: number; sourceRevision?: string;
+};
+type Decision = {
+  status: string; text: string; journals: Map<CurrentExecution, PublicationPairKey[]>; support: Set<Observation>;
+  sha?: string; operationId?: string;
+};
+
+function requireCleanPair(obs: Observation, row: Item, sha: string) {
+  const { run, browser, test, sourceRevision } = obs;
+  const result = run.result;
+  if (sourceRevision !== row.sourceRevision || result.codeRevision !== sha || !result.finished || result.signal ||
+      !['passed','failed'].includes(test.classification.outcome) || test.attempts.some(attempt => attempt.cleanupErrors.length)) {
+    throw Error('Ожидает чистую проверку '+row.testId+' · '+browser);
+  }
+  const problem = savedPairCurrentProblem(result, row.testId!, browser);
+  if (problem) throw Error(row.testId+' · '+browser+' — '+problem);
+  const setupProject = setupProjectName(browser);
+  const setup = result.tests[result.setupId][setupProject];
+  if (setup.classification.outcome !== 'passed' || setup.attempts.some(attempt => attempt.cleanupErrors.length) ||
+      !setup.classification.endedAt || Date.parse(setup.classification.endedAt) > Date.parse(test.attempts[0].startTime) ||
+      savedPairCurrentProblem(result, result.setupId, setupProject)) {
+    throw Error('Ожидает подтверждённую подготовку '+row.testId+' · '+browser);
+  }
+}
+
+async function runObservations(ctx: Context, baseline: Baseline, w: Wave, r: Item) {
+  const runs = currentExecutions(ctx.root,w).filter(run => run.record.ids.includes(r.testId!) &&
+    !r.priorRuns?.includes(run.result.operationId));
+  return Promise.all(runs.map(async run => ({ run, revision:await snapshotSourceRevision(baseline,r,run.result) })));
+}
+
+function observedPairs(sources: Awaited<ReturnType<typeof runObservations>>, row: Item): Observation[] {
+  return sources.flatMap(({ run, revision }) => {
+    if (revision !== undefined && revision !== row.sourceRevision) return [];
+    return run.result.expected.filter(pair => pair.id === row.testId).map(({ id, project }) => {
+      const test = run.result.tests[id][project];
+      return { run, browser:test.requestedBrowser!, test, time:Date.parse(test.classification.endedAt ?? run.result.finishedAt),
+        sourceRevision:revision };
+    });
+  });
+}
+
+async function classify(ctx: Context, baseline: Baseline, w: Wave, review: Review, r: Item): Promise<Decision> {
+  const journals: Decision['journals'] = new Map(), support: Decision['support'] = new Set();
+  if (r.blockedReason) return { status:'Ошибка', text:r.blockedReason, journals, support };
+  const id = r.testId!, sha = review.testedSha!;
+  checkSourceFile(ctx, r);
+  const participants = w.rows.filter(row => !row.blockedReason);
+  const sources = await runObservations(ctx,baseline,w,r);
+  const official = sources.filter(({ run, revision }) => revision === r.sourceRevision && run.result.codeRevision === sha &&
+    run.record.ids.length === participants.length && participants.every(row => row.testId && run.record.ids.includes(row.testId)));
+  if (!official.length) throw Error('Ожидает общий запуск всех ID на SHA Sol.');
+  const required = new Map<BrowserId, number>();
+  for (const { run } of official) {
+    journals.set(run, []);
+    for (const pair of Object.values(run.result.tests[id]).filter(test => !test.outsidePlan)) {
+      const browser = pair.requestedBrowser!;
+      required.set(browser, Math.min(required.get(browser) ?? Infinity,
+        Date.parse(pair.classification.endedAt ?? run.result.finishedAt)));
+    }
+  }
+  const observations = observedPairs(sources,r).filter(({ test, browser }) => {
+    const confirmed = test.attempts.at(-1)?.evidence?.revision.confirmed;
+    return required.has(browser) && (!confirmed || confirmed === sha);
+  });
+  const current = [...required].map(([browser, cutoff]) => {
+    const candidates = observations.filter(obs => obs.browser === browser && obs.time >= cutoff)
+      .sort((a,b) => b.time - a.time);
+    if (!candidates.length || candidates[1]?.time === candidates[0].time)
+      throw Error('Нельзя однозначно определить последнюю попытку '+id+' · '+browser);
+    const latest = candidates[0];
+    requireCleanPair(latest, r, sha);
+    support.add(latest);
+    const { run } = latest;
+    journals.set(run, [...(journals.get(run) ?? []), { id, uuid:r.registryUuid!, browser }]);
+    return latest;
+  });
+  const bad = current.filter(obs => obs.test.classification.outcome === 'failed');
+  const verdict = review.rows.find(row => row.sourceUuid === r.sourceUuid)!;
+  if (verdict.disposition !== (bad.length ? 'product-failure' : 'automated'))
+    throw Error('Требуется подтверждение исхода Sol для '+id);
+  const outcome = current.map(obs => {
+    if (obs.test.classification.outcome === 'passed') return obs.browser+' — прошёл с первой попытки.';
+    const failed = obs.test.attempts.at(-1)!;
+    const expectation = failed.expectation || obs.test.expectation;
+    if (!failed.step || !expectation || !failed.error) throw Error('Нет шага, ожидания или факта для '+id);
+    const keys = new Set<string>();
+    const candidates = [obs, ...observations.filter(other => other !== obs && other.browser === obs.browser &&
+      other.time < obs.time && other.test.classification.outcome === 'failed').sort((a,b) => b.time - a.time)];
+    for (const candidate of candidates) {
+      try { requireCleanPair(candidate, r, sha); }
+      catch { continue; }
+      for (const attempt of candidate.test.attempts) {
+        const key = observedAttemptKey(candidate.run.result.operationId, candidate.browser, attempt);
+        if (key && ['failed','timedOut'].includes(attempt.status) && attempt.step === failed.step &&
+            (attempt.expectation || candidate.test.expectation) === expectation && attempt.error === failed.error) {
+          keys.add(key);
+          support.add(candidate);
+          if (!journals.has(candidate.run)) journals.set(candidate.run, []);
+        }
+      }
+      if (keys.size >= 2) break;
+    }
+    if (keys.size < 2) throw Error('Ожидает воспроизведения продуктового падения '+id+' · '+obs.browser);
+    return obs.browser+' — '+failed.step+'. Ожидание: '+expectation+'. Факт: '+scrub(failed.error).slice(0,350);
+  }).join(' ');
+  const primary = current.slice().sort((a,b) => b.time-a.time || a.browser.localeCompare(b.browser))[0];
+  return { status:bad.length ? 'Ошибка' : 'Готово', text:id+' · '+outcome, journals, support, sha, operationId:primary.run.result.operationId };
+}
+
+async function reviewedSha(ctx: Context, baseline: Baseline, w: Wave, sha: string, operationId?: string) {
+  const review = validateReview(ctx,w);
+  if (review.testedSha !== sha) throw Error('Испытанный SHA расходится с одобренной редакцией.');
+  const rows = w.rows.filter(row => !row.blockedReason);
+  const decisions = await Promise.all(rows.map(async row => [row, await classify(ctx,baseline,w,review,row)] as const));
+  if (!decisions.length || operationId && !decisions.some(([, decision]) =>
+      [...decision.support].some(obs => obs.run.result.operationId === operationId)))
+    throw Error('Нет текущего подтверждённого исполнения на одобренном SHA.');
+  return decisions;
+}
+
+async function verifyDecision(c: Work, w: Wave, r: Item, decision: Decision, relatedChange?: RelatedRegistryChange) {
+  await ownedRow(c,r,true);
+  const docIds = new Map<string, number>();
+  let row: RegistryRow | undefined;
+  if (!decision.sha) return { docIds, row };
+  for (const [run, pairs] of decision.journals) {
+    const current = execution(c.ctx.root, w, w.runs.find(item => item.operationId === run.result.operationId)!);
+    if (current.kind !== 'v2') throw Error('Текущий архив заменён историческим.');
+    const { docId, pairs: checked } = await inspectSavedPublication(current.dir, c.getClient(), {
+      binding: currentBinding(run), pairs, guard: (_id,result) => currentOwner(c,r,result), relatedChange,
+    });
+    for (const pair of checked) {
+      if (!pair.current || !pair.row) throw Error('Расходится результат '+pair.receipt.id+' · '+pair.receipt.browser+' — '+pair.reason);
+      if (row && !isDeepStrictEqual(row,pair.row)) throw Error('Строка реестра изменилась между сверками браузеров.');
+      row=pair.row;
+    }
+    docIds.set(run.result.operationId, docId);
+  }
+  for (const evidence of decision.support) {
+    await currentOwner(c,r,evidence.run.result);
+    requireCleanPair(evidence,r,decision.sha);
+  }
+  await ownedRow(c,r,true);
+  return { docIds, row };
+}
+
+async function readRegisteredRegistryRow(c: Work, r: Item) {
+  const row=await c.getClient().readRow(c.baseline.tables.webPc,r.registryUuid!);
+  if (row.data[fields.id]!==r.testId || !r.registeredFields ||
+      !registryMatches(c.baseline.tables.webPc,row.data,r.registeredFields)) {
+    throw new SourceConflict('Изменились UUID, ID или авторские поля реестра '+r.testId);
+  }
+  return row;
+}
+
+async function readGitLink(c: Work, r: Item) {
+  return (await readRegisteredRegistryRow(c,r)).data[fields.git];
+}
+
+function confirmedGitChange(row: Item, git: unknown): RelatedRegistryChange | undefined {
+  const change = row.gitChange;
+  if (change?.after && git === change.url) return { before:change.before, after:change.after };
+}
+
+async function gitLink(c: Work, w: Wave, r: Item, decision: Decision, verify = false) {
+  if (!decision.sha) {
+    await ownedRow(c,r,true);
+    return decision.text;
+  }
+  const sha = decision.sha;
+  const old = await readGitLink(c,r);
+  if (r.gitChange && !r.gitChange.after && old === r.gitChange.url)
+    throw new CurrentRowDeferred('Не подтверждена серверная редакция записи Git code после потери ответа.');
+  let relatedChange = confirmedGitChange(r,old);
+  const proof = w.proofReviews?.[sha] === w.reviewDigest ? w.proofs?.[sha] : undefined;
+  const before = await verifyDecision(c,w,r,decision,relatedChange);
+  const url = await c.ctx.gitFile!(sha,r.file!,r.fileSha256!,proof ? proofFor(proof,r.testId!) : undefined);
+  if (verify && (old !== url || r.gitUrl !== url || r.testedSha !== sha || r.operationId !== decision.operationId))
+    throw Error('Git code или сохранённая привязка изменились '+r.testId);
+  let acknowledged: RegistryRow | undefined;
+  if (old!==url) {
+    if (old && old!==r.gitUrl) throw Error('Git code изменён или не подтверждён '+r.testId);
+    const prepared=await verifyDecision(c,w,r,decision,relatedChange);
+    const client=c.getClient();
+    const schema=await client.checkRegistry();
+    const target={ id:r.testId!, uuid:r.registryUuid! };
+    const latest=await client.inspectResult(target,schema);
+    if (!prepared.row || !isDeepStrictEqual(latest,prepared.row)) throw Error('Реестр изменился перед записью Git code '+r.testId);
+    await ownedRow(c,r);
+    if (await readGitLink(c,r)!==old) throw Error('Git code изменился перед записью '+r.testId);
+    checkSourceFile(c.ctx,r);
+    if (r.gitChange?.url !== url) r.gitOperation=randomUUID();
+    r.gitChange={ before:latest, url, sha };
+    c.save();
+    await client.patch(DOC.webPc,r.registryUuid!,{[fields.git]:url});
+    acknowledged=await client.inspectResult(target,schema);
+    if (!isDeepStrictEqual(latest.values,acknowledged.values) ||
+        latest.updatedAt && (!acknowledged.updatedAt || Date.parse(acknowledged.updatedAt)<Date.parse(latest.updatedAt)))
+      throw new CurrentRowDeferred('Чтение после записи Git code не подтвердило прежние поля Runner.');
+    relatedChange={ before:latest, after:acknowledged };
+  }
+  if (await readGitLink(c,r)!==url) throw Error('Чтение Git code не подтвердило значение.');
+  const checked=await verifyDecision(c,w,r,decision,relatedChange);
+  if (acknowledged && !isDeepStrictEqual(checked.row,acknowledged) ||
+      !isDeepStrictEqual(checked.docIds,before.docIds) || await readGitLink(c,r)!==url)
+    throw Error('Git code или журналы изменились при сверке.');
+  await ownedRow(c,r,true);
+  if (!verify) {
+    if (acknowledged) r.gitChange!.after=acknowledged;
+    r.gitUrl=url; r.testedSha=sha; r.operationId=decision.operationId; r.runDocId=checked.docIds.get(decision.operationId!);
+    c.save();
+  }
+  return decision.text+' Прогон '+[...checked.docIds.values()].map(journalUrl).join(' · ');
 }
 
 async function closeWave(c: Work,w: Wave,problems: string[]) {
-  const review=validateReview(c,w);
+  const review=validateReview(c.ctx,w);
   w.solVerdict=review; w.testedSha=review.testedSha ?? undefined; c.save();
-  const decisions = new Map<string,ReturnType<typeof classify>>();
+  const decisions = new Map<string, { evidence:Decision; text:string }>();
   const conflicts = new Map<string,string>();
   const defer=(r:Item,error:unknown)=>{
     r.reason=scrub(error);
@@ -790,9 +1036,9 @@ async function closeWave(c: Work,w: Wave,problems: string[]) {
       if (live.revision!==r.sourceRevision && r.terminal?.sent && r.terminal.targetBlock && r.terminal.targetStatus)
         await reconcileConflict(c,r,live.row,live.revision,r.terminal.targetStatus,r.terminal.targetBlock);
       requireOwner(r,live,true);
-      const decision=classify(c,w,review,r);
-      await verifyDecision(c,w,r,decision);
-      decisions.set(r.sourceUuid,decision);
+      const evidence=await classify(c.ctx,c.baseline,w,review,r);
+      const text=await gitLink(c,w,r,evidence,!!w.agent?.sent);
+      decisions.set(r.sourceUuid,{ evidence,text });
     }
     catch(error) { defer(r,error); }
   }
@@ -816,7 +1062,9 @@ async function closeWave(c: Work,w: Wave,problems: string[]) {
     for (const r of w.rows) {
       const decision=decisions.get(r.sourceUuid);
       if (!decision) continue;
-      try { await verifyDecision(c,w,r,decision); }
+      try {
+        if (await gitLink(c,w,r,decision.evidence,true)!==decision.text) throw Error('Изменились журналы решения.');
+      }
       catch(error) { decisions.delete(r.sourceUuid); defer(r,error); }
     }
     body=reportBody();
@@ -836,9 +1084,9 @@ async function closeWave(c: Work,w: Wave,problems: string[]) {
       r.agentDocId=doc; r.terminal ??= operation(); c.save();
       const verifyDependencies=async()=>{
         if (await client.findAgent(name,w.agent!.id,body)!==doc) throw Error('Содержимое отчёта агента изменилось.');
-        await verifyDecision(c,w,r,decision);
+        if (await gitLink(c,w,r,decision.evidence,true)!==decision.text) throw Error('Изменились журналы решения.');
       };
-      await transition(c,r,r.terminal,r.terminal.confirmed ? r.status! : 'В работе',decision.status,
+      await transition(c,r,r.terminal,r.terminal.confirmed ? r.status! : 'В работе',decision.evidence.status,
         'Волна '+w.waveId+' · '+decision.text+' Автоматизация '+journalUrl(doc),!!r.registryUuid,verifyDependencies);
       delete r.reason; c.save();
     } catch(error) {
@@ -847,19 +1095,44 @@ async function closeWave(c: Work,w: Wave,problems: string[]) {
     }
   }
 }
+async function auditCurrentPairs(c: Work, w: Wave, r: Item) {
+  const sources=await runObservations(c.ctx,c.baseline,w,r);
+  const recent=new Map<BrowserId,Observation>();
+  for (const obs of observedPairs(sources,r)) {
+    const { run,browser }=obs;
+    const receipt=readPublication(run.dir,run.result,run.record.resultSha256);
+    if (!recordedPublicationPairs(receipt).some(pair=>pair.id===r.testId && pair.uuid===r.registryUuid && pair.browser===browser)) continue;
+    const prior=recent.get(browser);
+    if (!prior || obs.time > prior.time) recent.set(browser,obs);
+  }
+  for (const { run,browser } of recent.values()) {
+    await inspectParticipantPairs(c,r,run,[{ id:r.testId!, uuid:r.registryUuid!, browser }]);
+  }
+}
+
 async function auditWave(c: Work,w: Wave) {
   const client=c.getClient();
   if (w.agentDocId) {
-    const review=validateReview(c,w);
-    for (const row of w.rows.filter(r=>r.terminal?.confirmed)) {
-      const decision=classify(c,w,review,row);
-      if (decision.status!==row.status) throw Error('Итог расходится с доказательствами '+row.sourceUuid);
-      await verifyDecision(c,w,row,decision);
+    const review=validateReview(c.ctx,w);
+    if (w.currentClose) for (const row of w.rows.filter(r=>r.terminal?.confirmed)) {
+      const decision=await classify(c.ctx,c.baseline,w,review,row);
+      const text=await gitLink(c,w,row,decision,true);
+      if (decision.status!==row.status || !row.block?.includes(text))
+        throw Error('Итог расходится с доказательствами '+row.sourceUuid);
     }
   }
   if (w.agentDocId && (!w.agent || !w.agentBody || await client.findAgent('Автоматизация · '+c.ctx.campaignId+' · волна '+w.waveId,w.agent.id,w.agentBody)!==w.agentDocId)) throw Error('Расходится документ агента волны '+w.waveId);
   for (const run of w.runs) {
-    const { result,dir }=execution(c.ctx.root,w,run);
+    const info=execution(c.ctx.root,w,run);
+    const { result,dir }=info;
+    if (info.kind === 'v2') {
+      const publication = readPublication(dir,result,run.resultSha256);
+      if (run.published || run.docId || publication.published) {
+        const report = await inspectSavedPublication(dir,client,{ binding:currentBinding(info), pairs:[] });
+        if (run.docId && report.docId !== run.docId) throw Error('Расходится документ Runner '+run.operationId);
+      }
+      continue;
+    }
     if (run.published) {
       const published=readPublication(dir,result);
       if (!published.published || published.docId!==run.docId || published.journal!==journalUrl(run.docId!))
@@ -881,12 +1154,22 @@ async function auditWave(c: Work,w: Wave) {
       const table=c.baseline.tables.webPc;
       const expected=Object.fromEntries(authors.map(a=>[field(table,a),a==='Вид' ? r.kind : row.data[field(c.baseline.tables.input,a)]??'']));
       if (found.data[fields.id]!==r.testId || !registryMatches(table,found.data,expected)) throw Error('Изменились авторские поля реестра '+r.testId);
-      if (r.terminal?.confirmed && !referenceLinks(row.data[fields.links]).some(l=>l.id===r.registryUuid && l.label===r.testId))
-        throw Error('Не подтверждена связь 3288 → 3282 '+r.testId);
-      if (r.gitUrl) {
-        const run=w.runs.find(x=>x.operationId===r.operationId)!;
-        await gitLink(c,w,r,run,execution(c.ctx.root,w,run).result,true);
+      if (r.terminal?.confirmed) {
+        const links=referenceLinks(row.data[fields.links]);
+        const expectedLinks=r.terminal.targetLinks ?? [{ id:r.registryUuid, label:r.testId! }];
+        if (!includesLinks(links,expectedLinks))
+          throw Error('Не подтверждены сохранённые связи 3288 → 3282 '+r.testId);
       }
+      if (r.gitUrl) {
+        const run=w.runs.find(x=>x.operationId===r.operationId);
+        if (!run) throw Error('Нет сохранённого прогона для Git code '+r.testId);
+        const info=execution(c.ctx.root,w,run);
+        if (info.kind === 'legacy') await historicalGitLink(c,w,r,run,info.result);
+        else if (!r.terminal?.confirmed) {
+          const decision=await classify(c.ctx,c.baseline,w,validateReview(c.ctx,w),r);
+          await gitLink(c,w,r,decision,true);
+        }
+      } else if (!r.terminal?.confirmed) await auditCurrentPairs(c,w,r);
     }
   }
 }

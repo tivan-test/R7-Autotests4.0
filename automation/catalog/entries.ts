@@ -5,9 +5,10 @@ import { isRowId } from '../runner/juxt';
 import manifest from './web-pc.json';
 
 type Spec = typeof manifest.tests[number];
+type CatalogSpec = Spec & { sourceUuid?: string };
 type CampaignSpec = Spec & { sourceUuid: string };
 export const campaignTests: readonly CampaignSpec[] = manifest.campaignTests;
-export const webPcTests: readonly (Spec & { sourceUuid?: string })[] = [...manifest.tests, ...campaignTests];
+export const webPcTests: readonly CatalogSpec[] = [...manifest.tests, ...campaignTests];
 
 export function sourceUuidFromSpec(source: string, file: string): string {
   const headers = [...source.matchAll(/^\/\/ Источник:[^\r\n]*?строка ([\da-f-]+)[ \t]*\r?$/gmi)];
@@ -15,11 +16,12 @@ export function sourceUuidFromSpec(source: string, file: string): string {
   return headers[0][1].toLowerCase();
 }
 
-export function validateCatalog() {
+export function validateCatalog(catalog = manifest) {
   const ids = new Set<string>();
   const registry = new Set<string>();
   const sources = new Set<string>();
-  for (const spec of webPcTests) {
+  const specs: readonly CatalogSpec[] = [...catalog.tests,...catalog.campaignTests];
+  for (const spec of specs) {
     const { id, role, file, sourceSha256, registryRowId } = spec;
     const setup = id === 'SM-0000';
     if (!/^(SM|RG)-\d{4}$/.test(id) || ids.has(id) ||
@@ -30,12 +32,16 @@ export function validateCatalog() {
     }
     ids.add(id);
     registry.add(registryRowId.toLowerCase());
-  }
-  for (const { id, sourceUuid } of campaignTests) {
-    if (manifest.issuedIds.includes(id) || !isRowId(sourceUuid) || sourceUuid !== sourceUuid.toLowerCase() || sources.has(sourceUuid)) {
-      throw Error(`Каталог: ранее выданный ID или некорректный UUID источника у ${id}.`);
+    if (Object.hasOwn(spec,'sourceUuid')) {
+      const { sourceUuid } = spec;
+      if (!isRowId(sourceUuid) || sourceUuid !== sourceUuid.toLowerCase() || sources.has(sourceUuid))
+        throw Error(`Каталог: некорректный или повторный UUID источника у ${id}.`);
+      sources.add(sourceUuid);
     }
-    sources.add(sourceUuid);
+  }
+  for (const spec of catalog.campaignTests) {
+    if (catalog.issuedIds.includes(spec.id) || !Object.hasOwn(spec,'sourceUuid'))
+      throw Error(`Каталог: ранее выданный ID или некорректный UUID источника у ${spec.id}.`);
   }
 }
 

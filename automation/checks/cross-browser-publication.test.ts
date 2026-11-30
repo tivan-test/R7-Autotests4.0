@@ -340,7 +340,7 @@ test('a pinned first-pass archive patches Chrome and replays without a second wr
       const row = { id: ${JSON.stringify(entry.registryRowId)}, data: { [id]:'SM-0001',[at]:null,[status]:null,
         ...Object.fromEntries(browserColumns.map(([,id])=>[id,null])) } };
       const snapshot = { documentId:3282, exportedAt:'2026-11-29T10:00:00.000Z', schema:{columns},rows:[structuredClone(row)] };
-      mock.module(backupPath, () => ({...backup, SNAPSHOT_ROOT:${JSON.stringify(dir)}, readVerifiedPair: async () => ({webPc:snapshot}) }));
+      mock.module(backupPath, () => ({...backup, SNAPSHOT_ROOT:${JSON.stringify(dir)}, readVerifiedPair: async () => ({input:{exportedAt:snapshot.exportedAt},webPc:snapshot}) }));
       const { publishSaved } = await import(${JSON.stringify(module)});
       const { RunJuxt } = await import(${JSON.stringify(juxt)});
       const { classifyPair } = await import(${JSON.stringify(new URL('../runner/saved-run-result.ts', import.meta.url).pathname)});

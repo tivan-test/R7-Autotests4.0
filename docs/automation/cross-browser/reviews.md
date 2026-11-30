@@ -1064,3 +1064,470 @@ Git-база `31339928a9f3c62fb4b2627e96388a2a3c6a0381`. База раунда �
 - Прочитаны весь `task-7c1-fix2.diff`, отчёт Fix2, манифест и результаты направленного и объединённого прогонов. Замороженный направленный прогон дал 3 pass и 54 assertions, три затронутых набора дали 133 pass и 1539 assertions. Typecheck прошёл по отчёту.
 - Дополнительная команда `R7_NO_DOTENV=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file test <temporary>/review.test.ts -t 'pinned first-pass'`. Использованы существующий fixture, настоящие замороженные `publishSaved/RunJuxt` и локальный транспорт. Первый запуск временного harness остановился до publisher из-за повторного имени переменной. После переименования независимая проверка дала 1 pass, 19 filtered out, 3 assertions, exit 0. Сверены точные поля и число PATCH, неизменность исходных хешей, отказы и replay. Временные каталоги удалены.
 - Minor о кэше каталога остаётся в согласованной очереди C2. Ревью касается дельты Fix2 и использует синтетические данные. Единственное изменение в рабочем пространстве от ревью — этот отчёт.
+
+# T7. Независимая сверка Juxt после миграции
+
+**Вердикт.** Аддитивная миграция подтверждена. В 3282 добавлены ровно две пустые `boolean`-колонки, сохранены 19 прежних колонок и 357 строк. Схема 3288 и все 367 ручных строк остались прежними. Адресный прогон WebKit, публикация его результата и replay ещё не выполнены. Связанные пункты T7 остаются открытыми.
+
+## Запрос и схема
+
+- Снимки от 30 ноября 2026 года зафиксированы в `20:43:31Z` до операции и `20:44:05Z` после неё. Применение шло после приёмки C1 `7b4c9a89e403dd8f1158258aaeb9a01f4a4046e6`. Сохранённый запрос и запрос в квитанции совпадают. Он адресован только 3282 и содержит ровно два `upsert`, каждый только с `id`, `name` и `type`. Ответ сообщает `columnCount: 21` и оба ожидаемых ID. [Запрос](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-request.json), [квитанция](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-receipt.json)
+- В сохранённом readback к 19 прежним колонкам 3282 добавлены `WebKit` с ID `648d2741-dc30-4f73-ab51-21455f888457` и `Chromium` с ID `f20c1d58-2e88-4e75-895d-d3c8e9a03045`. Оба имеют тип `boolean` без `defaultValue`. Прежние колонки совпадают целиком и идут в прежнем порядке, включая Safari и общую Git code. Совпадают все остальные параметры схемы 3282 и полный объект схемы 3288 с 14 колонками. [3282 до](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-before-3282.json), [3282 после](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-after-3282.json), [3288 до](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-before-3288.json), [3288 после](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-after-3288.json)
+- Независимый `datatable_get_schema({validate:true})` около `20:45Z` вернул для каждого документа полную схему, равную сохранённому `after`, без предупреждений. Источник ID для publisher подтверждён чтением схемы.
+
+## Строки, история и связи
+
+- Каноническое сравнение полных JSON-массивов строк показало 0 изменений в 3282 и в 3288. Сравнение сохраняет порядок массивов, JSON-типы, отсутствие ключей и различия между `null`, `false` и пустой строкой. Совпали все значения `data`, `id`, `rowOrder`, `createdAt`, `updatedAt` и `stateEnteredAt`. В каждой таблице все UUID и позиции уникальны. В 3282 совпали 357 пар ID и UUID с каталогом. В каждой из 357 строк отсутствуют оба ключа новых колонок. [3282 до](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-before-3282.json), [3282 после](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-after-3282.json), [каталог](../../../docs/automation/cross-browser/inventory.json)
+- В 3282 сохранились Chrome с 337 `true` и 20 `false`, пустые Edge, Firefox, Safari и Yandex, даты, фактические статусы и общие ссылки Git code. Исторический Chrome/Safari остаётся legacy/unverified. Сравнение включило ключи вне текущих схем, уже присутствовавшие до миграции. Это `fe53x0b6x3qmwic6y4p` и `uffcry47ktmmw9tnjco` по одному значению в 3282 и `r7_coverage_reg` в 32 строках 3288. Все их прежние значения сохранены. [3282 до](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-before-3282.json), [3282 после](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-after-3282.json), [3288 до](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-before-3288.json), [3288 после](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-after-3288.json)
+- `r7_coverage_smoke` в 3288 сохранил параметры множественного reference на 3282 и его текстовый `ID` `fy4l1j3kzmmw9tn5l8`. По одной ссылке сохранено у 356 ручных UUID. Все UUID целей уникальны, подписи равны ID целевых строк, а пары ручной UUID → UUID реестра совпали с каталогом. Те же 11 ручных UUID остались без значения `r7_coverage_smoke` и совпали с `manualWithoutAutomation`. Отдельная колонка ручного `ID` отсутствует в обеих схемах 3288. [3288 до](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-before-3288.json), [3288 после](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-after-3288.json), [каталог](../../../docs/automation/cross-browser/inventory.json)
+
+## SHA-256 исходных файлов
+
+| Файл | SHA-256 |
+| --- | --- |
+| [3282 до](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-before-3282.json) | `5f65a3e1105e5bbe4463209a96a92b9d2c8c21cecc55390a8d7affe444a5b7cc` |
+| [3282 после](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-after-3282.json) | `17905d54b2bc6851d75b5f9482712b3489a750c4e26849eb142f28297766fa68` |
+| [3288 до](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-before-3288.json) | `ee9a9f65070af2e902edef7c3272e391bb830f2794626347673a4cee8e26e1b1` |
+| [3288 после](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-after-3288.json) | `c89cd32aff172671f22c88d91bd4b1180114ceaccefd84fd41e2e7c989b80a34` |
+| [Запрос](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-request.json) | `b894c5f81a15a9d675574e29b527671a36c5fa5a2f9a1201532e32f918131df0` |
+| [Квитанция](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7-migration-receipt.json) | `a836a54526bae494cec19338b7b9df9986062354ea739f99869984134fb3966e` |
+
+Продуктовая проверка нужна отдельной операцией Runner. Квитанция миграции фиксирует `productRun: false` и `publicationReplay: false`. [План T7](../../../docs/superpowers/plans/2026-11-30-r7-cross-browser.md#t7-честная-публикация-браузеров-и-старых-результатов)
+
+
+---
+
+# T7C2. Независимое ревью соответствия спецификации
+
+**Вердикт — CHANGES REQUESTED.** Три Critical, четыре Important и одна Minor. На обычных входах кампании семь адресных проверок воспроизвели ошибочные переходы или пропущенные конфликты. Нужен повторный review исправленного патча.
+
+База — принятый C1 `7b4c9a89e403dd8f1158258aaeb9a01f4a4046e6`. Проверен [полный diff C2](task-7c2-source.diff), 123960 байт, SHA-256 `461819164b52c594ade357e80597e41040639c57bdd549154e779b30f44236c6`. Все шесть файлов рабочего дерева совпали по SHA-256 с [манифестом](task-7c2-source-manifest.json). Номера строк соответствуют этим байтам. Основание — [бриф](task-7c2-brief.md), [границы C2 и § 3–4](task-7c-implementation-scope.md), [preflight](task-7c2-preflight.md), [спецификация § 9–10](../../../docs/superpowers/specs/2026-11-30-r7-cross-browser.md#9-результаты-juxt-и-доказательства).
+
+## Critical
+
+1. **C2-S01. Повторный sync удаляет добавленную пользователем связь 3288.** `automation/campaign/coordinator.ts:575`, `:578`, `:591`, `:1036`. После успешного закрытия SM-0029 к его связям добавлена существующая валидная строка SM-0001. Обычный `sync-pending` вернул 0 и отправил PATCH статуса, обратной связи и `r7_coverage_smoke`. На сервере остался только SM-0029. Для уже подтверждённой операции `before` равен терминальному статусу, а ожидаемые связи берутся из прежнего `op.targetLinks`. Разница с этим массивом становится основанием записать его поверх живого. Сверка должна удостоверять сохранность прежних связей и собственного маркера, сохраняя добавления. Утрата ранее прочитанного соседа требует конфликта. Проверить и случай подтверждённого terminal, и восстановление после потери ответа.
+
+2. **C2-S02. Кампания присваивает прежний зелёный результат критериям, появившимся после прогона.** `automation/runner/publish-run.ts:465`, `:473`, `automation/campaign/coordinator.ts:717`, `:723`, `:739`. Сохранён правильный v2 и срез редакции A. Затем автор изменил описание на B, кампания приняла B через claim/register без изменения байтов сценария. В каталоге исходного среза заменены только `input.json` и его точный `input.md` из более позднего снимка B. Экспорт 3282 датирован 12:00:00Z, прогон закончился в 12:00:01.100Z, экспорт 3288 с новыми критериями датирован 12:00:02Z. Оба JSON согласованы со своим Markdown. Архив прогона и его registry metadata неизменны. `attach-run` записал Chrome=true и общие поля, `close` установил «Готово», обе операции вернули пустой список проблем. При принятии пары снимков проверяется только `pair.webPc.exportedAt`. Нужно установить, что 3288 и 3282 относятся к одной сохранённой точке исполнения. Для штатного экспорта у обеих таблиц одно время. Несогласованная пара может сопровождать журнал наблюдения.
+
+3. **C2-S03. Изменённое ожидание в самой строке реестра получает подтверждённый зелёный результат.** `automation/campaign/coordinator.ts:737`, `:745`, `:922`. После регистрации SM-0029 автор меняет только «Ожидание» в 3282. Исходная строка 3288, код, UUID и прежнее зарегистрированное ожидание кампании сохранены. С новым корректным срезом последующий attach выполняет один результатный PATCH 3282 и возвращает успех. Именно тот же участник на close получает «Изменились UUID, ID или авторские поля реестра SM-0029». Чужой текст сохранён, но на нём теперь стоит подтверждение другого критерия. Guard перед текущей записью должен перечитать авторскую проекцию зарегистрированного UUID и сравнить с `registeredFields` с действующей нормализацией. Сейчас эквивалентная проверка находится на более позднем пути Git code.
+
+## Important
+
+4. **C2-S04. При потерянном ответе Git PATCH посторонний updatedAt принимается за собственную подтверждённую редакцию.** `automation/runner/publish-run.ts:835`, `:837`, `automation/campaign/coordinator.ts:936`, `:950`, `:960`. На временном транспорте собственный Git PATCH был применён в 12:00:01.042Z и потерял ответ. До восстановления посторонняя правка сместила только updatedAt до 12:00:09.500Z. Следующий sync сохранил именно 09.500Z в `gitChange.after` и закрыл «Готово». При отсутствующем `after` совпадение Runner-полей и ссылки заставляет reader подставить `before` при любом текущем времени. Приёмка требует подтверждённой серверной редакции собственного PATCH. Для неоднозначного восстановления нужен независимый факт принадлежности редакции или явная отсрочка. Предоставленный позитивный тест изменяет updatedAt после успешной фиксации `after` и этот интервал пропускает.
+
+5. **C2-S05. Replay опубликованного v2 сообщает успех после изменения подтверждённой галочки.** `automation/campaign/coordinator.ts:753`, `:755`. После публикации первого прохода Chrome его живое значение изменено с true на false. Повторный attach того же файла и sync вернули код 0 и `problems:[]`; отдельный verify на тех же данных увидел «Расходится результат SM-0029 · chrome». Быстрый путь передаёт `pairs:[]` и подтверждает только документ. Для идемпотентного replay нужно сверить актуальные выбранные пары и сообщить конфликт или подтверждённое вытеснение более поздней операцией. Повторный PATCH для стороннего изменения не нужен.
+
+6. **C2-S06. Поздний blocked отключает аудит ранее записанного значения браузера.** `automation/campaign/coordinator.ts:1047`, `:1054`. Первый Chrome прошёл и записал true. Вторая операция по тому же ID/браузеру имеет исход blocked и SHA null. После постороннего изменения сохранившейся галочки на false команда verify показала `problems:[]`. Код 2 был обусловлен незавершённой строкой волны. Первая операция не сверяется, потому что последним наблюдением выбран blocked, который никогда не записывал поле. Незавершённое наблюдение по-прежнему должно удерживать закрытие. Отдельно проверять последний квитированный факт, который продолжает владеть полем 3282.
+
+7. **C2-S07. Verify принимает закрытую blocked-only волну с изменённым независимым ревью.** `automation/campaign/coordinator.ts:282`, `:1065`. После штатного blocked-only close файл принятого Sol-ревью заменён на `{}`. Verify вернул 0 с `problems:[]`. В C1 проверка digest и содержимого выполнялась для каждой волны с `agentDocId`. В C2 она спрятана за `currentClose`, который появляется только при наличии v2. Та же развилка исключает проверку файла ревью у старых терминальных ведомостей без флага. Нужно сохранять читающую проверку оснований исторического и blocked-only решений независимо от возможности новых записей.
+
+## Minor
+
+8. **C2-S08. Штатная команда snapshot-check выводит «нет попыток» для строки с результатами браузеров.** `automation/runner/web-pc-snapshot.ts:69`, `:71`, `:145`, `automation/checks/snapshot-check.ts:13`. Новое допустимое состояние из `safe-export.test.ts:369` хранит Chrome=true, WebKit=false и пустые общие поля. `statuses[id]` равно null, которое пользовательская команда безусловно печатает как «нет попыток». Существующий тест пустой регистрации `catalog-growth.test.ts:182` закрепляет это сообщение для другого случая. Это действующий потребитель `bun run snapshot-check`. Для pair-only можно показать имеющиеся браузерные значения либо отсутствие общего результата. Снимок сам по себе не доказывает число попыток. Ошибка затрагивает вывод оператора, в fixture сохранённые boolean-поля корректны.
+
+## Проверки и границы
+
+- Проверены `git rev-parse HEAD`, длина и SHA-256 полного diff, SHA-256 каждого manifest path, изменённые production и test hunks. В `task-7c2-service.log` на данных байтах 258 pass / 0 fail / 2928 assertions, 13 файлов. Реализация сообщила успешный typecheck и первоначальный RED 0 pass / 4 fail / 31 assertion. Широкий набор повторно не запускался. [Отчёт](task-7c2-report.md) · [Сервисный лог](task-7c2-service.log) · [Исходный RED](task-7c2-accepted-base-red.log)
+- Для самостоятельной проверки использована временная копия штатного `campaign-publication.test.ts` с разрешёнными абсолютными импортами замороженного checkout. Дописаны только семь `SPEC`-случаев из этого review. Вызовы шли через настоящий coordinator, reader/publisher и методы Juxt с транспортом в памяти. Использованы локальные временные checkout и Git, синтетические browser/source/revision facts, тестовые UUID и архивный fixture. Публичный Git, Juxt, учётные записи, браузер, SUT, реальные кампанийные каталоги и миграция в проверке не участвовали.
+- В положительных путях общий B-reader сохраняет канонические BrowserId, проверку фактического процесса и первого прохода. V2 attach сохраняет обе исходные суммы и исходную матрицу. Close проверяет отдельный setup каждого профиля, актуальные SHA и полные журналы. Legacy writer остаётся историческим. Не обнаружено изменения исходных критериев/файлов продуктовых сценариев в патче. C1 Minor о модульном кэше учтён чтением файла каталога между проверками checkout revision (`publish-run.ts:401`); работоспособность product runtime и полнота N×4 этим review не устанавливались.
+- Исходные файлы worktree сохранены, коммит отсутствует. Материал оценки — фикстуры и статический анализ. Потеря связи и ложные переходы воспроизведены локально. Фактических записей в Juxt эти испытания не делали.
+
+## Воспроизведение
+
+Окончательный направленный прогон завершился с exit 1, **0 pass / 7 fail / 31 assertion**, 10.13 с. Каждый тест проверяет требуемое безопасное поведение. Полные исходные данные для повторения сохранены в приложении ниже, пути временного испытания доступны на этой машине.
+
+```sh
+R7_NO_DOTENV=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file test   /var/folders/h2/954618hj4_s6t_p10ztjlkfc0000gn/T/r7-c2-spec-en50ksdj/c2-counterexample.test.ts -t 'SPEC '
+```
+
+[Тестовый файл](/var/folders/h2/954618hj4_s6t_p10ztjlkfc0000gn/T/r7-c2-spec-en50ksdj/c2-counterexample.test.ts) · [Полный вывод](/var/folders/h2/954618hj4_s6t_p10ztjlkfc0000gn/T/r7-c2-spec-en50ksdj/c2-counterexample.test.ts.log)
+
+<details>
+<summary>Семь дополнительных случаев с точными входами и assertions</summary>
+
+Эти случаи дописываются к копии замороженного `automation/checks/campaign-publication.test.ts`. При расположении копии вне репозитория разрешить относительные импорты относительно исходного `automation/checks`. Остальные файлы и фикстуры берутся из исходного worktree.
+
+```ts
+test('SPEC future author snapshot supplies retroactive proof', async () => {
+  const f=await fixture(1,true);
+  await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f);
+  const oldSnapshot=fixtureSnapshot(f);
+  const run=currentRun(f,sha,oldSnapshot,1000,[f.id],['chrome']);
+  const description=f.client.tables.input.schema.columns.find(col=>col.name==='Описание')!.id;
+  f.input().data[description]='Критерии новой редакции после завершения прогона';
+  const revision=compareCampaignInput(f.baseline,f.client.tables.input).changedRevisions.find(x=>x.sourceUuid===f.uuid)!.after;
+  expect((await f.execute({action:'claim',source:f.uuid,kind:'smoke',revision})).code).toBe(0);
+  expect((await f.register()).code).toBe(0);
+  const newer=fixtureSnapshot(f,2000);
+  for (const name of ['input.md','input.json'])
+    cpSync(join(f.root,'automation/snapshots',newer.snapshot,name),join(f.root,'automation/snapshots',oldSnapshot.snapshot,name));
+  const result=await attach(f,run);
+  const closed=await f.execute({action:'close',wave:1,review:currentReview(f,sha)});
+  console.log('SPEC FUTURE',JSON.stringify({result:result.problems, writes:resultWrites(f).length, close:closed.problems,status:f.input().data[fields.status]}));
+  expect(resultWrites(f)).toHaveLength(0);
+},20000);
+test('SPEC replay after checkbox drift',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f); const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,run)).problems).toEqual([]);
+  f.registry().data[currentColumns.chrome]=false;
+  const replay=await attach(f,run); const sync=await f.execute({action:'sync-pending'}); const audit=await f.execute({action:'verify'});
+  console.log('SPEC REPLAY',JSON.stringify({attach:replay.code,sync:sync.code,attachProblems:replay.problems,syncProblems:sync.problems,verifyProblems:audit.problems}));
+  expect(sync.problems.length).toBeGreaterThan(0);
+},20000);
+test('SPEC foreign timestamp after lost Git response',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  f.client.trackRegistryUpdates=true;
+  const {sha}=await currentFixtureGit(f); const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,run)).problems).toEqual([]);
+  f.client.lose='patch:3282';
+  const lost=await f.execute({action:'close',wave:1,review:currentReview(f,sha)});
+  const ownAt=f.registry().updatedAt;
+  f.registry().updatedAt=new Date(fixtureTime+9500).toISOString();
+  const resumed=await f.execute({action:'sync-pending'});
+  console.log('SPEC GIT',JSON.stringify({lost:lost.problems,ownAt,foreign:f.registry().updatedAt,after:f.state().waves[0].rows[0].gitChange.after?.updatedAt,errors:resumed.problems,status:f.input().data[fields.status]}));
+  expect(f.input().data[fields.status]).toBe('В работе');
+},20000);
+test('SPEC confirmed terminal replay preserves added neighbor',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f); const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,run)).problems).toEqual([]);
+  expect((await f.execute({action:'close',wave:1,review:currentReview(f,sha)})).problems).toEqual([]);
+  const neighbor={id:manifest.tests.find(test=>test.id==='SM-0001')!.registryRowId,label:'SM-0001'};
+  const previous=structuredClone(f.input().data[fields.links]);
+  f.input().data[fields.links]=[...previous,neighbor];
+  const before=f.client.writes.length;
+  const sync=await f.execute({action:'sync-pending'});
+  console.log('SPEC NEIGHBOR',JSON.stringify({errors:sync.problems,newWrites:f.client.writes.slice(before).map(p=>Object.keys(p.data)),links:f.input().data[fields.links]}));
+  expect(f.input().data[fields.links]).toContainEqual(neighbor);
+},20000);
+test('SPEC blocked-only audit rechecks independent review',async()=>{
+  const f=await blockedWave();
+  expect((await f.close()).code).toBe(0);
+  expect((await f.execute({action:'verify'})).problems).toEqual([]);
+  writeFileSync(f.review,'{}');
+  const audit=await f.execute({action:'verify'});
+  console.log('SPEC BLOCKED REVIEW',JSON.stringify({code:audit.code,errors:audit.problems}));
+  expect(audit.problems.join(' ')).toContain('ревью');
+},20000);
+test('SPEC foreign registry criteria before execution snapshot',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f);
+  const description=f.client.tables.webPc.schema.columns.find(col=>col.name==='Ожидание')!.id;
+  f.registry().data[description]='Чужие критерии записи реестра';
+  const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  const outcome=await attach(f,run);
+  const closed=await f.execute({action:'close',wave:1,review:currentReview(f,sha)});
+  console.log('SPEC ROW',JSON.stringify({result:outcome.problems, writes:resultWrites(f).length, close:closed.problems,status:f.input().data[fields.status]}));
+  expect(resultWrites(f)).toHaveLength(0);
+},20000);
+test('SPEC blocked observation audit preserves current checkbox check',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f); const snap=fixtureSnapshot(f);
+  const pass=currentRun(f,sha,snap,1000,[f.id],['chrome']);
+  expect((await attach(f,pass)).problems).toEqual([]);
+  const blocked=currentRun(f,null,snap,2000,[f.id],['chrome'],'blocked');
+  await attach(f,blocked);
+  f.registry().data[currentColumns.chrome]=false;
+  const audit=await f.execute({action:'verify'});
+  console.log('SPEC BLOCKED PRIOR',JSON.stringify({code:audit.code,errors:audit.problems,pending:audit.waves[0].pending}));
+  expect(audit.problems.join(' ')).toContain('Расходится результат');
+},20000);
+```
+
+</details>
+
+
+
+---
+
+# T7C2 · независимое code-review
+
+**Вердикт — REQUEST CHANGES.** На базе `7b4c9a89e403dd8f1158258aaeb9a01f4a4046e6` проверен полный патч из 6 файлов размером 123960 байт, SHA-256 `461819164b52c594ade357e80597e41040639c57bdd549154e779b30f44236c6`. Хеш каждого рабочего файла совпал с source manifest. Шесть дополнительных локальных проверок на замороженных исходниках воспроизвели ошибки. Две из них затрагивают данные, которые кампания записывает в Juxt.
+
+## Critical
+
+1. **C2-CODE-C01** **Терминальный replay удаляет добавленную пользователем валидную связь 3288.** В `automation/campaign/coordinator.ts:575` подтверждённая операция подставляет сохранённый `targetLinks` целиком. В `coordinator.ts:1036` ранее подтверждённая строка допускает свой терминальный статус в качестве исходного. Поэтому после проверки зависимостей `coordinator.ts:591` повторно патчит старый список. Фикстура закрыла SM-0029, затем добавила действующую ссылку SM-0001 к тому же входному UUID. Следующий штатный `sync-pending` вернул пустой список проблем и одним PATCH сократил список с двух ссылок до одной. При восстановлении и при повторной сверке проверять обязательные сохранённые ссылки по включению, сохранять добавленные соседние связи и не восстанавливать удалённые пользователем ссылки без сверки. Проверить обе формы — подтверждённую операцию и потерю ответа.
+2. **C2-CODE-C02** **Архив с входным снимком из будущего может подтвердить новую авторскую редакцию и закрыть старое исполнение.** В `automation/runner/publish-run.ts:473` время сверяется только для 3282. `automation/runner/backup.ts:24` проверяет согласованность схемы и ссылок, но допускает разные времена двух документов. `automation/campaign/coordinator.ts:721` затем использует 3288 для авторской редакции. В фикстуре старый снимок 3282 экспортирован в 12:00:00Z, продукт исполнялся в 12:00:01Z. После принятия новой авторской редакции у того же файла снимок 3288 с временем 12:00:03Z и его правильный Markdown попали в каталог старого снимка. Неизменные result/report дали одну запись реестра, Git code и терминальный статус «Готово» с пустым списком проблем. Обе половины должны подтверждать одно время экспорта из архива Runner, предшествующее запуску. При несогласованности сохранить исполнение как наблюдение.
+
+## Important
+
+1. **C2-CODE-I01** **Потерянный ответ Git PATCH оставляет открытую привязку к последующей чужой редакции.** `automation/runner/publish-run.ts:835` принимает любую метку при совпадении значений Runner, пока `relatedChange.after` отсутствует. `automation/campaign/coordinator.ts:960` затем записывает текущую редакцию как собственную. В фикстуре Git PATCH выполнился в 12:00:01.042Z и ответ потерялся. Перед возобновлением внешнее изменение сдвинуло только `updatedAt` на 12:00:11.042Z. Синхронизация сохранила именно чужую метку как `gitChange.after.updatedAt` и закрыла строку. Имеющаяся регрессия в `campaign-publication.test.ts:1417` покрывает изменение уже после успешной привязки. Для восстановления нужен проверяемый след конкретного PATCH. Если чтение даёт несколько возможных историй, оставить Git/terminal на сверке. Это окно между отдельными вызовами CLI.
+2. **C2-CODE-I02** **Повторная публикация подтверждённой пары сообщает успех при изменённой живой галочке.** В `automation/campaign/coordinator.ts:753` ветвь settled проверяет только полный журнал через `pairs: []`. Фикстура подтвердила Chrome=true, вручную изменила поле на false и вызвала `sync-pending`. Ответ — код 0 и `problems=[]`. Перечитать подтверждённые актуальные пары через общий reader, живую схему и owner guard. Перекрытые более поздним подтверждением пары требуют исторической сверки. Нужен также тест идемпотентного attach тех же байтов после изменения поля.
+3. **C2-CODE-I03** **Более поздний blocked скрывает изменение последней фактически записанной галочки в verify.** `automation/campaign/coordinator.ts:1049` выбирает последнее наблюдение, затем `coordinator.ts:1054` пропускает его, если отсутствует confirmed pair. Получившийся пропуск исключает и предыдущее подтверждённое исполнение. Фикстура записала Chrome=true, затем прикрепила blocked без PATCH и вручную изменила Chrome на false. Read-only verify вернул `problems=[]`, код 2 объяснялся открытой волной. Последнее наблюдение определяет возможность закрытия. Для проверки хранимой галочки нужно дополнительно определить последнюю актуальную подтверждённую запись. Проверка должна остаться читающей.
+4. **C2-CODE-I04** **Свежий каталог теряет обязательный source UUID для campaignTests в standalone publisher.** `automation/runner/publish-run.ts:410` объединяет исторические и кампанийные записи, а в строках 414 и 437 UUID становится необязательным для обеих групп. Канонический `automation/catalog/entries.ts:40` требует его для каждой кампанийной записи. В изолированном checkout убран только sourceUuid из записи SM-0029, новый каталог зафиксирован локальным Git. При соответствующем SHA исполнения и сохранённых байтах spec прямой `publishSaved` записал один текущий результат, `deferred={}`. Проверка кампании при этом строже благодаря bindCatalog. Сохранить канонические инварианты при чтении свежих байтов, включая обязательный и совпадающий с исходником UUID кампанийной записи.
+
+## Minor
+
+1. **C2-CODE-M01** `automation/runner/web-pc-snapshot.ts:72` возвращает `null` в statuses для строки с независимыми браузерными фактами и пустыми общими полями. `automation/checks/snapshot-check.ts:13` отображает это как «нет попыток». В частности, принятый снимок из `safe-export.test.ts:371` содержит Chrome=true и WebKit=false. Оператору достаточно сообщить, что общий результат отсутствует. При сохранении прежней подписи для пустой регистрации можно различить наличие браузерных отметок. Ошибка касается вывода CLI.
+
+## Проверки и границы
+
+Прочитаны brief, C2 и §3–4 scope, preflight, §9–10 спецификации, отчёт, manifest, полный шестипутевой diff и код владельцев. Проверены пути admission до client/под lock, раздельный dispatch по фактическому формату и raw hashes, чистая подготовка по профилям, обработка новых blocked и равного времени перед закрытием, общий и ранний журналы при повторном падении, путь proof/push и guard для живого владельца. `inspectSavedPublication` использует читающие методы, а текущая ветвь verify не вызывает publisher на запись. Воспроизведённые расхождения требуют исправления до приёмки.
+
+Исходный лог показывает 258 pass / 0 fail / 2928 assertions в 13 файлах за 89.39 с. По отчёту исходный RED — 0/4, typecheck завершился с кодом 0. Широкий набор повторно не запускался. Для направленной независимой проверки скопирован campaign-publication.test.ts во временный каталог, где добавлены шесть проверок на имеющихся fixture/currentRun/LocalJuxt. Продуктовый код, его публикационные guards и внутренний изолированный Git использовались как в штатной тестовой фикстуре. Первый пробный catalog-тест остановился на настройке test Git ignore. В окончательной независимой проверке изменение каталога добавлено в тот же временный Git через `git add -f` и тест дошёл до настоящего publisher.
+
+```sh
+git rev-parse HEAD
+wc -c .superpowers/sdd/2026-11-30-r7-cross-browser/task-7c2-source.diff
+shasum -a 256 .superpowers/sdd/2026-11-30-r7-cross-browser/task-7c2-source.diff
+review_dir=/var/folders/h2/954618hj4_s6t_p10ztjlkfc0000gn/T/r7-c2-independent-review-o7ml989g
+R7_NO_DOTENV=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file test \
+  "$review_dir/automation/checks/review.test.ts" -t REVIEW-C2
+```
+
+Итог независимой проверки — **0 pass / 6 fail / 27 assertions**, 92 прочих случая отфильтрованы, 9.88 с. Совокупный вывод сохранён в том же временном каталоге как `review.log`. В рабочем дереве создан только этот отзыв. Реальные private-данные кампании, SUT, браузеры, аккаунты, Juxt, сетевой Git, миграция и выполняемый контроллером setup-only не затрагивались. Исполнение продуктовых браузеров и T7A/T8 остаются самостоятельными границами доказательств. Все процессы проверок завершились.
+
+
+
+Archived C2 review fixtures and original RED logs: `.superpowers/sdd/2026-11-30-r7-cross-browser/task-7c2-spec-review-evidence/` and `task-7c2-code-review-evidence/`. Each contains README and SHA256SUMS; original temporary directories were removed after byte comparison. References above to the original temporary directories are historical.
+
+
+---
+
+# T7C2. Повторное ревью соответствия после Fix1
+
+**Вердикт — CHANGES REQUESTED.** Восемь исходных замечаний исправлены в воспроизведённых случаях. Два новых Important относятся к изменённым в Fix1 ветвям проверки вытесняющей операции и валидации свежего каталога. Статус исходных замечаний и границы повторной проверки приведены ниже.
+
+База — `7b4c9a89e403dd8f1158258aaeb9a01f4a4046e6`, первый review — `461819164b52c594ade357e80597e41040639c57bdd549154e779b30f44236c6`. Полная версия Fix1 — восемь путей, 141473 байта, SHA-256 `ece1768231192009db121375bfbf73fec9d2421ce2f93f8db63cc66593e537e9`. Проверенная дельта — пять путей, 37894 байта, SHA-256 `40dd816dc951ec2a814798647811ccac4d81f51b93e13332d83db68c015f275b`. [Полная версия](task-7c2-fix1-source.diff) · [Дельта](task-7c2-fix1.diff) · [Манифест контроллера](task-7c2-controller-fix1-manifest.json)
+
+## Исходные замечания
+
+| ID | Статус | Проверка на Fix1 |
+|---|---|---|
+| C2-S01 | ADDRESSED | После terminal добавлена валидная связь SM-0001. Replay сохранил оба UUID, вернул пустой список проблем и сделал ноль дополнительных PATCH. Для восстановления без ответа предоставлен отдельный GREEN. Проверка включения прежних ссылок и запрет переписывать terminal находятся в `automation/campaign/coordinator.ts:583`. |
+| C2-S02 | ADDRESSED | В архиве сохранена исходная 3282, а 3288 и соответствующий Markdown взяты из будущего снимка. Ноль результатных PATCH, статус «В работе». Обе даты сверяются с исходным `registry.exportedAt` в `automation/runner/publish-run.ts:466`. |
+| C2-S03 | ADDRESSED | После изменения «Ожидание» в живой 3282 attach/replay допускают журнал наблюдения. При attach число результатных PATCH равно нулю, close возвращает конфликт авторских полей. Guard проверяет `registeredFields` через `readRegisteredRegistryRow` в `automation/campaign/coordinator.ts:753`. |
+| C2-S04 | ADDRESSED | После потери ответа Git PATCH и внешнего сдвига updatedAt с 01.042Z на 09.500Z sync сообщает о неподтверждённой серверной редакции Git. `gitChange.after` остаётся пустым, строка остаётся «В работе». Условие находится в `automation/campaign/coordinator.ts:976`. |
+| C2-S05 | ADDRESSED | После внешнего изменения подтверждённого Chrome=true на false attach и sync возвращают 2, а verify сообщает расхождение. Новая сверка пары — `automation/campaign/coordinator.ts:783`. Отдельный случай ошибочной атрибуции более поздней операции рассмотрен в F1-I01. |
+| C2-S06 | ADDRESSED | После подтверждённого pass, позднего blocked без записи и внешнего изменения прежней галочки verify указывает расхождение Chrome. Выбор последней записи с подтверждённым intent находится в `automation/campaign/coordinator.ts:1104`. |
+| C2-S07 | ADDRESSED | После штатного blocked-only close подмена независимого review на `{}` даёт verify=2 и «Сохранённое независимое ревью изменилось». Проверка digest теперь выполняется для любой волны с опубликованным agent doc в `automation/campaign/coordinator.ts:1115`. |
+| C2-CODE-I04 | ADDRESSED | У кампанийного SM-0029 удалено обязательное поле sourceUuid. Отдельно повторён штатный тест standalone — 1 pass, 5 assertions. Журнал опубликован, пара deferred, PATCH отсутствует. Обязательность проверяется в `automation/catalog/entries.ts:35`. Отдельная регрессия для явно указанного UUID исходной записи разобрана в F1-I02. |
+
+## Новые Important
+
+**C2-F1-I01. Replay принимает вытеснение парой из прежней авторской редакции.** `automation/runner/publish-run.ts:854`, `:857`, `automation/campaign/coordinator.ts:761`, `:763`. У SM-0029 сохранён корректный снимок редакции A. Затем автор изменил 3288 до B, кампания приняла B через claim/register. SHA исполняемого дерева, файл, UUID и владелец сохранены. Кампанийный run из свежего снимка B подтвердил Chrome=true. Позднее standalone publisher штатно опубликовал Chrome=false из run, который использовал закреплённый снимок A. Оба v2-архива, квитанции, времена, журналы и текущий SHA подлинны в пределах fixture. После этого attach прежнего прохода B вернул код 0 и `problems:[]`; у verify также пустой список проблем, в 3282 осталось false.
+
+Новый reader находит successor в истории и проверяет его применимость к файлу и SHA через `currentProblem`. Переданный кампаниями guard замкнут на архив B. В итоге решение `newer:true` принимает результат A за применимое вытеснение B. Это ошибка подтверждения в replay и audit. False уже был записан standalone. В этом опыте повторный attach не записывал поле и не закрывал волну. Кампанийный reader должен потребовать привязку точного вытесняющего архива к той же текущей авторской редакции и владельцу. При расхождении достаточно выдать конфликт без записи. Позитивный случай с более поздним результатом той же авторской редакции на новом одобренном SHA должен продолжать проходить.
+
+**C2-F1-I02. Новый валидатор свежего каталога пропускает явно некорректный sourceUuid у записей tests.** `automation/catalog/entries.ts:22`, `:34`, `automation/runner/publish-run.ts:409`, `:430`. В изолированной копии реального исторического SM-0001 к записи `tests` добавлено только поле `sourceUuid: ""`. Изменённый каталог зафиксирован в локальном Git; v2 и verified исходник ссылаются на соответствующий полный SHA. На Fix1 прямой standalone publisher записал один результатный PATCH и вернул Chrome `confirmed`. Для контроля повторён ровно тот же опыт с исходным C2 publisher, восстановленным обратным применением дельты. Его SHA-256 `049fc7f2a8bfddfbdcd7f294cb331ffdad3c4c22019323ad00b408fbd4b9855b` совпал с прежним манифестом. Контроль дал `deferred` и ноль PATCH.
+
+Историческим строкам разрешено отсутствие свойства. До Fix1 при наличии свойства проверялись формат и однозначность UUID. В новом валидаторе обязательное поле проверяется только у `campaignTests`, а при чтении файла пустая строка пропускает сверку привязки. Сохранить прежнюю проверку для явно заданного UUID в любой группе и обязательность для кампанийных записей. Достаточно оставить некорректный факт наблюдением до исправления каталога. Результат контрольной проверки изолирует регрессию внутри рассматриваемой дельты.
+
+## Проверки и область
+
+- Независимая временная копия [семи исходных контрпримеров](task-7c2-spec-review-evidence/c2-counterexample.test.ts) дополнена только двумя случаями из приложения. Команда `R7_NO_DOTENV=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file test <fixture>/rereview.test.ts -t 'SPEC |FIX1-R'` на Bun 1.4.4 дала **7 pass / 2 fail / 42 assertions**, 7.57 с. Каждое падение проверяет ожидаемую защиту. Ещё два узких прогона прошли — исходный C2 publisher на F1-I02 (1/3 assertions) и штатный CODE-I04 на Fix1 (1/5 assertions).
+- Прочитаны бриф, Fix1 appendix отчёта, полный delta и манифест. Команды `git rev-parse HEAD` и `shasum -a 256` подтвердили базу и оба review hash. Широкий набор уже имеет 278 pass / 0 fail / 3068 assertions, 15 файлов и typecheck exit 0. [Отчёт](task-7c2-report.md) · [Лог широкого набора](task-7c2-fix1-service.log)
+- Предмет ревью ограничен дельтой Fix1 и ранее указанными восемью замечаниями. C2-S08/CODE-M01 про snapshot-check остаётся отложенным Minor. Все исполнения использовали временные каталоги, локальный Git, синтетическое доказательство и транспорт Juxt в памяти. Исходники worktree, реальные кампании, аккаунты, браузеры, SUT и внешние сервисы в ходе review не изменялись. Коммит отсутствует.
+
+<details>
+<summary>Два новых воспроизведения для приложения к семи архивным случаям</summary>
+
+```ts
+test('FIX1-R optional sourceUuid in an explicitly bound original row',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {git}=await currentFixtureGit(f);
+  const publisher=await import(join(f.root,'automation/runner/publish-run.ts'));
+  const catalog=JSON.parse(readFileSync(join(f.root,catalogPath),'utf8'));
+  const entry=catalog.tests.find(item=>item.id==='SM-0001');
+  entry.sourceUuid='';
+  writeFileSync(join(f.root,catalogPath),JSON.stringify(catalog));
+  git('add','-f','--',catalogPath);
+  git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','broken declared UUID on an original ID');
+  const ledger=f.state();
+  Object.assign(ledger.waves[0].rows[0],{testId:entry.id,file:entry.file,registryUuid:entry.registryRowId});
+  writeFileSync(join(f.directory,'waves.json'),JSON.stringify(ledger));
+  const run=currentRun(f,git('rev-parse','HEAD'),fixtureSnapshot(f),1000,[entry.id],['chrome']);
+  const outcome=await publisher.publishSaved(run.dir,f.client);
+  console.log('FIX1-R original UUID',JSON.stringify({pairs:outcome.pairs.map(p=>({id:p.id,state:p.state})),patches:resultWrites(f).length}));
+  expect(resultWrites(f)).toHaveLength(0);
+},20000);
+test('FIX1-R superseding archive has different source revision',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f);
+  const sourceA=fixtureSnapshot(f);
+  const col=f.client.tables.input.schema.columns.find(col=>col.name==='Описание').id;
+  f.input().data[col]='NEW SOURCE B (same executable bytes)';
+  const revision=compareCampaignInput(f.baseline,f.client.tables.input).changedRevisions.find(x=>x.sourceUuid===f.uuid).after;
+  expect((await f.execute({action:'claim',source:f.uuid,kind:'smoke',revision})).code).toBe(0);
+  expect((await f.register()).code).toBe(0);
+  const current=currentRun(f,sha,fixtureSnapshot(f,500),1000,[f.id],['chrome']);
+  expect((await attach(f,current)).problems).toEqual([]);
+  const stale=currentRun(f,sha,sourceA,2000,[f.id],['chrome'],'failed');
+  const publisher=await import(join(f.root,'automation/runner/publish-run.ts'));
+  const standalone=await publisher.publishSaved(stale.dir,f.client);
+  console.log('FIX1-R stale confirmed',standalone.pairs.map(p=>p.state));
+  expect(standalone.pairs[0].state).toBe('confirmed');
+  const replay=await attach(f,current);
+  const audit=await f.execute({action:'verify'});
+  console.log('FIX1-R supersession',JSON.stringify({replay:replay.code,errors:replay.problems,audit:audit.problems,chrome:f.registry().data[currentColumns.chrome]}));
+  expect(replay.problems.length).toBeGreaterThan(0);
+},20000);
+```
+
+```text
+FIX1-R original UUID {"pairs":[{"id":"SM-0001","state":"confirmed"}],"patches":1}
+FIX1-R stale confirmed [ "confirmed" ]
+FIX1-R supersession {"replay":0,"errors":[],"audit":[],"chrome":false}
+ 7 pass
+ 2 fail
+ 42 expect() calls
+Ran 9 tests across 1 file. [7.57s]
+```
+
+</details>
+
+
+
+---
+
+# T7C2 · независимое scoped code re-review Fix1
+
+**Вердикт — REQUEST CHANGES.** Восемь исходных Critical/Important исправлены для предъявленных случаев. Новая проверка выявила один Important в добавленной ветви подтверждения более позднего исполнения. Кампания может обнаружить несовпадение авторской редакции этого исполнения при прямом attach, а затем сообщить успех по тому же сохранённому полю при replay предыдущей операции.
+
+База C1 — `7b4c9a89e403dd8f1158258aaeb9a01f4a4046e6`. Предыдущий полный патч — `461819164b52c594ade357e80597e41040639c57bdd549154e779b30f44236c6`. Новый полный патч — `ece1768231192009db121375bfbf73fec9d2421ce2f93f8db63cc66593e537e9`, восемь путей, 141473 байта. Проверенная delta — `40dd816dc951ec2a814798647811ccac4d81f51b93e13332d83db68c015f275b`, пять путей, 37894 байта. Повторный shasum обоих патчей совпал с манифестами. Охват — Fix1 относительно первого ревью. [Отчёт исполнителя](task-7c2-report.md) · [Манифест контроллера](task-7c2-controller-fix1-manifest.json)
+
+## Исходные замечания
+
+| ID | Статус | Подтверждение на Fix1 |
+| --- | --- | --- |
+| CODE-C01 / S01 | ADDRESSED | `coordinator.ts:583` проверяет наличие обязательных ссылок, `:608` сверяет итоговое включение. В независимой фикстуре после replay осталось две связи, дополнительных PATCH — 0. В штатном наборе есть варианты с подтверждённым terminal и потерянным ответом. |
+| CODE-C02 / S02 | ADDRESSED | `publish-run.ts:466` требует точного времени 3288 и 3282. При разновременном снимке независимая фикстура получила ноль текущих записей, отказ закрытия и «В работе». |
+| CODE-I01 / S04 | ADDRESSED | `coordinator.ts:976` удерживает не подтверждённый ответом Git PATCH при уже установленной ссылке. Подстановка метаданных требует оба снимка (`publish-run.ts:839`). Фикстура сдвинула метку после потери ответа. В итоге `gitChange.after` остался пуст, статус «В работе». |
+| CODE-I02 / S05 | ADDRESSED | `coordinator.ts:777` перечитывает выбранные пары settled receipt. В исходном независимом случае после чужого изменения true → false sync вернул код 2 и причину расхождения. Штатный позитивный тест на новый checkout SHA и действительный поздний факт прошёл. В ветви supersession найден отдельный случай ниже. |
+| CODE-I03 / S06 | ADDRESSED | `coordinator.ts:1104` выбирает фактическую запись по подтверждённому intent. После позднего blocked и изменения старого поля независимый verify вернул ошибку по нужным ID/браузеру. |
+| CODE-I04 | ADDRESSED | `publish-run.ts:409` применяет канонический validateCatalog к свежим байтам. Независимая фикстура на чистом checkout без обязательного campaign sourceUuid получила отложенную пару и ноль PATCH. |
+| S03 | ADDRESSED | `coordinator.ts:753` проверяет зарегистрированную строку в owner guard через общую `readRegisteredRegistryRow` (`:951`). Штатная направленная фикстура с чужим ожиданием прошла, оставив его без результатной записи. |
+| S07 | ADDRESSED | `coordinator.ts:1115` проверяет исходный файл и digest ревью каждой волны с опубликованным agent doc, включая старые ledger без currentClose. Направленный blocked-only тест с изменённым файлом ревью прошёл. |
+
+## Новое замечание в Fix1
+
+**C2-F1-CODE-I01 · Important.** В `automation/runner/publish-run.ts:853–858` кандидат на вытеснение берётся из истории реальных квитанций. У него проверяются план, UUID, браузер, исходник и Git-редакция. Участник и его авторская редакция переданы в guard только с исходным `info` (`automation/campaign/coordinator.ts:761`), а `newer:true` завершает проверку без допуска кампанией фактически выбранного позднего архива. В `coordinator.ts:763` этого признака достаточно для успешного replay. Даже квитанция позднего исполнения, которую кампания уже пометила deferred из-за прежней редакции 3288, сохраняет ранее выполненный standalone intent.
+
+1. Зарегистрирован SM-0029. Сохранён снимок авторской редакции A. Затем кампания штатно приняла редакцию B при прежних байтах теста, registry UUID и полном Git SHA.
+2. Исполнение B в Chrome на снимке B прошло и записало true. Позднее исполнение Chrome использовало сохранённый снимок A, упало и штатным standalone publisher записало false. Обе операции имеют свои подлинные для фикстуры полные журналы и подтверждённые записи.
+3. При attach поздней операции сама кампания вернула код 2 и «Снимок исполнения не подтверждает текущую авторскую редакцию». Следующий attach исходного архива B вернул **0, problems=[]**. Read-only verify открытой волны вернул **2, problems=[]**. Оба сохранили false и число PATCH. Ошибка проявляется в результате сверки, до терминальной записи дело не доходило.
+
+При принятии `newer` в кампании сверять **архив самой поздней операции**, включая его пару снимков и актуальную авторскую редакцию участника. Когда владельцу не удаётся подтвердить её применимость, вернуть расхождение, сохранив фактическую историю поля. Сохранить положительный случай повторной сверки после действительного более позднего результата на новом checkout SHA. Новых Critical/Minor в пределах delta не выделено. Прежняя CODE-M01/S08 о подписи snapshot-check оставлена итоговому ревью.
+
+## Направленные проверки
+
+- Исходные шесть независимых воспроизведений из архивной фикстуры, исполненные по её README, — **6 pass / 0 fail / 27 assertions**, 5.95 с. [Фикстура и инструкция](task-7c2-code-review-evidence/README.md)
+- `R7_NO_DOTENV=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file test ./automation/checks/campaign-publication.test.ts -t 'C2 fix1 foreign registry|C2 fix1 blocked-only|C2 fix1 replay recognizes'` — **3 pass / 0 fail / 19 assertions**, один файл, 1.50 с. В первой попытке путь без начального `./` Bun распознал как фильтр и также попытался загрузить две архивные копии тестового файла. Их инициализация завершилась ошибкой отсутствующей fixture-зависимости dotenv. Точный путь выше ограничил повтор одним файлом.
+- Новая независимая проверка ниже добавляется в конец **временной** копии review.test.ts из той же инструкции и запускается с `-t FIX1-REREVIEW`. Результат — **0 pass / 1 fail / 11 assertions**, 1.16 с. Прямая проверка подтверждает расхождение даже после явного отказа кампании по позднему архиву.
+- Для полного набора использованы результаты исполнителя — **278 pass / 0 fail / 3068 assertions**, 15 файлов, typecheck 0. Широкого повтора не было. Работа включала чтение delta и локальные fixtures с синтетическими фактами процесса, исходника и редакции. Исходники и реальные сервисы не менялись.
+
+```ts
+test('FIX1-REREVIEW successor snapshot belongs to previous manual revision',async()=>{
+  const f=await fixture(1,true);
+  await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f);
+  const oldSnapshot=fixtureSnapshot(f);
+  const desc=f.client.tables.input.schema.columns.find(col=>col.name==='Описание')!.id;
+  f.input().data[desc]='Новая редакция после первого экспорта';
+  const revision=compareCampaignInput(f.baseline,f.client.tables.input).changedRevisions.find(x=>x.sourceUuid===f.uuid)!.after;
+  expect((await f.execute({action:'claim',source:f.uuid,kind:'smoke',revision})).code).toBe(0);
+  expect((await f.register()).code).toBe(0);
+  const approved=currentRun(f,sha,fixtureSnapshot(f,1000),2000,[f.id],['chrome']);
+  expect((await attach(f,approved)).problems).toEqual([]);
+  const stale=currentRun(f,sha,oldSnapshot,3000,[f.id],['chrome'],'failed');
+  const publisher=await import(join(f.root,'automation/runner/publish-run.ts'));
+  const published=await publisher.publishSaved(stale.dir,f.client);
+  expect(published.deferred).toEqual({});
+  expect(f.registry().data[currentColumns.chrome]).toBe(false);
+  const rejected=await attach(f,stale);
+  expect(rejected.problems.join(' ')).toContain('авторскую редакцию');
+  const writes=f.client.writes.length;
+  const replay=await attach(f,approved);
+  const audit=await f.execute({action:'verify'});
+  console.log('stale supersession', rejected.code, rejected.problems, replay.code, replay.problems, audit.code, audit.problems);
+  expect(f.client.writes.length).toBe(writes);
+  expect(replay.problems.length).toBeGreaterThan(0);
+},20000);
+```
+
+
+---
+
+# T7C2. Повторное ревью соответствия после Fix2
+
+**Вердикт — ACCEPTED в границах Fix2.** F1-I01 / F1-CODE-I01 и F1-I02 исправлены. В дельте новых замечаний Critical, Important и Minor не выявлено. Независимый повтор обоих контрпримеров прошёл. Подмена байтов вытесняющего архива во время readback также была обнаружена.
+
+База — принятый C1 `7b4c9a89e403dd8f1158258aaeb9a01f4a4046e6`, предыдущая проверенная версия — `ece1768231192009db121375bfbf73fec9d2421ce2f93f8db63cc66593e537e9`. Полная версия Fix2 — девять путей, 150930 байт, SHA-256 `783f5df72ed4e097d9a4b4f7e6e77a5bacbe7dbf7e26649f3e0be7096ded9582`. Проверенная дельта — пять путей, 18719 байт, SHA-256 `bd7097abe4ecece5cd447405d2dc5c72698b9c778ac97ba6b6c9ed0de01fe402`. [Полная версия](task-7c2-fix2-source.diff) · [Дельта](task-7c2-fix2.diff) · [Манифест контроллера](task-7c2-controller-fix2-manifest.json)
+
+## Проверенные замечания
+
+| ID | Статус | Результат |
+|---|---|---|
+| C2-F1-I01 / C2-F1-CODE-I01 | ADDRESSED | После приёма критериев B текущий pass SM-0029 подтверждён в кампании. Более поздний standalone failed на том же SHA и копии исходного снимка A записал Chrome=false и получил свою квитанцию. Теперь replay выдаёт код 2 и указывает, что снимок исполнения не подтверждает текущую авторскую редакцию. Verify обнаруживает такое же расхождение. Галочка осталась false. В штатных направленных тестах подтверждены и явный отказ attach архиву A, и положительное вытеснение актуальной парой на новом SHA. |
+| C2-F1-I02 | ADDRESSED | При явно заданном `sourceUuid: ""` у оригинального SM-0001 независимый вызов standalone publisher вернул пару `deferred` и сделал ноль результатных PATCH. Штатный положительный контроль с отсутствующим свойством допустил ровно один PATCH. Каталожные случаи проверили пустую строку, null, ошибочный формат и дубли между исходными и кампанийными записями. |
+
+При выборе более позднего факта reader находит предоставившую его квитанцию по самой записи пары. Затем перечитывает полный журнал, вызывает guard с результатом этой операции, повторно читает схему/строку и сверяет operationId, исходные result/report SHA-256, квитанцию и свежий каталог. Кампанийный guard сверяет переданный снимок, авторскую редакцию, зарегистрированные поля, живого владельца и файл. Привязка операции и проверка владельца находятся в `automation/runner/publish-run.ts:855`, `:862`, `:870` и `automation/campaign/coordinator.ts:749`, `:761`.
+
+В обоих разделах каталога каждое явно указанное свойство sourceUuid проходит проверку формата, нижнего регистра и общей уникальности. Для campaignTests отдельно проверяется обязательное наличие. Извлечённый из файла UUID сопоставляется с объявленным значением. Владельцы проверок — `automation/catalog/entries.ts:35`, `:43` и `automation/runner/publish-run.ts:430`.
+
+## Команды и границы
+
+- `git rev-parse HEAD` и `shasum -a 256` подтвердили базу и оба review hash. Прочитаны все пять изменённых путей дельты, её манифест и приложение Fix2 к [отчёту](task-7c2-report.md).
+- Два исходных контрпримера из [первого повторного ревью](task-7c2-spec-rereview-1.md) запущены без изменения проверок поверх зафиксированного worktree. Команда `R7_NO_DOTENV=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --no-env-file test <fixture>/rereview.test.ts -t 'FIX1-R'` дала **2 pass / 0 fail / 11 assertions**, 1.218 с. Оба случая на Fix1 ранее завершались RED.
+- Дополнительная проверка привязки байтов использовала два корректных Chrome-архива одного участника с одинаковыми критериями и SHA. На втором чтении документа более поздней операции временный транспорт дописал строку в её локальный `report.md`, оставив `result.json` и квитанцию прежними. Повтор старого attach вернул 2 с явным сообщением о нарушенной привязке publication.json. Дополнительных PATCH было ноль. Та же команда с `-t 'FIX2-R'` дала **1 pass / 0 fail / 9 assertions**, 0.919 с. Точный дополнительный случай приведён в приложении.
+- Предоставленные адресные результаты Fix2 — 7 pass / 61 assertion. Итоговый затронутый набор — 210 pass / 2231 assertions в семи файлах, typecheck exit 0. [Адресный лог](task-7c2-fix2-directed-green.log) · [Сервисный лог](task-7c2-fix2-service.log) · [Typecheck](task-7c2-fix2-typecheck.log)
+- Восемь прежних исправлений приняты в первом повторном ревью. Отложенный C2-S08/CODE-M01 про текст snapshot-check остаётся в очереди финального ревью. Испытания Fix2 использовали временные каталоги, локальный Git, синтетические browser/source/revision facts и транспорт Juxt в памяти. Внешняя приёмка и реальное исполнение продуктовых пар остаются отдельными этапами. Исходные файлы worktree сохранены, коммит ревью отсутствует.
+
+<details>
+<summary>Проверка подмены локального отчёта вытесняющей операции</summary>
+
+```ts
+test('FIX2-R exact successor bytes change during readback',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f);
+  const old=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,old)).problems).toEqual([]);
+  const newer=currentRun(f,sha,fixtureSnapshot(f,1500),2000,[f.id],['chrome']);
+  expect((await attach(f,newer)).problems).toEqual([]);
+  const newerId=f.state().waves[0].runs.find(r=>r.operationId===newer.result.operationId).docId;
+  let reads=0;
+  const amount=f.client.writes.length;
+  f.client.beforeReadReport=report=>{
+    if (report.id===newerId && ++reads===2) {
+      const file=join(newer.dir,'report.md');
+      writeFileSync(file,readFileSync(file,'utf8')+'\nchanged\n');
+    }
+  };
+  const replay=await attach(f,old);
+  console.log('FIX2-R bound bytes',JSON.stringify({reads,code:replay.code,problems:replay.problems,additionalWrites:f.client.writes.length-amount}));
+  expect(reads).toBeGreaterThanOrEqual(2);
+  expect(replay.code).toBe(2);
+  expect(replay.problems.join(' ')).toMatch(/привязк|изменил/i);
+  expect(f.client.writes).toHaveLength(amount);
+},20000);
+```
+
+</details>
+
+
+---
+
+# T7C2 · независимое code re-review Fix2
+
+**Вердикт — ACCEPT.** Оба замечания Fix1 закрыты. В пределах проверенной delta новых Critical, Important и Minor не выявлено. Независимый пример, на котором Fix1 принимал чужую авторскую редакцию, теперь возвращает расхождение при replay и при verify.
+
+Проверена delta от полного патча Fix1 `ece1768231192009db121375bfbf73fec9d2421ce2f93f8db63cc66593e537e9` — пять путей, 18719 байт, SHA-256 `bd7097abe4ecece5cd447405d2dc5c72698b9c778ac97ba6b6c9ed0de01fe402`. Полный Fix2 от C1 `7b4c9a89e403dd8f1158258aaeb9a01f4a4046e6` — девять путей, 150930 байт, SHA-256 `783f5df72ed4e097d9a4b4f7e6e77a5bacbe7dbf7e26649f3e0be7096ded9582`. Обе суммы независимо сверены с манифестами. [Delta](task-7c2-fix2.diff) · [Манифест контроллера](task-7c2-controller-fix2-manifest.json)
+
+## Замечания Fix1
+
+| ID | Статус | Проверка |
+| --- | --- | --- |
+| F1-I01 / C2-F1-CODE-I01 | **ADDRESSED** | В `automation/runner/publish-run.ts:855` reader выбирает квитанцию, фактически поставившую поздний факт. Он сверяет ID, UUID, профиль, текущую применимость и полный журнал. В строке 862 guard получает результат самого позднего архива. `automation/campaign/coordinator.ts:750` сверяет его operationId с priorRuns и его снимок 3288 с принятой авторской редакцией. Также проверяются зарегистрированные поля, живой владелец и файл. Перед признанием вытеснения publisher повторно читает строку и схему, привязывает архив по обоим SHA-256 и operationId, сравнивает всю квитанцию и проверяет свежий каталог. На исходной независимой фикстуре прямая попытка attach старой редакции, replay утверждённого результата и verify вернули код 2 и конкретную причину по авторской редакции. Число PATCH сохранилось. Положительный случай новой Git-редакции с действующим снимком прошёл. |
+| F1-I02 | **ADDRESSED** | `automation/catalog/entries.ts:35` проверяет наличие собственного свойства sourceUuid, формат, канонический регистр и уникальность по всем объявленным историческим и кампанийным UUID. В строке 43 свойство обязательно у campaignTests. `automation/runner/publish-run.ts:430` сравнивает объявленный UUID с исходником. При пустом явно объявленном UUID исторического SM-0001 standalone publisher оставил журнал и не выполнил PATCH. При отсутствии свойства историческая пара штатно записалась. Тесты каталога также подтвердили отказ при null, неверном формате и дублях внутри и между группами. |
+
+## Независимая проверка
+
+Запуски использовали `R7_NO_DOTENV=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0` и Bun 1.4.4.
+
+- Временная копия архивной fixture собрана по README первого ревью. Добавлен точный блок TypeScript из Fix1 re-review. Команда `bun --no-env-file test "$review_dir/automation/checks/review.test.ts" -t FIX1-REREVIEW` дала **1 pass / 0 fail / 11 assertions**, 1.08 с. Это исходный RED прошлого раунда. [Основа fixture](task-7c2-code-review-evidence/README.md) · [Случай Fix1](task-7c2-code-rereview-1.md)
+- `bun --no-env-file test ./automation/checks/campaign-publication.test.ts ./automation/checks/catalog.test.ts -t 'C2 fix1 replay recognizes|C2 fix2 standalone historical binding|C2 fix2 explicitly declared UUIDs|C2 fix2 declared UUIDs'` дал **5 pass / 0 fail / 27 assertions**, два файла, 1.83 с.
+- Лог исполнителя содержит **210 pass / 0 fail / 2231 assertions**, семь файлов, 59.53 с. По отчёту typecheck завершился с кодом 0. Приняты результаты предшествующего re-review для восьми первоначальных замечаний. Отложенная Minor S08/CODE-M01 про подпись snapshot-check относится к итоговому ревью. [Сервисный лог](task-7c2-fix2-service.log) · [Отчёт](task-7c2-report.md)
+
+Работа ограничена исходной delta, локальными fixtures и читающей сверкой. Реальные Juxt, SUT, аккаунты, браузеры, сетевой Git и продуктовые исполнения в доказательства этого ревью не входят. Положительные факты процесса, исходника и редакции синтетические. Все запущенные проверки завершились, временная копия независимого теста удалена.

@@ -1,19 +1,23 @@
 import { readNativeMarkdown } from './native-journal-fixture';
 import { afterAll, afterEach, expect, test } from 'bun:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { readCurrentSnapshot } from '../runner/backup';
 import { ROOT } from '../runner/env';
 import { type DocumentId, type Row } from '../runner/juxt';
 import { captureBaseline, compareCampaignInput, initializeCampaign } from '../campaign/state';
 import { CampaignJuxt, fields } from '../campaign/juxt';
+import { publishedFile, remoteRef } from '../campaign/evidence';
 import type { Request } from '../campaign/coordinator';
 import manifest from '../catalog/web-pc.json';
-import { artifactHashes, journalBody, publishSaved } from '../runner/publish-run';
+import { artifactHashes, journalBody, publishSaved, readPublishableArchive } from '../runner/publish-run';
 import { initialDiffReadback } from '../runner/journal-document';
 import { buildRunResult, saveRunResult, type RunResult } from '../runner/run-result';
+import { classifyPair, type AttemptV2, type BrowserResultV2, type RunResultV2 } from '../runner/saved-run-result';
+import { makeSnapshot, referenceLinks, snapshotMarkdown } from '../runner/safe-export';
+import { registryStatusField } from '../runner/juxt-run';
 
 // Резервирование импортирует каталог при загрузке модуля. Этот checkout моделирует
 // начало кампании до первой регистрации, в том числе для отдельного процесса CLI.
@@ -41,6 +45,7 @@ class LocalJuxt extends CampaignJuxt {
   docs: { id: number; name: string; parentId: number; type: string; markdown: string }[] = [];
   lose = '';
   omit = '';
+  trackRegistryUpdates = false;
   beforeUpdate?: (uuid: string, data: Record<string, unknown>) => void;
   beforeReadReport?: (report: LocalJuxt['docs'][number]) => void;
   constructor() { super('fixture'); }
@@ -48,7 +53,7 @@ class LocalJuxt extends CampaignJuxt {
     const doc = Number(args.documentId) as DocumentId;
     const table = doc === 3288 ? this.tables.input : this.tables.webPc;
     const data = args.data as Record<string, unknown>;
-    if (tool === 'datatable_get_schema') return { columns: table.schema.columns } as T;
+    if (tool === 'datatable_get_schema') return { documentId: doc, columns: table.schema.columns } as T;
     if (tool === 'datatable_get_rows') {
       const offset = Number(args.offset ?? 0), limit = Number(args.limit ?? 50);
       return { rows: structuredClone(table.rows.slice(offset, offset + limit)), total: table.rows.length, offset, limit } as T;
@@ -57,8 +62,16 @@ class LocalJuxt extends CampaignJuxt {
       const uuid = String(args.rowId);
       if (uuid === this.omit) throw Error('отклонена запись конкретной строки');
       this.beforeUpdate?.(uuid, data);
-      Object.assign(table.rows.find(r => r.id === uuid)!.data, data);
+      const row = table.rows.find(r => r.id === uuid)!;
+      Object.assign(row.data, data);
+      if (doc === 3282 && this.trackRegistryUpdates) {
+        const previous = Date.parse(row.updatedAt ?? '2026-11-29T12:00:00.000Z');
+        const resultAt = data[fields.at];
+        const resultTime = typeof resultAt === 'string' ? Date.parse(resultAt) : previous;
+        row.updatedAt = new Date(Math.max(previous, resultTime) + 1).toISOString();
+      }
       this.writes.push({ doc, data, uuid });
+      if (this.lose === 'patch:' + doc) { this.lose = ''; throw Error('lost PATCH reply'); }
     } else if (tool === 'datatable_create_row') {
       table.rows.push({ id: randomUUID(), data: structuredClone(data) });
       this.writes.push({ doc, data });
@@ -81,7 +94,7 @@ class LocalJuxt extends CampaignJuxt {
   }
 }
 
-async function fixture(n = 1) {
+async function fixture(n = 1, sameCheckout = false) {
   const root = mkdtempSync(join(tmpdir(), 'r7-campaign-cli-'));
   folders.push(root);
   const directory = join(root, 'private/campaigns/fixture');
@@ -93,8 +106,26 @@ async function fixture(n = 1) {
   const client = new LocalJuxt();
   mkdirSync(join(root, dirname(catalogPath)), { recursive: true });
   cpSync(join(checkout, catalogPath), join(root, catalogPath));
-  const execute = (req: Request, offline = false) => coordinate({ root, directory, campaignId: 'fixture',
-    offline, client: offline ? undefined : client, gitFile: async (sha, file) => 'https://github.com/tivan-test/R7-Autotests4.0/blob/' + sha + '/' + file }, req);
+  if (sameCheckout) {
+    for (const path of ['automation/campaign', 'automation/runner', 'automation/settings.env', ...manifest.tests.map(test => test.file)]) {
+      cpSync(join(checkout, path), join(root, path), { recursive: true });
+    }
+    cpSync(join(checkout, 'automation/catalog'), join(root, 'automation/catalog'), { recursive: true });
+    symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+  }
+  const campaign: Pick<typeof import('../campaign/coordinator'), 'coordinate'> = sameCheckout
+    ? await import(join(root, 'automation/campaign/coordinator.ts')) : { coordinate };
+  const gitChecks: { sha: string; proof?: string }[] = [];
+  let verifyLocalGit = false;
+  const execute = (req: Request, offline = false) => campaign.coordinate({ root, directory, campaignId: 'fixture',
+    offline, client: offline ? undefined : client, gitFile: async (sha, file, digest, proof) => {
+      gitChecks.push({ sha, proof });
+      if (verifyLocalGit) {
+        if (!proof) throw Error('A local proof is required by this fixture.');
+        return publishedFile(root,sha,file,digest,proof);
+      }
+      return 'https://github.com/tivan-test/R7-Autotests4.0/blob/' + sha + '/' + file;
+    } }, req);
   const uuid = uuids[0], id = 'SM-0029', file = 'tests/web-pc/smoke/' + id + '-fixture.spec.ts';
   mkdirSync(dirname(join(root, file)), { recursive: true });
   writeFileSync(join(root, file), '// Источник: Juxt, строка ' + uuid + '\n');
@@ -104,7 +135,8 @@ async function fixture(n = 1) {
   const input = () => client.tables.input.rows.find(r => r.id === uuid)!;
   const registry = () => client.tables.webPc.rows.find(r => r.data[fields.id] === id)!;
   const state = () => JSON.parse(readFileSync(join(directory, 'waves.json'), 'utf8'));
-  return { root, client, uuid, uuids, directory, execute, open, claim, register, input, registry, id, file, state, baseline };
+  return { root, client, uuid, uuids, directory, execute, open, claim, register, input, registry, id, file, state, baseline,
+    gitChecks, requireLocalGit: () => { verifyLocalGit = true; } };
 }
 
 test('21 локальная строка сохраняется в трёх волнах без внешнего ID или изменений', async () => {
@@ -244,7 +276,7 @@ function earlyCampaignCli(root: string, args: string[], variables: Record<string
   const cli = Bun.spawnSync([process.execPath, '--no-env-file', '--preload', preload, 'automation/campaign/cli.ts', ...args],
     { cwd: checkout, env: { PATH: process.env.PATH, HOME: root, ...variables } });
   expect(existsSync(touched)).toBe(false);
-  return { code: cli.exitCode, stderr: cli.stderr.toString() };
+  return { code: cli.exitCode, stderr: cli.stderr.toString(), stdout: cli.stdout.toString() };
 }
 
 for (const key of ['JUXT_TOKEN_CODEX', 'JUXT_TOKEN'] as const) {
@@ -268,49 +300,42 @@ test('early CLI argument error masks a structured credential outside the environ
   expect(cli.stderr).not.toContain(secret);
 });
 
-test('one v2 candidate blocks mixed campaign replay, close and verify before the client', async () => {
+test('campaign admission rejects unsupported or experimental archives before client access', async () => {
   const f = await ready();
   expect((await f.execute({ action: 'attach-run', wave: 1, result: f.run.path })).code).toBe(0);
-  const operationId = randomUUID();
-  const runDir = join(f.root, 'private/runs/run/run_' + operationId);
-  const file = f.file.replace('tests/web-pc/', '');
-  const { result } = await buildRunResult({
-    plan: { setupId: 'SM-0000', setupFile: 'setup/SM-0000-login.setup.ts', setupProjects: ['setup-chrome'],
-      expected: [{ id: f.id, project: 'chrome', file }], expectedProductIds: [f.id], browsers: ['chrome'] },
-    runDir, operationId, startedAt: new Date(), finished: false, stand: null,
-    diagnostics: [], failures: [], signal: null, playwrightExitCode: null,
-  });
-  saveRunResult(runDir, result);
-  const resultPath = join(runDir, 'result.json');
+  const run = currentRun(f, null, { uncheckedIds: [] }, 1000, [f.id], ['chrome'], 'blocked');
+  const ledgerPath = join(f.directory, 'waves.json');
+  const bytes = readFileSync(ledgerPath);
   let tokenReads = 0;
   const execute = (req: Request) => coordinate({ root: f.root, directory: f.directory, campaignId: 'fixture',
     loadClient: () => { tokenReads++; throw Error('token reached'); },
   }, req);
-  const ledgerPath = join(f.directory, 'waves.json');
-  const bytesBefore = readFileSync(ledgerPath);
-  await expect(execute({ action: 'attach-run', wave: 1, result: resultPath })).rejects.toThrow(/v2/);
-  expect(readFileSync(ledgerPath)).toEqual(bytesBefore);
-
-  const ledger = f.state();
-  const legacy = ledger.waves[0].runs[0];
-  ledger.waves[0].runs.push({ ...legacy, ...artifactHashes(runDir), result: resultPath, operationId, published: true });
-  const mixed = Buffer.from(JSON.stringify(ledger, null, 2) + '\n');
-  writeFileSync(ledgerPath, mixed);
-  for (const action of ['sync-pending', 'close', 'verify'] as const) {
-    await expect(execute({ action, wave: 1 })).rejects.toThrow(/v2/);
-    expect(readFileSync(ledgerPath)).toEqual(mixed);
+  for (const [invalid, error] of [
+    [{ schemaVersion: 3 }, /версия/i], [{ experimental: true }, /экспериментальный/i],
+  ] as const) {
+    saveRunResult(run.dir, { ...run.result, ...invalid } as RunResultV2);
+    await expect(execute({ action: 'attach-run', wave: 1, result: run.path })).rejects.toThrow(error);
+    expect(readFileSync(ledgerPath)).toEqual(bytes);
+    const cli = earlyCampaignCli(f.root, ['attach-run', '--campaign', 'fixture', '--wave', '1', '--result', run.path]);
+    expect(cli.code).toBe(1);
+    expect(cli.stderr).toMatch(error);
+    const ledger = JSON.parse(bytes.toString());
+    ledger.waves[0].runs.push({ ...ledger.waves[0].runs[0], ...artifactHashes(run.dir), result: run.path,
+      operationId: run.result.operationId, published: true });
+    const mixed = Buffer.from(JSON.stringify(ledger));
+    writeFileSync(ledgerPath,mixed);
+    for (const action of ['sync-pending', 'close', 'verify'] as const) {
+      await expect(execute({ action, source: f.uuid })).rejects.toThrow(error);
+      expect(readFileSync(ledgerPath)).toEqual(mixed);
+    }
+    const history = await execute({ action: 'resume' });
+    expect(history.waves[0].runs.map(item => item.operationId)).toEqual([f.run.result.operationId, run.result.operationId]);
+    writeFileSync(ledgerPath,bytes);
   }
-  const history = await execute({ action: 'resume' });
-  expect(history.waves[0].runs.map(run => run.operationId)).toEqual([legacy.operationId, operationId]);
   expect(tokenReads).toBe(0);
   expect(f.client.docs).toHaveLength(1);
-  expect(existsSync(join(runDir, 'publication.json'))).toBe(false);
-  expect(existsSync(join(runDir, 'juxt-create.pending'))).toBe(false);
-
-  const cli = earlyCampaignCli(f.root, ['attach-run', '--campaign', 'fixture', '--wave', '1', '--result', resultPath]);
-  expect(cli.code).toBe(1);
-  expect(cli.stderr).toMatch(/Публикация.*v2/);
-  expect(readFileSync(ledgerPath)).toEqual(mixed);
+  expect(existsSync(join(run.dir, 'publication.json'))).toBe(false);
+  expect(existsSync(join(run.dir, 'juxt-create.pending'))).toBe(false);
 });
 
 for (const replacement of ['report', 'valid v2'] as const) {
@@ -811,8 +836,8 @@ test('историческая сверка Runner распознаёт боле
   expect(f.registry().data.h9fp9cgh4vemwic8ta0).toBe(false);
 });
 
-async function twoRegisteredRows() {
-  const f=await fixture(2);
+async function twoRegisteredRows(sameCheckout = false) {
+  const f=await fixture(2, sameCheckout);
   expect((await f.open()).code).toBe(0);
   expect((await f.claim()).code).toBe(0);
   expect((await f.register()).code).toBe(0);
@@ -1229,4 +1254,568 @@ for (const lost of [false,true]) {
     expect((await f.execute({action:'verify'})).code).toBe(0);
     expect(f.client.writes).toHaveLength(count);
   });
+}
+
+const currentColumns = { chrome: 'h9fp9cgh4vemwic8ta0', firefox: 'l80kuax8h4nmwic99l4' };
+const fixtureTime = Date.parse('2026-11-29T12:00:00.000Z');
+type CurrentFixture = Awaited<ReturnType<typeof fixture>>;
+type FixtureRow = { testId: string; registryUuid: string; file: string };
+type FixtureBrowser = keyof typeof currentColumns;
+
+async function currentFixtureGit(f: CurrentFixture) {
+  const { git } = await fixtureOrigin(f);
+  // All mutable runtime artifacts are ignored. The catalogue and executed files are tracked.
+  writeFileSync(join(f.root, '.git/info/exclude'), '*\n');
+  git('add', '-f', '--', catalogPath, ...manifest.tests.map(test => test.file),
+    ...f.state().waves[0].rows.flatMap((row: FixtureRow) => row.file ? [row.file] : []));
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'checked execution files');
+  expect(git('status', '--porcelain=v1', '--untracked-files=normal')).toBe('');
+  return { git, sha: git('rev-parse', 'HEAD') };
+}
+
+function fixtureSnapshot(f: CurrentFixture, offset = 0) {
+  for (const name of ['WebKit', 'Chromium']) {
+    if (!f.client.tables.webPc.schema.columns.some(column => column.name === name))
+      f.client.tables.webPc.schema.columns.push({ id: 'fixture-' + name.toLowerCase(), name, type: 'boolean' });
+  }
+  const snapshot = 'fixture-' + randomUUID(), exportedAt = new Date(fixtureTime + offset).toISOString();
+  const path = join(f.root, 'automation/snapshots', snapshot);
+  mkdirSync(path, { recursive: true });
+  for (const [name, original] of [['input', f.client.tables.input], ['web-pc', f.client.tables.webPc]] as const) {
+    const table = makeSnapshot(original.documentId, original.schema.columns, original.rows, exportedAt);
+    writeFileSync(join(path, name + '.json'), JSON.stringify(table));
+    writeFileSync(join(path, name + '.md'), snapshotMarkdown(table));
+  }
+  return { snapshot, exportedAt, uncheckedIds: [] };
+}
+
+function currentRun(f: CurrentFixture, sha: string | null, registry: RunResult['registry'], offset: number,
+  ids: readonly string[], browsers: readonly FixtureBrowser[], status: 'passed' | 'failed' | 'blocked' = 'passed') {
+  const rows: FixtureRow[] = f.state().waves[0].rows.filter((row: FixtureRow) => ids.includes(row.testId));
+  const setup = manifest.tests.find(test => test.id === 'SM-0000')!;
+  const setupFile = setup.file.replace('tests/web-pc/', '');
+  const operationId = randomUUID();
+  const timestamp = (delta: number) => new Date(fixtureTime + offset + delta).toISOString();
+  const environment = { runtime: 'docker', os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64', daemonArch: 'x64',
+    emulation: false, playwrightVersion: '1.64.1' } as const;
+  const tests: RunResultV2['tests'] = {};
+  const addPair = (id: string, browser: FixtureBrowser, project: string, file: string, registryRowId: string, index: number, role: 'setup' | 'product') => {
+    const phase = role === 'setup' ? project : 'products-' + String(index + 1).padStart(4, '0');
+    const testId = 'a'.repeat(20) + '-' + 'b'.repeat(20);
+    const startTime = timestamp(role === 'setup' ? 10 : 30);
+    const outcome = role === 'setup' && status !== 'blocked' ? 'passed' : status;
+    const digest = outcome === 'blocked' ? '' : createHash('sha256').update(readFileSync(join(f.root, 'tests/web-pc', file))).digest('hex');
+    const process = browser === 'chrome' ? {
+      browserVersion: '124.0', engineVersion: '124.0', engine: 'chromium', channel: 'chrome', product: 'Google Chrome',
+      image: 'chrome', versionSource: 'package',
+    } as const : {
+      browserVersion: '148.0', engineVersion: '148.0', engine: 'firefox', product: 'Playwright Firefox', build: 'firefox-1555',
+      image: 'firefox/firefox', versionSource: 'protocol',
+    } as const;
+    const attempt: AttemptV2[] = outcome === 'blocked' ? [] : [{
+      phase, testId, workerIndex: 0, retry: 0, number: 1, status: outcome, startTime, ms: 10,
+      step: '1. Проверить', expectation: 'видно', error: outcome === 'failed' ? 'Фикстура видит другой результат' : '',
+      cleanupErrors: [], artifacts: [],
+      evidence: {
+        key: { operationId, phase, project, testId, workerIndex: 0, retry: 0 },
+        caseId: id, file, requestedBrowser: browser, observedAt: startTime, runtime: environment,
+        processes: [{ status: 'verified', ordinal: 1, role: 'worker', actualBrowser: browser, ...process, browserPid: 20, launchPid: 20 }],
+        source: { status: 'verified', observedSha256: digest, expectedSha256: digest },
+        revision: sha ? { candidate: sha, confirmed: sha } : { candidate: null, confirmed: null, reason: 'revision-unconfirmed' },
+      },
+    }];
+    const facts = { status: outcome, attempts: attempt };
+    const pair: BrowserResultV2 = { ...facts, role, file, registryRowId, title: 'Проверка', requestedBrowser: browser,
+      passed: outcome === 'passed', flaky: false, retryCount: 0, ms: attempt.length ? 10 : 0, step: '', error: '', shots: [],
+      classification: classifyPair(facts) };
+    (tests[id] ??= {})[project] = pair;
+    return { id, file, project };
+  };
+  const expectedSetup = browsers.map(browser => addPair(setup.id, browser, 'setup-' + browser, setupFile, setup.registryRowId, 0, 'setup'));
+  const expected = rows.flatMap(row => browsers.map((browser, i) => addPair(row.testId, browser, browser,
+    row.file.replace('tests/web-pc/', ''), row.registryUuid, rows.indexOf(row) * browsers.length + i, 'product')));
+  const result: RunResultV2 = {
+    schemaVersion: 2, operationId, finished: status !== 'blocked', docId: 0, journal: '', published: false, codeRevision: sha,
+    startedAt: timestamp(0), finishedAt: timestamp(100), stand: null, setupId: 'SM-0000', browsers: [...browsers],
+    expected, expectedSetup, expectedProductIds: [...ids], executedProductIds: status === 'blocked' ? [] : [...ids],
+    exitCode: status === 'passed' ? 0 : 1, playwrightExitCode: status === 'blocked' ? null : status === 'passed' ? 0 : 1,
+    signal: null, outcome: status === 'blocked' ? 'incomplete' : status, diagnostics: [], registry, tests, unmatchedTests: [],
+    environment, publicationState: 'local',
+  };
+  const dir = join(f.root, 'private/runs/run/run_' + operationId);
+  saveRunResult(dir, result);
+  expect(readPublishableArchive(dir).kind).toBe('v2');
+  return { dir, result, path: join(dir, 'result.json'), hashes: artifactHashes(dir) };
+}
+
+function currentReview(f: CurrentFixture, sha: string, disposition = 'automated') {
+  const path = join(f.root, 'review.json');
+  writeFileSync(path, JSON.stringify({
+    campaignId: 'fixture', waveId: 1, model: 'gpt-6.2-sol', testedSha: sha, specification: 'accepted', quality: 'accepted',
+    rows: f.state().waves[0].rows.map((row: { sourceUuid: string; sourceRevision: string; fileSha256?: string }) => ({
+      sourceUuid: row.sourceUuid, sourceRevision: row.sourceRevision, fileSha256: row.fileSha256, disposition,
+    })),
+  }));
+  return path;
+}
+
+const attach = (f: CurrentFixture, run: { path: string }, offline = false) =>
+  f.execute({ action: 'attach-run', wave: 1, result: run.path }, offline);
+const resultWrites = (f: CurrentFixture) => f.client.writes.filter(patch =>
+  patch.doc === 3282 && Object.keys(patch.data).some(key => Object.values(currentColumns).includes(key)));
+
+test('C2 strict v2 offline attach then sync closes and verifies all pairs', async () => {
+  const { f, second } = await twoRegisteredRows(true);
+  f.client.trackRegistryUpdates = true;
+  const { sha } = await currentFixtureGit(f);
+  const snapshot = fixtureSnapshot(f);
+  const group = currentRun(f, sha, snapshot, 1000, [f.id, second], ['chrome', 'firefox']);
+  const before = f.client.writes.length;
+  expect((await attach(f, group, true)).code).toBe(2);
+  expect(f.client.writes).toHaveLength(before);
+  expect(f.client.docs).toHaveLength(0);
+  f.client.lose = '3300';
+  expect((await f.execute({ action: 'sync-pending' })).code).toBe(2);
+  f.client.lose = 'patch:3282';
+  await f.execute({ action: 'sync-pending' });
+  expect((await f.execute({ action: 'sync-pending' })).problems).toEqual([]);
+  const retry = currentRun(f, sha, fixtureSnapshot(f, 1500), 2000, [f.id], ['chrome']);
+  expect((await attach(f, retry)).problems).toEqual([]);
+  const neighbor = { id:manifest.tests.find(test=>test.id==='SM-0001')!.registryRowId, label:'SM-0001' };
+  f.input().data[fields.links] = [neighbor];
+  f.client.lose = 'patch:3288';
+  const review = currentReview(f,sha);
+  expect((await f.execute({ action:'close',wave:1,review })).code).toBe(2);
+  const links=structuredClone(f.input().data[fields.links]);
+  const afterLoss=f.client.writes.length;
+  f.input().data[fields.links]=[{ id:f.registry().id, label:f.id }];
+  expect((await f.execute({ action:'sync-pending' })).code).toBe(2);
+  expect(f.client.writes).toHaveLength(afterLoss);
+  f.input().data[fields.links]=links;
+  expect((await f.execute({ action:'sync-pending' })).problems).toEqual([]);
+  expect(f.client.docs.map(doc => doc.parentId)).toEqual([3300, 3300, 3299]);
+  const date = new Date(fixtureTime + 1040).toISOString();
+  const later = new Date(fixtureTime + 2040).toISOString();
+  expect(resultWrites(f).map(patch => patch.data)).toEqual([
+    { [currentColumns.chrome]: true, [currentColumns.firefox]: true, [fields.at]: date, [registryStatusField]: 'Работает' },
+    { [currentColumns.chrome]: true, [currentColumns.firefox]: true, [fields.at]: date, [registryStatusField]: 'Работает' },
+    { [currentColumns.chrome]: true, [fields.at]: later, [registryStatusField]: 'Работает' },
+  ]);
+  expect(f.registry().data[currentColumns.firefox]).toBe(true);
+  expect(f.client.writes.filter(patch => Object.hasOwn(patch.data, fields.git))).toHaveLength(2);
+  expect(f.input().data[fields.status]).toBe('Готово');
+  expect(f.input().data[fields.links]).toEqual([neighbor,{ id:f.registry().id, label:f.id }]);
+  expect(f.client.writes.filter(patch => patch.data[fields.status] === 'Готово')).toHaveLength(2);
+  const ledger = readFileSync(join(f.directory, 'waves.json'));
+  const count = f.client.writes.length;
+  const receipts = [group, retry].map(run => readFileSync(join(run.dir, 'publication.json')));
+  expect((await f.execute({ action: 'verify' })).problems).toEqual([]);
+  expect(f.client.writes).toHaveLength(count);
+  expect(readFileSync(join(f.directory, 'waves.json'))).toEqual(ledger);
+  expect([group, retry].map(run => readFileSync(join(run.dir, 'publication.json')))).toEqual(receipts);
+  for (const run of [group, retry]) expect(artifactHashes(run.dir)).toEqual(run.hashes);
+  f.registry().updatedAt = new Date(fixtureTime + 2500).toISOString();
+  expect((await f.execute({action:'verify'})).problems.join(' ')).toContain('Чтение не подтвердило поля');
+  expect(f.client.writes).toHaveLength(count);
+  expect(readFileSync(join(f.directory, 'waves.json'))).toEqual(ledger);
+}, 30_000);
+
+test('C2 mixed legacy replay keeps current work and proof provenance independent', async () => {
+  const f = await fixture(2, true);
+  await f.open(); await f.claim(); await f.register();
+  const legacy = localRun(f,'failed');
+  const safari=f.client.tables.webPc.schema.columns.find(column=>column.name==='Safari')!.id;
+  Object.assign(f.registry().data,{ [safari]:true, [currentColumns.chrome]:false,
+    [fields.at]:'2026-11-25T03:00:00.020Z', [registryStatusField]:'Упал' });
+  const setup=f.client.tables.webPc.rows.find(row=>row.data[fields.id]==='SM-0000')!;
+  Object.assign(setup.data,{ [currentColumns.chrome]:true, [fields.at]:'2026-11-25T03:00:00.020Z',
+    [registryStatusField]:'Работает' });
+  expect((await attach(f, legacy)).code).toBe(0);
+  const legacyReceipt = readFileSync(join(dirname(legacy.path), 'publication.json'));
+  const ledger = f.state();
+  delete ledger.waves[0].runs[0].historical;
+  writeFileSync(join(f.directory, 'waves.json'), JSON.stringify(ledger));
+  const another = f.uuids[1];
+  await f.execute({ action: 'claim', source: another, kind: 'smoke' }, true);
+  const { sha } = await currentFixtureGit(f);
+  const current = currentRun(f, sha, fixtureSnapshot(f), 1000, [f.id], ['chrome']);
+  const unconfirmed = currentRun(f, null, fixtureSnapshot(f, 1500), 2000, [f.id], ['firefox'], 'blocked');
+  await attach(f, current, true);
+  await attach(f, unconfirmed, true);
+  const mixed = f.state();
+  mixed.waves[0].runs.at(-1).published = true;
+  writeFileSync(join(f.directory, 'waves.json'), JSON.stringify(mixed));
+  const writes=f.client.writes.length;
+  expect((await f.execute({ action:'verify' })).problems.join(' ')).toContain('квитанция v2');
+  expect(f.client.writes).toHaveLength(writes);
+  await f.execute({ action: 'sync-pending' });
+  expect(f.client.tables.input.rows.find(row => row.id === another)?.data[fields.status]).toBe('В работе');
+  expect(resultWrites(f)).toHaveLength(1);
+  expect(f.registry().data[currentColumns.firefox]).toBeUndefined();
+  expect(f.registry().data[safari]).toBe(true);
+  expect(f.registry().data[currentColumns.chrome]).toBe(true);
+  expect(f.registry().data[fields.git]).toBeUndefined();
+  expect(f.state().waves[0].pushes).toBeUndefined();
+  expect(readFileSync(join(dirname(legacy.path), 'publication.json'))).toEqual(legacyReceipt);
+});
+
+test('C2 late v2 after author revision remains observation', async () => {
+  const f = await fixture(1, true);
+  await f.open(); await f.claim(); await f.register();
+  const { sha } = await currentFixtureGit(f);
+  const prior = currentRun(f, sha, fixtureSnapshot(f), 1000, [f.id], ['chrome']);
+  const description = f.client.tables.input.schema.columns.find(column => column.name === 'Описание')!.id;
+  f.input().data[description] = 'Обновлённое описание с тем же файлом';
+  const revision = compareCampaignInput(f.baseline, f.client.tables.input).changedRevisions.find(x => x.sourceUuid === f.uuid)!.after;
+  expect((await f.execute({ action: 'claim', source: f.uuid, kind: 'smoke', revision })).code).toBe(0);
+  expect((await f.register()).code).toBe(0);
+  await attach(f, prior);
+  expect(f.client.docs).toHaveLength(1);
+  expect(resultWrites(f)).toEqual([]);
+  expect(f.registry().data[fields.git]).toBeUndefined();
+  expect(f.input().data[fields.status]).toBe('В работе');
+  const next = currentRun(f, sha, fixtureSnapshot(f, 1500), 2000, [f.id], ['chrome']);
+  expect((await attach(f, next)).problems).toEqual([]);
+  expect(resultWrites(f)).toHaveLength(1);
+});
+
+test('C2 real CLI accepts a nullable v2 observation offline without private access', async () => {
+  const f = await ready();
+  const run = currentRun(f, null, { uncheckedIds: [] }, 1000, [f.id], ['chrome'], 'blocked');
+  const cli = earlyCampaignCli(f.root, ['attach-run', '--campaign', 'fixture', '--wave', '1', '--offline', '--result', run.path]);
+  expect(cli.code, cli.stderr).toBe(2);
+  const state = JSON.parse(cli.stdout);
+  expect(state.waves[0].runs).toMatchObject([{ operationId:run.result.operationId, kind:'v2', sha:null }]);
+  expect(f.client.docs).toHaveLength(0);
+  expect(existsSync(join(run.dir, 'publication.json'))).toBe(false);
+});
+
+test('C2 a foreign planned registry UUID is rejected before campaign effects', async () => {
+  const f = await ready();
+  const run = currentRun(f, null, { uncheckedIds: [] }, 1000, [f.id], ['chrome'], 'blocked');
+  run.result.tests[f.id].chrome.registryRowId = randomUUID();
+  saveRunResult(run.dir,run.result);
+  expect(readPublishableArchive(run.dir).kind).toBe('v2');
+  const works = join(f.directory,'waves.json'), bytes = readFileSync(works);
+  await expect(attach(f,run)).rejects.toThrow(/UUID волны/);
+  expect(readFileSync(works)).toEqual(bytes);
+  expect(f.client.docs).toEqual([]);
+});
+
+test('C2 owner conflict defers only its row and verify finds a changed current browser field read-only', async () => {
+  const { f, second, registry }=await twoRegisteredRows(true);
+  const { sha }=await currentFixtureGit(f);
+  const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id,second],['chrome']);
+  f.input().data[fields.feedback] = 'Чужой маркер до публикации';
+  const result=await attach(f,run);
+  expect(result.problems.join(' ')).toContain('маркер владельца');
+  expect(f.registry().data[currentColumns.chrome]).toBeUndefined();
+  expect(registry.data[currentColumns.chrome]).toBe(true);
+  const receipt=JSON.parse(readFileSync(join(run.dir,'publication.json'),'utf8'));
+  expect(receipt.pairs).toMatchObject([{ id:f.id, state:'deferred' },{ id:second, state:'confirmed' }]);
+  expect(resultWrites(f).map(p=>p.uuid)).toEqual([registry.id]);
+  f.input().data[fields.feedback] = f.state().waves[0].rows[0].block;
+  registry.data[currentColumns.chrome]=false;
+  const before=f.client.writes.length, ledger=readFileSync(join(f.directory,'waves.json'));
+  expect((await f.execute({action:'verify'})).problems.join(' ')).toMatch(/результат SM-0030 · chrome/);
+  expect(f.client.writes).toHaveLength(before);
+  expect(readFileSync(join(f.directory,'waves.json'))).toEqual(ledger);
+  registry.data[currentColumns.chrome]=true;
+  const webkit=f.client.tables.webPc.schema.columns.find(column=>column.name==='WebKit')!;
+  webkit.id='foreign-webkit';
+  expect((await f.execute({action:'verify'})).problems.join(' ')).toContain('ID браузерных колонок');
+  const receiptPath=join(run.dir,'publication.json');
+  receipt.pairs[1].uuid=randomUUID();
+  const tampered=JSON.stringify(receipt);
+  writeFileSync(receiptPath,tampered);
+  await expect(f.execute({action:'verify'})).rejects.toThrow(/привязка publication/);
+  expect(readFileSync(receiptPath,'utf8')).toBe(tampered);
+  expect(f.client.writes).toHaveLength(before);
+});
+
+test('C2 approved local push and Git proof cannot adopt a pending legacy intent', async () => {
+  const f=await fixture(1,true);
+  await f.open(); await f.claim(); await f.register();
+  const {git,sha}=await currentFixtureGit(f);
+  const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,run,true)).code).toBe(2);
+  const url='https://github.com/tivan-test/R7-Autotests4.0/blob/'+sha+'/'+f.file;
+  const proof=join(f.root,'trusted-fixture.json');
+  writeFileSync(proof,JSON.stringify({url,httpStatus:200,contentBase64:readFileSync(join(f.root,f.file)).toString('base64')}));
+  const state=f.state(), oldIntent={id:randomUUID(),sha:'a'.repeat(40),ref:remoteRef};
+  state.waves[0].pushes = [oldIntent];
+  writeFileSync(join(f.directory,'waves.json'),JSON.stringify(state));
+  const review=currentReview(f,sha);
+  const args={action:'close',wave:1,review,proof} as const;
+  const before=readFileSync(join(f.directory,'waves.json'));
+  await expect(f.execute({...args,pushSha:oldIntent.sha},true)).rejects.toThrow(/SHA/);
+  expect(readFileSync(join(f.directory,'waves.json'))).toEqual(before);
+  expect((await f.execute({...args,pushSha:sha},true)).code).toBe(2);
+  expect(git('ls-remote','origin',remoteRef)).toBe('');
+  f.requireLocalGit();
+  const legacy=localRun(f);
+  expect((await attach(f,legacy)).problems).toEqual([]);
+  expect(git('ls-remote','origin',remoteRef)).toBe('');
+  expect(f.registry().data[fields.git]).toBeUndefined();
+  expect((await f.execute({action:'sync-pending'})).problems).toEqual([]);
+  expect(git('ls-remote','origin',remoteRef)).toBe(sha+'\t'+remoteRef);
+  expect(f.state().waves[0].pushes).toMatchObject([oldIntent,{sha,confirmed:true,remoteTip:sha}]);
+  expect(f.state().waves[0].pushes[0]).toEqual(oldIntent);
+  expect(f.gitChecks.every(check=>check.sha===sha && check.proof===proof)).toBe(true);
+  expect(f.registry().data[fields.git]).toBe(url);
+}, 20_000);
+
+test('C2 a product failure requires both complete Runner journals through terminal readback', async () => {
+  const f=await fixture(1,true);
+  await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f);
+  const first=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome'],'failed');
+  expect((await attach(f,first)).problems).toEqual([]);
+  const review=currentReview(f,sha,'product-failure');
+  expect((await f.execute({action:'close',wave:1,review})).problems.join(' ')).toContain('воспроизведения');
+  expect(f.registry().data[fields.git]).toBeUndefined();
+  const second=currentRun(f,sha,fixtureSnapshot(f,1500),2000,[f.id],['chrome'],'failed');
+  const early=f.client.docs[0], markdown=early.markdown;
+  f.client.beforeUpdate=(_,data)=>{
+    if (data[fields.status]==='Ошибка') early.markdown='Operation ID: '+first.result.operationId;
+  };
+  const attached=await attach(f,second);
+  expect(attached.problems.join(' ')).toContain(first.result.operationId);
+  expect(f.input().data[fields.status]).toBe('В работе');
+  expect(f.input().data[fields.feedback]).toContain('повторная сверка');
+  expect(f.client.docs.map(doc=>doc.parentId)).toEqual([3300,3300,3299]);
+  f.client.beforeUpdate=undefined;
+  early.markdown=markdown;
+  expect((await f.execute({action:'sync-pending'})).problems).toEqual([]);
+  expect(f.input().data[fields.status]).toBe('Ошибка');
+  expect(f.input().data[fields.feedback]).toContain('docId='+early.id);
+  expect((await f.execute({action:'verify'})).problems).toEqual([]);
+}, 25_000);
+
+for (const state of ['late blocked', 'same time', 'dirty catalog'] as const) {
+  test('C2 requires unambiguous current observations and source: '+state, async () => {
+    const f=await fixture(1,true);
+    await f.open(); await f.claim(); await f.register();
+    const {sha}=await currentFixtureGit(f);
+    const snapshot=fixtureSnapshot(f);
+    const first=currentRun(f,sha,snapshot,1000,[f.id],['chrome']);
+    expect((await attach(f,first)).problems).toEqual([]);
+    if (state==='dirty catalog') {
+      const path=join(f.root,catalogPath);
+      writeFileSync(path,readFileSync(path,'utf8')+'\n');
+    } else {
+      const later=state==='late blocked' ? currentRun(f,null,snapshot,2000,[f.id],['chrome'],'blocked') :
+        currentRun(f,sha,snapshot,1000,[f.id],['chrome'],'failed');
+      await attach(f,later);
+    }
+    const writes=resultWrites(f).length;
+    const closed=await f.execute({action:'close',wave:1,review:currentReview(f,sha)});
+    expect(closed.code).toBe(2);
+    expect(closed.problems.join(' ')).toMatch(/чистую|однозначно|Редакция исполнения/);
+    expect(resultWrites(f)).toHaveLength(writes);
+    expect(f.registry().data[currentColumns.chrome]).toBe(true);
+    expect(f.registry().data[fields.git]).toBeUndefined();
+    expect(f.input().data[fields.status]).toBe('В работе');
+  }, 15_000);
+}
+
+test('C2 fix1 future author snapshot supplies retroactive proof', async () => {
+  const f=await fixture(1,true);
+  await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f);
+  const oldSnapshot=fixtureSnapshot(f);
+  const run=currentRun(f,sha,oldSnapshot,1000,[f.id],['chrome']);
+  const description=f.client.tables.input.schema.columns.find(col=>col.name==='Описание')!.id;
+  f.input().data[description]='Критерии новой редакции после завершения прогона';
+  const revision=compareCampaignInput(f.baseline,f.client.tables.input).changedRevisions.find(x=>x.sourceUuid===f.uuid)!.after;
+  expect((await f.execute({action:'claim',source:f.uuid,kind:'smoke',revision})).code).toBe(0);
+  expect((await f.register()).code).toBe(0);
+  const newer=fixtureSnapshot(f,2000);
+  for (const name of ['input.md','input.json'])
+    cpSync(join(f.root,'automation/snapshots',newer.snapshot,name),join(f.root,'automation/snapshots',oldSnapshot.snapshot,name));
+  const result=await attach(f,run);
+  const closed=await f.execute({action:'close',wave:1,review:currentReview(f,sha)});
+  expect(resultWrites(f)).toHaveLength(0);
+  expect(result.code).toBe(2);
+  expect(closed.code).toBe(2);
+  expect(f.input().data[fields.status]).toBe('В работе');
+  expect(f.client.docs.map(doc=>doc.parentId)).toEqual([3300]);
+},20000);
+test('C2 fix1 replay after checkbox drift',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f); const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,run)).problems).toEqual([]);
+  f.registry().data[currentColumns.chrome]=false;
+  const replay=await attach(f,run); const sync=await f.execute({action:'sync-pending'}); const audit=await f.execute({action:'verify'});
+  for (const result of [replay,sync,audit]) expect(result.problems.join(' ')).toContain('Расходится результат');
+  expect(resultWrites(f)).toHaveLength(1);
+  expect(f.registry().data[currentColumns.chrome]).toBe(false);
+},20000);
+test('C2 fix1 foreign timestamp after lost Git response',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  f.client.trackRegistryUpdates=true;
+  const {sha}=await currentFixtureGit(f); const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,run)).problems).toEqual([]);
+  f.client.lose='patch:3282';
+  const lost=await f.execute({action:'close',wave:1,review:currentReview(f,sha)});
+  expect(lost.code).toBe(2);
+  expect(typeof f.registry().data[fields.git]).toBe('string');
+  const before=f.client.writes.length;
+  expect((await f.execute({action:'sync-pending'})).problems.join(' ')).toContain('серверная редакция записи Git code');
+  expect(f.state().waves[0].rows[0].gitChange.after).toBeUndefined();
+  expect(f.client.writes).toHaveLength(before);
+  f.registry().updatedAt=new Date(fixtureTime+9500).toISOString();
+  const resumed=await f.execute({action:'sync-pending'});
+  expect(f.input().data[fields.status]).toBe('В работе');
+  expect(resumed.problems.join(' ')).toContain('Git code');
+  expect(f.state().waves[0].rows[0].gitChange.after).toBeUndefined();
+  expect(f.client.writes).toHaveLength(before);
+},20000);
+test.each([false,true])('C2 fix1 terminal replay preserves added neighbor (lost answer=%s)',async lost=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f); const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,run)).problems).toEqual([]);
+  if (lost) f.client.lose='patch:3288';
+  expect((await f.execute({action:'close',wave:1,review:currentReview(f,sha)})).code).toBe(lost ? 2 : 0);
+  const neighbor={id:manifest.tests.find(test=>test.id==='SM-0001')!.registryRowId,label:'SM-0001'};
+  const previous=referenceLinks(f.input().data[fields.links]);
+  f.input().data[fields.links]=[...previous,neighbor];
+  const before=f.client.writes.length;
+  const sync=await f.execute({action:'sync-pending'});
+  expect(f.input().data[fields.links]).toContainEqual(neighbor);
+  expect(sync.problems).toEqual([]);
+  expect(f.client.writes).toHaveLength(before);
+  expect(sync.waves[0].finalized).toBe(1);
+},20000);
+test('C2 fix1 blocked-only audit rechecks independent review',async()=>{
+  const f=await blockedWave();
+  expect((await f.close()).code).toBe(0);
+  expect((await f.execute({action:'verify'})).problems).toEqual([]);
+  writeFileSync(f.review,'{}');
+  const audit=await f.execute({action:'verify'});
+  expect(audit.problems.join(' ')).toContain('ревью');
+},20000);
+test('C2 fix1 foreign registry criteria before execution snapshot',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f);
+  const description=f.client.tables.webPc.schema.columns.find(col=>col.name==='Ожидание')!.id;
+  f.registry().data[description]='Чужие критерии записи реестра';
+  const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  const outcome=await attach(f,run);
+  const closed=await f.execute({action:'close',wave:1,review:currentReview(f,sha)});
+  expect(resultWrites(f)).toHaveLength(0);
+  expect(outcome.problems.join(' ')).toContain('авторские поля');
+  expect(closed.code).toBe(2);
+  expect(f.registry().data[description]).toBe('Чужие критерии записи реестра');
+},20000);
+test('C2 fix1 blocked observation audit preserves current checkbox check',async()=>{
+  const f=await fixture(1,true); await f.open(); await f.claim(); await f.register();
+  const {sha}=await currentFixtureGit(f); const snap=fixtureSnapshot(f);
+  const pass=currentRun(f,sha,snap,1000,[f.id],['chrome']);
+  expect((await attach(f,pass)).problems).toEqual([]);
+  const blocked=currentRun(f,null,snap,2000,[f.id],['chrome'],'blocked');
+  await attach(f,blocked);
+  f.registry().data[currentColumns.chrome]=false;
+  const audit=await f.execute({action:'verify'});
+  expect(audit.problems.join(' ')).toContain('Расходится результат');
+},20000);
+
+test('C2 fix1 standalone requires source UUID on dynamic campaign entries', async () => {
+  const f=await fixture(1,true);
+  await f.open(); await f.claim(); await f.register();
+  const {git}=await currentFixtureGit(f);
+  const publisher: typeof import('../runner/publish-run')=await import(join(f.root,'automation/runner/publish-run.ts'));
+  const catalog=JSON.parse(readFileSync(join(f.root,catalogPath),'utf8'));
+  delete catalog.campaignTests[0].sourceUuid;
+  writeFileSync(join(f.root,catalogPath),JSON.stringify(catalog));
+  git('add','-f','--',catalogPath);
+  git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','catalog without source mapping');
+  const sha=git('rev-parse','HEAD');
+  const run=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  const outcome=await publisher.publishSaved(run.dir,f.client);
+  expect(resultWrites(f)).toHaveLength(0);
+  expect(outcome.pairs).toMatchObject([{state:'deferred'}]);
+  expect(f.client.docs).toHaveLength(1);
+});
+
+test('C2 fix1 replay recognizes a newer confirmed browser fact on the current checkout SHA', async () => {
+  const f=await fixture(1,true);
+  await f.open(); await f.claim(); await f.register();
+  const {git,sha}=await currentFixtureGit(f);
+  const old=currentRun(f,sha,fixtureSnapshot(f),1000,[f.id],['chrome']);
+  expect((await attach(f,old)).problems).toEqual([]);
+  writeFileSync(join(f.root,'fixture-revision.txt'),'new checked-out revision\n');
+  git('add','-f','--','fixture-revision.txt');
+  git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','next checkout revision');
+  const current=currentRun(f,git('rev-parse','HEAD'),fixtureSnapshot(f,1500),2000,[f.id],['chrome']);
+  expect((await attach(f,current)).problems).toEqual([]);
+  const writes=f.client.writes.length;
+  expect((await attach(f,old)).problems).toEqual([]);
+  expect((await f.execute({action:'sync-pending'})).problems).toEqual([]);
+  expect(f.client.writes).toHaveLength(writes);
+});
+
+for (const rejectedAttach of [false,true]) {
+  test('C2 fix2 rejects stale author snapshot of the exact successor (attached='+rejectedAttach+')',async()=>{
+    const f=await fixture(1,true);
+    await f.open(); await f.claim(); await f.register();
+    const {sha}=await currentFixtureGit(f);
+    const previousSnapshot=fixtureSnapshot(f);
+    const description=f.client.tables.input.schema.columns.find(col=>col.name==='Описание')!.id;
+    f.input().data[description]='Новая редакция после первого экспорта';
+    const revision=compareCampaignInput(f.baseline,f.client.tables.input).changedRevisions.find(x=>x.sourceUuid===f.uuid)!.after;
+    expect((await f.execute({action:'claim',source:f.uuid,kind:'smoke',revision})).code).toBe(0);
+    expect((await f.register()).code).toBe(0);
+    const approved=currentRun(f,sha,fixtureSnapshot(f,1000),2000,[f.id],['chrome']);
+    expect((await attach(f,approved)).problems).toEqual([]);
+    const stale=currentRun(f,sha,previousSnapshot,3000,[f.id],['chrome'],'failed');
+    const publisher: typeof import('../runner/publish-run')=await import(join(f.root,'automation/runner/publish-run.ts'));
+    const published=await publisher.publishSaved(stale.dir,f.client);
+    expect(published.pairs).toMatchObject([{state:'confirmed',browser:'chrome',value:false}]);
+    expect(f.registry().data[currentColumns.chrome]).toBe(false);
+    if (rejectedAttach) {
+      const rejected=await attach(f,stale);
+      expect(rejected.code).toBe(2);
+      expect(rejected.problems.join(' ')).toContain('авторскую редакцию');
+    }
+    const writes=f.client.writes.length;
+    const replay=await attach(f,approved);
+    const ledgerPath=join(f.directory,'waves.json'), ledger=readFileSync(ledgerPath);
+    const receipts=[approved,stale].map(run=>readFileSync(join(run.dir,'publication.json')));
+    const audit=await f.execute({action:'verify'});
+    for (const result of [replay,audit]) {
+      expect(result.code).toBe(2);
+      expect(result.problems.join(' ')).toContain('авторскую редакцию');
+    }
+    expect(f.client.writes).toHaveLength(writes);
+    expect(f.registry().data[currentColumns.chrome]).toBe(false);
+    expect(readFileSync(ledgerPath)).toEqual(ledger);
+    expect([approved,stale].map(run=>readFileSync(join(run.dir,'publication.json')))).toEqual(receipts);
+  },20000);
+}
+
+for (const explicit of [true,false]) {
+  test('C2 fix2 standalone historical binding '+(explicit ? 'rejects an empty declared UUID' : 'allows an absent UUID'), async()=>{
+    const f=await fixture(1,true);
+    await f.open(); await f.claim(); await f.register();
+    const {git}=await currentFixtureGit(f);
+    const publisher: typeof import('../runner/publish-run')=await import(join(f.root,'automation/runner/publish-run.ts'));
+    const catalog=JSON.parse(readFileSync(join(f.root,catalogPath),'utf8'));
+    const entry=catalog.tests.find((item:{id:string})=>item.id==='SM-0001');
+    expect(Object.hasOwn(entry,'sourceUuid')).toBe(false);
+    if (explicit) {
+      entry.sourceUuid='';
+      writeFileSync(join(f.root,catalogPath),JSON.stringify(catalog));
+      git('add','-f','--',catalogPath);
+      git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','broken declared UUID on an original ID');
+    }
+    const ledger=f.state();
+    Object.assign(ledger.waves[0].rows[0],{testId:entry.id,file:entry.file,registryUuid:entry.registryRowId});
+    writeFileSync(join(f.directory,'waves.json'),JSON.stringify(ledger));
+    const run=currentRun(f,git('rev-parse','HEAD'),fixtureSnapshot(f),1000,[entry.id],['chrome']);
+    const outcome=await publisher.publishSaved(run.dir,f.client);
+    expect(resultWrites(f)).toHaveLength(explicit ? 0 : 1);
+    expect(outcome.pairs).toMatchObject([{id:entry.id,state:explicit ? 'deferred' : 'confirmed'}]);
+    expect(f.client.docs.map(doc=>doc.parentId)).toEqual([3300]);
+  },20000);
 }

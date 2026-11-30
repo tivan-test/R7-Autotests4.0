@@ -13,19 +13,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T0 принят; следующий шаг T1 — реестр браузеров |
+| Этап | T1 принят; следующий шаг T2 — проекты и планирование |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | Нет |
-| Изменённый продуктовый код | Нет |
+| Коммит реализации | T0 docs `4a2915e`; продуктовых коммитов ещё нет |
+| Изменённый продуктовый код | Реестр browsers.ts и совместимый реэкспорт selection.ts; продуктовые сценарии не менялись |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0 baseline/data ACCEPT; продуктовый код ещё не написан |
-| Следующий точный шаг | T1: выполнить RED тест реестра, затем реализацию по task-1-brief.md |
+| Следующий точный шаг | T2: разрешить исполнителю изменения после T1 commit; выполнить RED тест планирования |
 | Блокеры выполнения | Product environment/accounts ещё не проверены; native service checks показывают clipboard-сбой, итог ожидается |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -34,8 +34,8 @@
 
 | Задача | Реализация | Spec-review | Code-review | Доказательство/коммит |
 |---|---|---|---|---|
-| T0 Baseline, inventory, критерии | done | accepted | n/a: документы | docs: record cross-browser baseline and execution plan; reviews.md |
-| T1 Реестр браузеров | not-started | not-started | not-started | — |
+| T0 Baseline, inventory, критерии | done | accepted | n/a: документы | `4a2915e`; reviews.md |
+| T1 Реестр браузеров | done | accepted | accepted | feat: define explicit browser profiles and aliases; reviews.md |
 | T2 Projects и выбор пар | not-started | not-started | not-started | — |
 | T3 Аккаунты и сессии | not-started | not-started | not-started | — |
 | T4 Среды и preflight | not-started | not-started | not-started | — |
@@ -125,3 +125,9 @@ Baseline session 95916 finished exit 1: 279 pass / 4 skip / 2 fail / 1 error (28
 ## T0 closeout 2026-11-30T11:06:38.671747+00:00
 
 T0 accepted by independent Astra high after one correction round (2 substantive findings and CSV LF minor closed). All T0 requirements/check outputs recorded in baseline.md, inventory.json, criteria-map.md, risk-audit.md, reviews.md and matrix.csv. Commit subject: `docs: record cross-browser baseline and execution plan`; SHA is recorded by the next checkpoint after commit. No product changes or Juxt writes. T1 implementer `/root/t1_implementation` (Sol high) has read-only preparation complete; next action send GO after successful T0 commit. No test processes left running. Baseline failures remain for T5, no fabricated pass.
+
+T1 started after T0 commit `4a2915e`. Agent `/root/t1_implementation`, model gpt-6.2-sol high; report `.superpowers/sdd/2026-11-30-r7-cross-browser/task-1-report.md`. Controller owns docs. Await implementation report, then separate independent spec-review and code-review before T1 commit.
+
+## T1 closeout
+
+Spec-review accepted after one wording correction; independent code-review approved, no blocker. Registry tests 3 pass / 19 assertions, typecheck/lint pass. Full current-checkout suite 282 pass, 4 skip, 2 fail, 1 error, same T0 clipboard/shared-browser failures. No product/browser launch evidence claimed. Temporary legacy project bridge documented for T2/T7 migration. Commit subject `feat: define explicit browser profiles and aliases`. Next implementer `/root/t2_implementation` (Sol high), read-only scope analysis pending GO.

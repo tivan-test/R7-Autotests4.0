@@ -68,3 +68,74 @@ All six author fields match the committed manual snapshot for 356 mapped rows. T
 `matrix.csv` now uses LF. Normalizing the original indexed bytes reproduced the worktree file exactly. CSV parsing confirmed 1,424 unique rows, the complete set of 356 product cases across Chrome, Edge, Firefox and WebKit, with zero setup cases.
 
 `git diff --check` passed for the four changed documents. Their four Git index blob IDs matched the original values after validation. The changes are ready for the controller's staging and commit.
+
+## T1 — explicit browser registry
+
+BASE `4a2915e`; implementation `/root/t1_implementation` (Sol high), independent spec `/root/t1_spec_review` (Sol high), independent code `/root/t1_code_review` (Sol medium).
+
+# T1. Реестр браузеров
+
+База задачи `4a2915e`. Изменения готовы к независимому spec-review и code-review. Коммит ожидает решений обоих ревью.
+
+## Объём
+
+- `automation/runner/browsers.ts` задаёт канонические `BrowserId` и `BrowserProfile`, фиксированный порядок четырёх основных профилей, нормализацию CSV и параметры запуска. `msedge` нормализуется в `edge`. `chromium` остаётся отдельным диагностическим профилем. Отсутствующий или пустой `R7_YANDEX_EXECUTABLE` даёт `/__r7_yandex_not_configured__/browser`, а непустой путь передаётся явно.
+- `automation/runner/selection.ts` временно реэкспортирует `legacyBrowserProjectIds` как `browserNames`. Старые имена `chromium`, `firefox`, `webkit`, `msedge` нужны действующему discovery, Runner и потребителям сохранённых отчётов. Канонический `BrowserId` не включает `msedge`. Подключение новых проектов к CLI и discovery входит в T2.
+- `automation/checks/cross-browser-registry.test.ts` проверяет обязательные случаи нормализации, порядок CSV, неизвестный идентификатор, профили шести браузеров и явно заданный путь Яндекса.
+
+## Проверки
+
+| Проверка | Результат |
+|---|---|
+| RED `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-registry.test.ts` | Exit 1. Bun сообщил `Cannot find module '../runner/browsers'`, как ожидалось до добавления модуля. |
+| GREEN та же команда | Exit 0. 3 passed, 19 assertions. |
+| `bun --no-env-file run typecheck` | Exit 0. |
+| `bun --no-env-file run lint` | Exit 0. |
+| `git diff --check HEAD` | Exit 0. Новые файлы также проверены через `git diff --no-index --check` без диагностик пробелов. |
+| `R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks` | Exit 1. 282 passed, 4 skipped, 2 failed, 1 error. 288 тестов в 32 файлах, 195,87 с. Относительно T0 добавились три успешных теста реестра. |
+
+Повторились оба сбоя T0 в `automation/checks/assertion-contracts.test.ts`. `the invited address must come from the current clipboard copy` превысил таймаут 60 с. Следующий `the document name comes from the confirmation description and preserves the formatted date` получил ошибку создания контекста Chromium. Затем Bun сообщил ошибку закрытия контекста. Те же четыре проверки GTK/native пропущены на macOS. Проверки discovery, Runner, отчётов и публикации прошли на локальных fixtures.
+
+## Раунд исправления spec-review
+
+Сообщение для `--browsers safari` теперь явно говорит, что сборка Playwright WebKit и настоящий Safari являются разными продуктами. Проверка Safari требует это объяснение. Точный diff относительно первой версии, переданной на ревью, сохранён в `task-1-fix.diff`.
+
+| Проверка после замечания | Результат |
+|---|---|
+| RED `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-registry.test.ts` | Exit 1. 2 passed, 1 failed. Старое сообщение не содержало требуемого объяснения. |
+| GREEN та же команда | Exit 0. 3 passed, 19 assertions. |
+| `bun --no-env-file run typecheck` | Exit 0. |
+
+Полный набор проверок уже прошёл проверки реестра к моменту исправления этой формулировки. Для исправленной версии отдельно выполнены тесты реестра и typecheck.
+
+Продуктовые прогоны и обращения к Juxt в T1 отсутствуют. Подтверждение работы браузеров в целевой среде относится к следующих этапам.
+
+# T1. Независимое ревью спецификации
+
+**Вердикт — требуется одно исправление.** Сверен `task-1-review.diff` относительно `4a2915e` с brief T1, общим контрактом плана и разделами 3–5 спецификации.
+
+- `automation/runner/browsers.ts:41` сообщает, что Safari недоступен, и называет сборку Playwright WebKit. Раздел 3 спецификации (`docs/superpowers/specs/2026-11-30-r7-cross-browser.md:63`) требует прямо объяснить, почему выбор WebKit не даёт прогона в настоящем Safari. В текущем сообщении это остаётся подразумеваемым. Уточнить различие в сообщении и усилить проверку в `automation/checks/cross-browser-registry.test.ts:11`, которая сейчас проверяет только слово Safari.
+- `automation/runner/browsers.ts:1` и `:30` соответствуют контракту выбора. Значение по умолчанию — Chrome, `all` возвращает четыре основных профиля в фиксированном порядке, CSV устраняет повторы после подстановки `msedge → edge` и сохраняет порядок первого вхождения. Пустое значение или элемент, неизвестное имя и `all` внутри CSV отклоняются. Диагностический Chromium доступен явно.
+- `automation/runner/browsers.ts:3`, `:17` и `:50` сохраняют канонический тип из шести значений. Chrome и Edge имеют свои каналы, Firefox и WebKit — свои движки. Яндекс экспериментальный и получает заданный путь либо точный sentinel `/__r7_yandex_not_configured__/browser`. Тесты проверяют параметры всех профилей и обе ветви выбора пути.
+- Переходный список в `automation/runner/browsers.ts:15` и его реэкспорт в `automation/runner/selection.ts:3` соответствуют границе T1/T2. Проверены потребители `automation/runner/run.ts:61`, `:121`, `:317` и текущие проекты начиная с `playwright.config.ts:28`. Runner пока использует этот список для discovery, разбора CLI и чтения сохранённых идентификаторов. Список сохраняет прежние имена проектов, а канонический тип держит `msedge` вне допустимых идентификаторов. T2 отвечает за канонические проекты, CLI и discovery.
+- По отчёту реализации RED упал на отсутствующем модуле, GREEN дал 3 теста и 19 assertions, typecheck и lint завершились успешно. Общий suite на момент чтения отчёта ещё выполнялся. Проверки не перезапускались. Фактические запуски браузеров, включая discovery профиля Яндекса, относятся к следующим этапам.
+
+## Раунд исправления 1
+
+- **ADDRESSED.** Сообщение в `automation/runner/browsers.ts:41` прямо различает сборку Playwright WebKit и настоящий Safari. Тест в `automation/checks/cross-browser-registry.test.ts:11` требует именно это пояснение. Других изменений в diff раунда нет.
+- По отчёту реализации, усиленный тест подтвердил регрессию на исходном сообщении (2 passed, 1 failed). После исправления прошли все 3 теста реестра с 19 assertions и typecheck. Полный набор до исправления сообщения дал 282 passed, 4 skipped, 2 failed, 1 error. Относительно T0 добавились три успешных теста, повторились те же два сбоя и ошибка закрытия контекста. Проверки в рамках ревью не перезапускались.
+- **Итоговый вердикт по спецификации T1 — соответствует.** Открытых замечаний по спецификации нет.
+
+# T1. Независимое ревью качества кода
+
+**Вердикт — одобрено.** Критических, существенных и блокирующих замечаний нет. Проверены три файла относительно `4a2915e`. Хеши файлов совпали с переданным diff после исправления сообщения о Safari.
+
+- `automation/runner/browsers.ts:1`, `:17`, `:26`, `:30` — реестр использует фиксированную последовательность Chrome, Edge, Firefox, WebKit. Нормализация возвращает отдельный массив, проверяет только собственные ключи таблицы и сохраняет порядок первого появления после преобразования `msedge` в `edge`. Пустые элементы, смешанный `all`, Safari и неизвестные имена дают ошибки.
+- `automation/runner/browsers.ts:17`, `:50` — каждый вызов строит отдельный профиль. Chrome и Edge получают собственные каналы, у диагностического Chromium свой профиль. Для Яндекса задаётся путь из среды либо согласованный путь-заглушка, который исключает запуск встроенного Chromium при отсутствии настройки.
+- `automation/runner/browsers.ts:14`, `automation/runner/selection.ts:3` — переходный реэкспорт сохраняет тип, порядок и значения прежних имён проектов. Сверены discovery и разбор CLI в `automation/runner/run.ts:61`, `:121`, перечень проектов в `playwright.config.ts:28`, обработка результатов и публикация. `msedge` остаётся историческим именем проекта и входным алиасом, канонический идентификатор — `edge`.
+- **Мелкое замечание к покрытию.** В `automation/checks/cross-browser-registry.test.ts:8` канонический `edge` идёт сразу после `msedge`. Такое ожидание выполнится и при ошибочной реализации, которая пропускает `msedge`. Вариант `msedge,firefox,edge` с тем же ожидаемым массивом проверит преобразование, порядок первого появления и удаление дубликата одной строкой. Реализация проходит этот случай по результатам чтения кода. Замечание не блокирует T1.
+
+По отчёту реализации после последней правки прошли три теста реестра и typecheck. Lint прошёл до правки текста сообщения. Полный прогон до неё дал 282 успешных теста, 4 пропуска, 2 сбоя и 1 ошибку. В сравнении с базовым прогоном T0 добавились три успешных теста реестра, повторились таймаут clipboard, сбой Word после потери общего контекста Chromium и ошибка закрытия контекста. Результаты сверены по отчётам. В рамках ревью команды тестирования не запускались.
+
+
+Minor test-strengthening suggestion is carried to T2: alias-first CSV with an intervening browser should prove msedge normalization/order independently of later edge. Current implementation accepted; T2 CLI tests will cover actual integration.

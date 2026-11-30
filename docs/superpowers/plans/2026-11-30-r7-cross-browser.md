@@ -137,7 +137,7 @@ summarizeCoverage(expected: readonly RunPair[], evidence: readonly PairEvidence[
 
 **Interfaces:** Produces BrowserId, BrowserProfile, normalizeBrowsers, browserProfile из общего контракта. `coreBrowserIds` — readonly массив `['chrome','edge','firefox','webkit']`. Профиль Яндекса без пути получает заведомо несуществующий путь `/__r7_yandex_not_configured__/browser`, чтобы конфигурация могла перечислить тесты, но никогда не запустила Chromium вместо Яндекса.
 
-- [ ] Написать тест `canonical browser selection has no silent aliases`:
+- [x] Написать тест `canonical browser selection has no silent aliases`:
 
 ```ts
 expect(normalizeBrowsers(undefined)).toEqual(['chrome']);
@@ -152,11 +152,11 @@ expect(browserProfile('edge', {})).toMatchObject({ channel:'msedge' });
 expect(browserProfile('yandex', {}).executablePath).toBe('/__r7_yandex_not_configured__/browser');
 ```
 
-- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-registry.test.ts`; ожидается FAIL из-за отсутствующего нового модуля/контракта.
-- [ ] Реализовать реестр и нормализацию. Пустая строка, неизвестный browser, `all` в CSV — ошибка. Алиас только `msedge → edge`. CSV дедуплицируется с сохранением порядка пользователя; `all` имеет фиксированный порядок.
-- [ ] Повторить команду теста и typecheck: PASS, без подмены branded профилей. Довести старые импорты `browserNames` до согласованного реестра, не изменяя пока фактические сценарии.
-- [ ] Выполнить независимые spec-review и code-review; закрыть замечания, записать отчёт.
-- [ ] `git add automation/runner/browsers.ts automation/runner/selection.ts automation/checks/cross-browser-registry.test.ts docs/automation/cross-browser/reviews.md` и `git commit -m "feat: define explicit browser profiles and aliases"`; обновить handoff.
+- [x] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-registry.test.ts`; ожидается FAIL из-за отсутствующего нового модуля/контракта.
+- [x] Реализовать реестр и нормализацию. Пустая строка, неизвестный browser, `all` в CSV — ошибка. Алиас только `msedge → edge`. CSV дедуплицируется с сохранением порядка пользователя; `all` имеет фиксированный порядок.
+- [x] Повторить команду теста и typecheck: PASS, без подмены branded профилей. Довести старые импорты `browserNames` до согласованного реестра, не изменяя пока фактические сценарии.
+- [x] Выполнить независимые spec-review и code-review; закрыть замечания, записать отчёт.
+- [x] `git add automation/runner/browsers.ts automation/runner/selection.ts automation/checks/cross-browser-registry.test.ts docs/automation/cross-browser/reviews.md` и `git commit -m "feat: define explicit browser profiles and aliases"`; обновить handoff.
 
 ## T2. Общая матрица Playwright и точный выбор Runner
 

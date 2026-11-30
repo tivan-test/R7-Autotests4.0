@@ -1,6 +1,6 @@
 import type { AccountNumber } from './accounts';
 
-export const browserNames = ['chromium', 'firefox', 'webkit', 'msedge'] as const;
+export { legacyBrowserProjectIds as browserNames } from './browsers';
 
 export type ProductKind = 'smoke' | 'regress';
 export type CatalogItem = { id: string; title: string; tags: readonly string[] };

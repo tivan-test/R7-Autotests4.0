@@ -7,26 +7,26 @@
 1. Действующие AGENTS.md реального checkout.
 2. [Спецификация](../specs/2026-11-30-r7-cross-browser.md).
 3. [План](../plans/2026-11-30-r7-cross-browser.md).
-4. Этот файл, затем `docs/automation/cross-browser/baseline.md`, `inventory.json`, `reviews.md` и `matrix.csv`, когда они будут созданы.
+4. Этот файл, затем существующие `docs/automation/cross-browser/baseline.md`, `inventory.json`, `reviews.md` и `matrix.csv`. Верхние таблицы содержат актуальное состояние; нижние датированные записи сохраняют историю.
 
 ## Текущая точка остановки
 
 | Поле | Факт |
 |---|---|
-| Этап | T4 и Native picker source приняты; T5 Media fix1 по двум замечаниям spec-review; T6 diagnostic launch выполнен, gate ещё не реализован |
+| Этап | T5 Office закоммичен; DOM-MESSAGE-REACTION source принят после двух исправлений. Следующий независимый этап — T6 gate |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `c031e109406ddd0673e2587f08d6b1999ef68ae9`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native picker c031e10 |
-| Изменённый продуктовый код | Незакоммиченная T5 Media: исходный diff 18 файлов плюс согласованное минимальное расширение для двух ручных критериев. 429 прежних untracked записей сохраняются |
+| Коммит реализации | HEAD `c5297e7bd78f56f3b189228e6920190610b4ab8f`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7 |
+| Незакоммиченные изменения | Контроллер обновляет plan/handoff. Исполнитель реакций изменяет `automation/checks/assertion-contracts.test.ts`; остальные source пока не менялись. 429 прежних untracked записей сохраняются |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
-| Независимое ревью реализации | T0–T4, CLIP-INVITE и Native picker source accepted; у Native нет открытых Important/Critical, один Minor передан итоговому reviewer |
-| Следующий точный шаг | Получить task-5-media-report.md с fix1 RED/GREEN и fix-only diff; scoped spec re-review двух Important, затем независимое code-review партии и scoped commit |
-| Блокеры выполнения | Эксклюзивность П1/П2/П3 не подтверждена; 9 media specs ещё принуждают Chromium; WebKit Linux не открывает native chooser; для продуктового запуска нужен образ с актуальным кодом |
+| Независимое ревью реализации | T0–T4 и все перечисленные закоммиченные партии T5 приняты. Открытых Critical/Important этих партий нет; Minor — в `final-review-queue.md` |
+| Следующий точный шаг | Scoped commit пяти путей реакций, затем GO `/root/t6_yandex_implementation` по готовому scope; T5 целиком остаётся открытой |
+| Блокеры выполнения | Эксклюзивность П1/П2/П3 не подтверждена; WebKit Linux не открывает native chooser; drawing SDK/DOM identity не подтверждены; для продуктового запуска нужен образ с актуальным кодом. Принуждение Chromium в 9 media specs исправлено в 446eab6 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
 
@@ -37,11 +37,14 @@
 | T0 Baseline, inventory, критерии | done | accepted | n/a: документы | `4a2915e`; reviews.md |
 | T1 Реестр браузеров | done | accepted | accepted | `1bc2e12`; reviews.md |
 | T2 Projects и выбор пар | done | accepted | accepted | `26e845b`; reviews.md |
-| T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | `f4fe7a4`; реальные прогоны ждут эксклюзивности и T5 media для RG-0066 |
+| T3 Аккаунты и сессии | blocked: продуктовая приёмка | accepted | accepted | `f4fe7a4`; реальные прогоны ждут эксклюзивности и актуального образа; T5 media исправлен |
 | T4 Среды и preflight | done | accepted incl runtime | accepted | `80a2069`; image c3f9691c…; native/Docker4/4 |
 | T5 CLIP-INVITE (первая партия) | source accepted; product blocked | accepted native/Linux | accepted | `17f679f`; 40 product not-run |
 | T5 Native picker (3 связанные категории) | source accepted; product blocked | accepted round3 | approved round3 | `c031e10`; 44 product not-run |
-| T5 Media (9 сценариев) | awaiting fix round1 | 2 Important: initial remote video / missing reaction control | not-started | BASE c031e10; worker15/15, related43/43; 36 product not-run |
+| T5 Media (9 сценариев) | source accepted; product blocked | accepted | accepted | `446eab6`; worker20/20, 5 Bun checks; 36 product not-run |
+| T5 Clipboard message/description | source accepted; product blocked | accepted round3 | accepted round3 | `529e7bf`; последняя регрессия 16/16; 8 product not-run |
+| T5 Office Word/Slides | source accepted; product blocked | accepted round1 | accepted, EOF round2 | `c5297e7`; 12/12 contracts; 12 product not-run |
+| T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | BASE c5297e7; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
 | T6 Яндекс spike / gate | launch observed; gate not-started | not-started | not-started | diagnostic image cc1945b; signed package, T4 launch/close0; product compatibility unknown |
 | T7 Juxt и история результатов | not-started | not-started | not-started | — |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
@@ -292,3 +295,11 @@ Office: исходный отчёт завершён, контроллер св�
 Точное следующее действие: scoped commit четырёх исходных файлов и пяти документов контроллера, записать SHA; затем GO подготовленному `/root/t5_message_reaction_implementation`. До GO source frozen, индекс пуст. Условия продукта не изменились: эксклюзивность П1/П2/П3 не подтверждена, auth/product/Juxt не выполнялись. Старые 429 grouped untracked записей сохраняются, push/merge не выполнялись.
 
 T6 read-only сверка завершена: перед реализацией прочитать `task-6-current-implementation-scope.md` вместе с исходными brief/scope. Там перечислены передача закреплённого executable во все фазы, fail-closed при отсутствующей привязке, сохранение experimental до probe и при прерывании, ранний resume-барьер до token load и центральный барьер публикации. Это подготовка, не реализация T6.
+
+## Текущий checkpoint после коммита Office
+
+HEAD `c5297e7bd78f56f3b189228e6920190610b4ab8f`, ветка `feat/cross-browser-playwright`, checkout `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01`. Коммит Office содержит ровно 9 путей: 4 source и 5 документов. Перед записью все source hashes совпали с итоговым manifest-fix2; финальный diff `a2598777d1540cf095a12e0c9307275b84b4ac77bd6b08a686139aae2a947af9`. Ревьюер отдельно принял удаление ровно одного лишнего LF. Проверка индекса прошла, после коммита tracked tree был чист, 429 прежних grouped untracked сохранены. Запись — `task-5-office-clipboard-commit.json`. Push/merge не выполнялись.
+
+GO получил `/root/t5_message_reaction_implementation` (Sol high), это единственный исполнитель исходников. Выполняет `task-5-message-reaction-scope.md` и `task-5-message-reaction-implementation-scope.md` на базе c5297e7. Точное следующее действие: дождаться `task-5-message-reaction-report.md`, сверить дифф и результаты, отправить на отдельные независимые spec/code-review, исправить замечания и сделать scoped commit. Source helpers менять только при доказанной неисправности; корректное исходное поведение во всех профилях сохранять. Все 16 продуктовых пар этой партии и все 12 Office пар остаются `not-run`; exclusivity/auth/product/Juxt ограничения выше действуют.
+
+Уточнение команд discovery: `./run-tests --list` по умолчанию использует Docker/Compose и подключает `private/auth` и `private/runs`, несмотря на диагностический режим. Исполнитель реакций обнаружил это после выполнения list (16 product + 4 setup registrations); setup, продукт и авторизация не выполнялись, чтение секретных данных не наблюдалось. Эта команда не соответствует ограничению партии «без private mounts», отклонение сохранено в отчёте. Для дальнейшего mount-free discovery использовать `R7_NO_DOTENV=1 ./run-tests --runtime native --list …`. Изолированные синтетические контейнеры реакций имеют только согласованные source overlays. Не смешивать их доказательство изоляции с обёрткой discovery.

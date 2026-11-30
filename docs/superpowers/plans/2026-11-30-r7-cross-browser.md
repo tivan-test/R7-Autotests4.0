@@ -251,9 +251,10 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 - [ ] Media: 36 продуктовых пар, включая RG-0066 для приёмки T3.
 - [x] CLIP-MESSAGE / CLIP-DESCRIPTION: RG-0193 и RG-0264, настоящие copy/paste в четырёх Linux-профилях; независимые spec/code-review приняты после трёх раундов, коммит `529e7bf`.
 - [ ] CLIP-MESSAGE / CLIP-DESCRIPTION: восемь продуктовых пар, нужны эксклюзивные аккаунты и актуальная среда.
-- [x] OFFICE-WORD-VIEW / OFFICE-SLIDE: RG-0241, RG-0242 и RG-0292; нативный copy/paste в четырёх Linux-профилях, независимые spec/code-review после одного исправления. 12 синтетических контрактов прошли, исходники приняты.
+- [x] OFFICE-WORD-VIEW / OFFICE-SLIDE: RG-0241, RG-0242 и RG-0292; нативный copy/paste в четырёх Linux-профилях, независимые spec/code-review после одного содержательного исправления и механической правки EOF. 12 синтетических контрактов прошли, коммит `c5297e7`.
 - [ ] OFFICE-WORD-VIEW / OFFICE-SLIDE: 12 продуктовых пар; нужны эксклюзивные аккаунты, актуальный образ и проверка сохранения/повторного открытия на реальном Office.
-- [ ] DOM-MESSAGE-REACTION: следующая партия SM-0119, RG-0190/0191/0192; точная область подготовлена, 16 продуктовых пар остаются `not-run`.
+- [x] DOM-MESSAGE-REACTION: SM-0119, RG-0190/0191/0192; исходные helpers проходят контракты четырёх профилей, изменён только файл проверок. Независимые spec/code-review приняты после двух исправлений отрицательных контролей RG-0192.
+- [ ] DOM-MESSAGE-REACTION: 16 продуктовых пар остаются `not-run`.
 
 Остальные первичные партии и непроверенные части CALL-REACTIONS сохраняют статусы в `docs/automation/cross-browser/adaptation-batches.md`; глобальные пункты цикла выше не означают, что все партии уже завершены.
 
@@ -261,10 +262,10 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 
 **Files:** Modify `automation/runner/browsers.ts`, `browser-environment.ts`; Test `automation/checks/cross-browser-yandex.test.ts`; Create `docs/automation/cross-browser/yandex-spike.md` и `automation/catalog/yandex-compatibility.json`.
 
-**Interfaces:** `YandexCompatibility = {status:'compatible'|'incompatible'|'blocked'; os:string; arch:string; browserVersion:string; playwrightVersion:string; evidence:string[]}`. Этот файл — результат исследования, не фиктивная гарантия. `checkYandexCompatibility(actual: BrowserEvidence, records: readonly YandexCompatibility[]): boolean` принимает только точное проверенное сочетание с status compatible. Первичный spike использует отдельный документированный экспериментальный запуск, его результат не публикуется как принятое покрытие.
+**Interfaces:** `YandexCompatibility = {status:'compatible'|'incompatible'|'blocked'; os:string; osVersion:string; arch:string; browserVersion:string; playwrightVersion:string; evidence:string[]}`. Этот файл — результат исследования, не фиктивная гарантия. `checkYandexCompatibility(actual: BrowserEvidence, records: readonly YandexCompatibility[]): boolean` принимает только точное проверенное сочетание пяти полей с status compatible; неизвестные или отсутствующие значения не разрешают запуск. Отдельный `osVersion` закреплён в подготовленном T6 scope для проверки точной версии ОС. Первичный spike использует отдельный документированный экспериментальный запуск, его результат не публикуется как принятое покрытие.
 
 - [ ] Написать `unverified yandex is blocked`: запись compatible версии A не разрешает версию B/другую ОС; records=[] даёт false; неверный путь не вызывает запуск Chrome; `all` по-прежнему исключает Яндекс.
-- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test automation/checks/cross-browser-yandex.test.ts`; ожидается FAIL по отсутствующему compatibility gate.
+- [ ] Запустить `R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/cross-browser-yandex.test.ts`; ожидается FAIL по отсутствующему compatibility gate.
 - [ ] Реализовать gate для штатного Runner. Для исследования добавить `--experimental-yandex` только вместе с явным `--browsers yandex --local`; режим допускает ещё не проверенную версию, записывает experimental=true, но никогда не обходит проверку идентичности исполняемого файла. Сочетание с публикацией отклоняется. В README основной интерфейс не обещает работу неподтверждённой версии.
 - [ ] Провести spike на фактически доступном официальном бинарнике: запуск/закрытие, вход 1/2/3 ролей, репрезентативные ID для popup, файлов, clipboard, media/native picker. Записать точные ID, версии, команды и два последовательных прогона. Недоступные возможности/среда дают blocked, доказанная несовместимость — incompatible; отсутствие ошибок в launch не означает compatible всего набора.
 - [ ] Сформировать compatibility record только по фактам. Для полного покрытия запустить весь набор Яндекса; незавершённые пары остаются в матрице и не объявляются поддержанными. При incompatible/blocked закрыть именно исследование с отчётом и оставить поддержку открытой; Selenium автоматически не добавлять.

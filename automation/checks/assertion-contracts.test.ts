@@ -4,6 +4,8 @@ import { browserProfile, coreBrowserIds } from '../runner/browsers';
 import { cardTitle } from '../../tests/web-pc/fixtures/collaborative-documents/revisions/9bd03446b20fdebb/document-card-title';
 import { observeCallReactionAttempt } from '../../tests/web-pc/fixtures/calls-and-stickers/call-reactions';
 import { reactions } from '../../tests/web-pc/fixtures/group-numbers/rendered-message-reactions';
+import { groupPermissions } from '../../tests/web-pc/fixtures/group-notifications/group-management';
+import { setOption } from '../../tests/web-pc/fixtures/conferences/group';
 
 import type { PeerChat } from '../../tests/web-pc/fixtures/chat';
 import { inspectNamedPacks, stickerPicker } from '../../tests/web-pc/fixtures/message-composer/sticker-picker';
@@ -39,18 +41,231 @@ test('a Word card is verified by its rendered text-document icon', () => withPag
   expect(await cardTitle(row, 'TEST_Документ.docx', 'doc')).toBe('TEST_Документ.docx');
 }), 60_000);
 
+const reactionText = 'TEST_Реакции_точное';
+const neighborText = 'TEST_Другое_сообщение';
+const reactionPalette = '<ul class="reactions__qOU86"><li><button>👍</button></li></ul>';
+
 test('a reaction palette elsewhere cannot satisfy the menu of the selected message', () => withPage(async page => {
   await page.setContent(`<div data-testid="message-bubble-wrapper">
     <div data-testid="message-bubble" oncontextmenu="event.preventDefault(); document.getElementById('context-menu-wrapper').hidden=false">
       <span data-testid="message-text">TEST_Реакции_один</span>
     </div>
   </div>
-  <ul><li><button>👍</button></li></ul>
-  <div id="context-menu-wrapper" hidden><div><ul data-testid="context-menu"><li>Ответить</li></ul></div></div>`);
+  <div data-testid="unrelated-menu">${reactionPalette}</div>
+  <div id="context-menu-wrapper" hidden><div data-testid="palette-slot"></div><ul data-testid="context-menu"><li>Ответить</li></ul></div>
+  <template>${reactionPalette}</template>`);
   const message = reactions(page, 'TEST_Реакции_один');
+  const unrelated = page.getByTestId('unrelated-menu').getByRole('button', { name: '👍', exact: true });
   await message.open();
-  expect(await message.palette.isVisible()).toBe(false);
+  await webExpect(unrelated).toBeVisible();
+  await webExpect(message.menu).toBeVisible();
+  await webExpect(message.palette).toBeHidden();
+  await page.getByTestId('palette-slot').evaluate(slot => slot.append(document.querySelector('template')!.content));
+  await webExpect(message.choice('👍')).toBeVisible();
+  await webExpect(unrelated).toBeVisible();
 }), 60_000);
+
+type ReactionAction = { control: 'item' | 'choice'; emoji: string; message: string };
+type ReactionRole = 'owner' | 'peer';
+type ReactionCount = readonly [emoji: string, count: number];
+
+function reactionButtons(items: readonly ReactionCount[]) {
+  return items.map(([emoji, count]) => `<button data-item="${emoji}"><span>${emoji}</span><span>${count}</span></button>`).join('');
+}
+
+async function prepareReactionView(page: Page, receive: (action: ReactionAction) => Promise<void> = async () => {}) {
+  await page.context().exposeBinding('recordMessageReaction', ({ page: actor }, action: ReactionAction) => {
+    expect(actor).toBe(page);
+    return receive(action);
+  });
+  await page.setContent(`<div data-testid="messages-list" style="width:500px;height:250px;padding:40px">
+    <div data-testid="message-bubble-wrapper">
+      <div data-testid="message-bubble"><span data-testid="message-text">${reactionText}</span></div>
+      <div data-testid="reaction-items"></div>
+    </div>
+    <div data-testid="message-bubble-wrapper">
+      <div data-testid="message-bubble"><span data-testid="message-text">${neighborText}</span></div>
+      ${reactionButtons([['👍', 2], ['🔥', 2]])}
+    </div>
+  </div>
+  <div id="context-menu-wrapper" hidden>
+    <div data-testid="palette-slot"><ul class="reactions__qOU86">
+      <li><button data-choice="👍"><span>👍</span></button></li>
+      <li data-testid="expander-slot"><button data-testid="expand-reactions" aria-label="Развернуть реакции"><span class="ui-kit-icon__see-more-icon--double-color">…</span></button></li>
+      <li><button data-choice="🔥" hidden><span>🔥</span></button></li>
+    </ul></div>
+    <ul data-testid="context-menu"><li><button>Ответить</button></li></ul>
+  </div>
+  <div data-testid="unrelated-menu"><ul class="reactions__qOU86">
+    <li><button aria-label="Развернуть реакции" onclick="if(event.isTrusted) this.dataset.clicked='yes'">
+      <span class="ui-kit-icon__see-more-icon--double-color">…</span></button></li>
+    <li><button onclick="if(event.isTrusted) this.dataset.clicked='yes'"><span>🔥</span></button></li>
+  </ul></div><template data-testid="removed-expander"></template>
+  <script>
+    const history = document.querySelector('[data-testid="messages-list"]');
+    const menu = document.getElementById('context-menu-wrapper');
+    const messageText = bubble => bubble.querySelector('[data-testid="message-text"]').textContent;
+    history.addEventListener('contextmenu', event => {
+      const row = event.target.closest('[data-testid="message-bubble-wrapper"]');
+      if (!row || !event.isTrusted) return;
+      event.preventDefault();
+      menu.dataset.message = messageText(row);
+      menu.hidden = false;
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      history.dataset.escape = 'yes';
+      history.hidden = true;
+      menu.hidden = true;
+    });
+    document.addEventListener('click', event => {
+      if (!event.isTrusted) return;
+      const button = event.target.closest('button');
+      const row = event.target.closest('[data-testid="message-bubble-wrapper"]');
+      if (history.contains(event.target) && !row) history.dataset.blankClick = 'trusted';
+      if (!menu.contains(event.target)) menu.hidden = true;
+      if (button?.dataset.testid === 'expand-reactions') {
+        button.dataset.clicked = 'trusted';
+        button.hidden = true;
+        if (!button.dataset.inert) menu.querySelector('[data-choice="🔥"]').hidden = false;
+      }
+      if (button?.dataset.item && row) {
+        window.recordMessageReaction({ control: 'item', emoji: button.dataset.item, message: messageText(row) });
+      }
+      if (button?.dataset.choice) {
+        menu.hidden = true;
+        window.recordMessageReaction({ control: 'choice', emoji: button.dataset.choice, message: menu.dataset.message });
+      }
+    });
+  </script>`);
+  return reactions(page, reactionText);
+}
+
+async function renderReactionCounts(page: Page, items: readonly ReactionCount[]) {
+  await page.getByTestId('reaction-items').evaluate((slot, markup) => { slot.innerHTML = markup; }, reactionButtons(items));
+}
+
+async function withReactionPair(
+  receive: (role: ReactionRole, action: ReactionAction, owner: Page, peer: Page) => Promise<void>,
+  check: (ownerPage: Page, peerPage: Page, owner: ReturnType<typeof reactions>, peer: ReturnType<typeof reactions>) => Promise<void>,
+) {
+  await withPage(ownerPage => withPage(async peerPage => {
+    expect(ownerPage.context()).not.toBe(peerPage.context());
+    const owner = await prepareReactionView(ownerPage, action => receive('owner', action, ownerPage, peerPage));
+    const peer = await prepareReactionView(peerPage, action => receive('peer', action, ownerPage, peerPage));
+    await check(ownerPage, peerPage, owner, peer);
+  }));
+}
+
+test('DOM-MESSAGE-REACTION SM-0119 counts the peer click on the owner message', async () => {
+  const peerLike: ReactionAction = { control: 'item', emoji: '👍', message: reactionText };
+  const clicks: ReactionAction[] = [];
+  let deliverToOwner = false;
+  await withReactionPair(async (role, action, ownerPage, peerPage) => {
+    if (role !== 'peer' || action.control !== 'item' || action.emoji !== '👍' || action.message !== reactionText) return;
+    await renderReactionCounts(peerPage, [['👍', 2]]);
+    if (deliverToOwner) await renderReactionCounts(ownerPage, [['👍', 2]]);
+    clicks.push(action);
+  }, async (ownerPage, peerPage, owner, peer) => {
+    await renderReactionCounts(ownerPage, [['👍', 1]]);
+    await renderReactionCounts(peerPage, [['👍', 1]]);
+    await owner.count('👍', 1);
+    await peer.count('👍', 1);
+    await peer.item('👍').click();
+    await peer.count('👍', 2);
+    await reactions(ownerPage, neighborText).count('👍', 2);
+    await expect(owner.count('👍', 2)).rejects.toThrow('toBeVisible');
+    await owner.count('👍', 1);
+    expect(clicks).toEqual([peerLike]);
+
+    deliverToOwner = true;
+    await renderReactionCounts(peerPage, [['👍', 1]]);
+    await peer.count('👍', 1);
+    await peer.item('👍').click();
+    await owner.count('👍', 2);
+    await webExpect(owner.item('👍')).toHaveCount(1);
+    await webExpect.poll(() => clicks).toEqual([peerLike, peerLike]);
+  });
+}, 60_000);
+
+test('DOM-MESSAGE-REACTION RG-0190 requires an effective expander in the selected menu', async () => {
+  const ownerFire: ReactionAction = { control: 'choice', emoji: '🔥', message: reactionText };
+  const clicks: ReactionAction[] = [];
+  await withReactionPair(async (role, action, ownerPage, peerPage) => {
+    if (role !== 'owner' || action.control !== 'choice' || action.emoji !== '🔥' || action.message !== reactionText) return;
+    await Promise.all([renderReactionCounts(ownerPage, [['🔥', 1]]), renderReactionCounts(peerPage, [['🔥', 1]])]);
+    clicks.push(action);
+  }, async (ownerPage, peerPage, owner, peer) => {
+    await renderReactionCounts(ownerPage, [['👍', 1]]);
+    await renderReactionCounts(peerPage, [['👍', 1]]);
+    await peer.count('👍', 1);
+    await ownerPage.bringToFront();
+    ownerPage.setDefaultTimeout(3500);
+    const expander = ownerPage.getByTestId('expand-reactions');
+    const decoy = ownerPage.getByTestId('unrelated-menu');
+    await owner.open();
+    await webExpect(expander).toBeVisible();
+    await webExpect(decoy.getByRole('button', { name: 'Развернуть реакции' })).toBeVisible();
+    await webExpect(decoy.getByRole('button', { name: '🔥', exact: true })).toBeVisible();
+    await expander.evaluate(control => document.querySelector<HTMLTemplateElement>('template')!.content.append(control));
+    await webExpect(expander).toHaveCount(0);
+    await owner.close();
+    await expect(owner.open(true)).rejects.toThrow('see-more-icon--double-color');
+    await webExpect(owner.menu).toBeVisible();
+    await peer.count('👍', 1);
+    await owner.close();
+
+    await ownerPage.getByTestId('expander-slot').evaluate(slot => {
+      const expander = document.querySelector('template')!.content.querySelector('button')!;
+      expander.dataset.inert = 'yes';
+      slot.append(expander);
+    });
+    await owner.open(true);
+    await webExpect(expander).toHaveAttribute('data-clicked', 'trusted');
+    await webExpect(owner.choice('🔥')).toBeHidden();
+    await expect(owner.choice('🔥').click()).rejects.toThrow(/click: Timeout.*getByText\('🔥'/s);
+    expect(clicks).toEqual([]);
+    await peer.count('👍', 1);
+
+    await owner.close();
+    await expander.evaluate(button => {
+      delete button.dataset.inert;
+      delete button.dataset.clicked;
+      button.removeAttribute('hidden');
+    });
+    await owner.open(true);
+    await webExpect(expander).toHaveAttribute('data-clicked', 'trusted');
+    await owner.choice('🔥').click();
+    await peer.count('🔥', 1);
+    await webExpect(peer.item('👍')).toHaveCount(0);
+    await webExpect.poll(() => clicks).toEqual([ownerFire]);
+    await webExpect(decoy.locator('[data-clicked]')).toHaveCount(0);
+  });
+}, 60_000);
+
+test('DOM-MESSAGE-REACTION RG-0191 switches to the owner reaction in both contexts', async () => {
+  const peerFire: ReactionAction = { control: 'item', emoji: '🔥', message: reactionText };
+  const clicks: ReactionAction[] = [];
+  await withReactionPair(async (role, action, ownerPage, peerPage) => {
+    if (role !== 'peer' || action.control !== 'item' || action.emoji !== '🔥' || action.message !== reactionText) return;
+    await Promise.all([renderReactionCounts(ownerPage, [['🔥', 2]]), renderReactionCounts(peerPage, [['🔥', 2]])]);
+    clicks.push(action);
+  }, async (ownerPage, peerPage, owner, peer) => {
+    await renderReactionCounts(ownerPage, [['🔥', 1], ['👍', 1]]);
+    await renderReactionCounts(peerPage, [['🔥', 1], ['👍', 1]]);
+    for (const view of [owner, peer]) {
+      await view.count('🔥', 1);
+      await view.count('👍', 1);
+    }
+    await peer.item('🔥').click();
+    for (const [page, view] of [[ownerPage, owner], [peerPage, peer]] as const) {
+      await view.count('🔥', 2);
+      await webExpect(view.item('👍')).toHaveCount(0);
+      await reactions(page, neighborText).count('👍', 2);
+    }
+    await webExpect.poll(() => clicks).toEqual([peerFire]);
+  });
+}, 60_000);
 
 test('the blocked call action rejects a delayed palette outside the call view', () => withPage(async page => {
   await page.setContent(`<div id="sender"><button class="js-tools-reactions conference-tools__link--disabled"
@@ -119,33 +334,169 @@ test('a missing call reaction control fails until the visible control is restore
   });
 }), 60_000);
 
-test('the same message palette is visible before permission changes and disappears when disabled', () => withPage(async page => {
-  await page.setContent(`<div data-testid="messages-list" style="width:500px;height:300px;padding:40px"><div data-testid="message-bubble-wrapper">
-    <div data-testid="message-bubble" oncontextmenu="event.preventDefault(); document.getElementById('context-menu-wrapper').hidden=false">
-      <span data-testid="message-text">TEST_Реакции_точное</span>
-    </div><button><span>🔥</span><span>2</span></button>
-  </div></div>
-  <div id="context-menu-wrapper" hidden><div>
-    <div><ul class="reactions__qOU86"><li><button>👍</button></li></ul></div>
-    <ul data-testid="context-menu"><li>Ответить</li></ul>
-  </div></div><script>
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape') document.getElementById('context-menu-wrapper').hidden = true;
-    });
-    document.addEventListener('click', event => {
-      const menu = document.getElementById('context-menu-wrapper');
-      if (!menu.contains(event.target)) menu.hidden = true;
-    });
+async function prepareReactionPermissions(page: Page, name: string, disableInPeer: () => Promise<void>) {
+  await page.context().exposeBinding('saveReactionPermissions', ({ page: actor }) => {
+    expect(actor).toBe(page);
+    return disableInPeer();
+  });
+  await page.setContent(`<div data-testid="chats-list">
+    <button data-testid="chat-item" data-state="inactive"><span data-testid="chat-name">${name}</span></button>
+  </div><div data-testid="chat-main" hidden>
+    <textarea data-testid="chat-keyboard-input"></textarea><button class="js-info-panel-switch">Информация</button>
+  </div><div data-testid="chat-info-panel" hidden>
+    <div data-testid="chat-info-panel-room-info">${name}</div>
+    <span>Вы создатель этой группы</span>
+    <button data-testid="action-button-open-room-settings">Настройки</button>
+  </div><div class="popup--group-settings" hidden>
+    <input data-testid="create-group-name-input" value="${name}">
+    <button data-testid="open-permissions">Разрешения</button>
+    <fieldset data-testid="permission-options" hidden>
+      <label data-testid="reaction-option"><input type="checkbox" checked><span>Реакции</span></label>
+      <label><input type="checkbox" checked><span>Просмотр информации о совещании</span></label>
+      <button data-testid="save-permissions">Сохранить</button>
+      <button data-testid="cancel-permissions">Отменить</button>
+    </fieldset>
+  </div><template data-testid="removed-permission"></template>
+  <script>
+    const byTestId = name => document.querySelector('[data-testid="' + name + '"]');
+    const form = document.querySelector('.popup--group-settings');
+    const options = byTestId('permission-options');
+    const reactionCheckbox = () => byTestId('reaction-option')?.querySelector('input');
+    let disabled = false;
+    byTestId('chat-item').onclick = event => {
+      if (!event.isTrusted) return;
+      event.currentTarget.dataset.state = 'active';
+      byTestId('chat-main').hidden = false;
+    };
+    document.querySelector('.js-info-panel-switch').onclick = event => {
+      if (event.isTrusted) byTestId('chat-info-panel').hidden = false;
+    };
+    byTestId('action-button-open-room-settings').onclick = event => {
+      if (!event.isTrusted) return;
+      const checkbox = reactionCheckbox();
+      if (checkbox) checkbox.checked = !disabled;
+      options.hidden = true;
+      form.hidden = false;
+    };
+    byTestId('open-permissions').onclick = event => {
+      if (event.isTrusted) options.hidden = false;
+    };
+    byTestId('cancel-permissions').onclick = event => {
+      if (event.isTrusted) form.hidden = true;
+    };
+    byTestId('save-permissions').onclick = event => {
+      if (!event.isTrusted) return;
+      form.hidden = true;
+      if (!event.currentTarget.dataset.inert && reactionCheckbox()?.checked === false) {
+        disabled = true;
+        window.saveReactionPermissions();
+      }
+    };
   </script>`);
-  const message = reactions(page, 'TEST_Реакции_точное');
-  await message.open();
-  await webExpect(message.palette).toBeVisible();
-  await message.close();
-  await page.evaluate(() => document.querySelector('.reactions__qOU86')?.remove());
-  await message.open();
-  await webExpect(message.palette).toBeHidden();
-  await message.count('🔥', 2);
-}), 60_000);
+}
+
+test('the same message palette is visible before permission changes and disappears when disabled', () => withPage(ownerPage =>
+  withPage(async peerPage => {
+    expect(ownerPage.context()).not.toBe(peerPage.context());
+    const peer = await prepareReactionView(peerPage);
+    await renderReactionCounts(peerPage, [['🔥', 2]]);
+    const history = peerPage.getByTestId('messages-list');
+    const portal = peerPage.locator('#context-menu-wrapper');
+    const reply = peer.menu.getByRole('button', { name: 'Ответить', exact: true });
+    const expectMenuMessage = (text: string) => webExpect(portal).toHaveAttribute('data-message', text, { timeout: 400 });
+    const expectNoPalette = () => webExpect(peer.palette).toBeHidden({ timeout: 400 });
+    const group = 'TEST_Разрешения_реакций';
+    let saves = 0;
+    await prepareReactionPermissions(ownerPage, group, async () => {
+      await peerPage.getByTestId('palette-slot').evaluate(slot => slot.replaceChildren());
+      saves += 1;
+    });
+
+    await peer.count('🔥', 2);
+    await peer.open();
+    await expectMenuMessage(reactionText);
+    await webExpect(reply).toBeVisible();
+    await webExpect(peer.choice('👍')).toBeVisible();
+    await peer.close();
+    await webExpect(peer.menu).toBeHidden();
+    await webExpect(history).toBeVisible();
+    await webExpect(peer.msg).toBeVisible();
+    await webExpect(history).toHaveAttribute('data-blank-click', 'trusted');
+    expect(await history.getAttribute('data-escape')).toBeNull();
+    await peer.open();
+    await expectMenuMessage(reactionText);
+    await webExpect(peer.choice('👍')).toBeVisible();
+    await peer.close();
+
+    const initialSettings = await groupPermissions(ownerPage, group);
+    const cancel = initialSettings.form.getByRole('button', { name: 'Отменить', exact: true });
+    const reactionOption = ownerPage.getByTestId('reaction-option');
+    await webExpect(initialSettings.form.getByLabel('Реакции', { exact: true })).toBeChecked();
+    await cancel.click();
+    await webExpect(initialSettings.form).toBeHidden();
+    await reactionOption.evaluate(label => {
+      document.querySelector('template')!.content.append(label);
+    });
+    await webExpect(reactionOption).toHaveCount(0);
+    const missingSettings = await groupPermissions(ownerPage, group);
+    await webExpect(missingSettings.form).toBeVisible();
+    await webExpect(missingSettings.form.getByLabel('Реакции', { exact: true })).toHaveCount(0);
+    await webExpect(missingSettings.option).toBeChecked();
+    await expect(setOption(missingSettings.form, 'Реакции', false)).rejects.toThrow('toBeEnabled');
+    await webExpect(missingSettings.option).toBeChecked();
+    await cancel.click();
+    await webExpect(missingSettings.form).toBeHidden();
+    await ownerPage.getByTestId('permission-options').evaluate(options => {
+      options.prepend(document.querySelector('template')!.content);
+    });
+
+    let settings = await groupPermissions(ownerPage, group);
+    const option = settings.form.getByLabel('Реакции', { exact: true });
+    await webExpect(option).toBeChecked();
+    const save = ownerPage.getByTestId('save-permissions');
+    await save.evaluate(button => { button.dataset.inert = 'yes'; });
+    await setOption(settings.form, 'Реакции', false);
+    await webExpect(option).not.toBeChecked();
+    await webExpect(settings.option).toBeChecked();
+    await webExpect(settings.save).toBeVisible();
+    await settings.save.click();
+    await webExpect(settings.form).toBeHidden();
+    await peer.open();
+    await expectMenuMessage(reactionText);
+    await webExpect(peer.choice('👍')).toBeVisible();
+    await expect(expectNoPalette()).rejects.toThrow('toBeHidden');
+    await peer.count('🔥', 2);
+    expect(saves).toBe(0);
+    await peer.close();
+
+    settings = await groupPermissions(ownerPage, group);
+    await webExpect(option).toBeChecked();
+    await save.evaluate(button => { delete button.dataset.inert; });
+    await setOption(settings.form, 'Реакции', false);
+    await webExpect(option).not.toBeChecked();
+    await webExpect(settings.option).toBeChecked();
+    await webExpect(settings.save).toBeVisible();
+    await settings.save.click();
+    await webExpect(settings.form).toBeHidden();
+    await webExpect.poll(() => saves).toBe(1);
+
+    // Both rows share the same portal after permissions are saved.
+    const neighbor = reactions(peerPage, neighborText);
+    await neighbor.open();
+    await expectMenuMessage(neighborText);
+    await webExpect(reply).toBeVisible();
+    await expectNoPalette();
+    await peer.count('🔥', 2);
+    await expect(expectMenuMessage(reactionText)).rejects.toThrow('toHaveAttribute');
+    await neighbor.close();
+
+    await peer.open();
+    await expectMenuMessage(reactionText);
+    await webExpect(reply).toBeVisible();
+    await expectNoPalette();
+    await peer.count('🔥', 2);
+  })
+), 60_000);
 
 type StickerMutation = 'none' | 'swapped thumbnails' | 'swapped grid art' | 'inert click with both grids visible';
 const packNames = ['MONSTER', 'PANDA'];

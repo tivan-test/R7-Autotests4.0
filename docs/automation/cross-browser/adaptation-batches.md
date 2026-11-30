@@ -64,7 +64,7 @@
 | [DOM-INVITE-PANEL](#dom-invite-panel) | 8 | not-run | not-run | not-assigned |
 | [DOM-INVITE-DURATION](#dom-invite-duration) | 4 | not-run | not-run | not-assigned |
 | [DOM-INVITE-REVOKE](#dom-invite-revoke) | 6 | not-run | not-run | not-assigned |
-| [DOM-MESSAGE-REACTION](#dom-message-reaction) | 4 | not-run | not-run | not-assigned |
+| [DOM-MESSAGE-REACTION](#dom-message-reaction) | 4 | pass, 4 isolated Linux profiles | not-run (16 пар) | source accepted; product acceptance open |
 | [DOM-GROUP-MESSAGE](#dom-group-message) | 10 | not-run | not-run | not-assigned |
 | [DOM-MESSAGE-DIALOG](#dom-message-dialog) | 5 | not-run | not-run | not-assigned |
 | [DOM-BROADCAST](#dom-broadcast) | 5 | not-run | not-run | not-assigned |
@@ -914,9 +914,9 @@ Inline локаторы основных разделов/диалогов. Не
 
 ## DOM-MESSAGE-REACTION
 
-`group-numbers/rendered-message-reactions.ts` и branch настроек group permissions. Отклонить реакцию в меню другой строки и отсутствие исходной реакции. Восстановить выбранную строку, проверить счётчики/авторов, изменение реакции и сохранение ранее существующего после запрета.
+`group-numbers/rendered-message-reactions.ts`, `groupPermissions` и `setOption` сохраняют существующее поведение. Контракты проверяют точную палитру при одноимённом внешнем списке, отсутствующий и неработающий Expander, исходные и конечные счётчики у двух независимых ролей, смену эмодзи и исчезновение прежней реакции. Для запрета новых реакций проверяются отсутствие точной опции, закрытие формы без сохранения и восстановленное доверенное сохранение. У П2 после запрета остаются прежняя 🔥 ×2 и остальные команды меню. Закрытие меню сохраняет текущую историю без Escape.
 
-Служебные проверки — [automation/checks/assertion-contracts.test.ts](../../../automation/checks/assertion-contracts.test.ts), [automation/checks/saved-reaction-permissions.test.ts](../../../automation/checks/saved-reaction-permissions.test.ts).
+Контракт — [assertion-contracts.test.ts](../../../automation/checks/assertion-contracts.test.ts), фильтр `^(DOM-MESSAGE-REACTION |a reaction palette elsewhere|the same message palette)`, отдельные `R7_ASSERTION_BROWSER=chrome|edge|firefox|webkit` в изолированном Linux. По пять проверок прошли в каждом профиле; намеренная потеря ограничения палитры на точное меню дала отказ. [saved-reaction-permissions.test.ts](../../../automation/checks/saved-reaction-permissions.test.ts) относится к другой ветке и не считается доказательством этих четырёх сценариев. Серверные эффекты, реальная группа и очистка остаются продуктовой приёмкой.
 
 Продуктовая команда — `./run-tests --ids SM-0119,RG-0190,RG-0191,RG-0192 --browsers all --local`.
 

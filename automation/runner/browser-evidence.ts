@@ -27,6 +27,69 @@ export type BrowserEvidence = BrowserRuntime & {
   process: { pid: number; executable: string };
 };
 
+export type AttemptProcessRole = 'worker' | 'native-picker';
+
+type AttemptBrowserIdentity = {
+  engine: BrowserProfile['engine'];
+  channel?: BrowserProfile['channel'];
+  product: string;
+  image: string;
+  build?: string;
+  versionSource: 'package' | 'bundle' | 'protocol' | 'playwright-build';
+};
+
+export type VerifiedAttemptProcess = AttemptBrowserIdentity & {
+  actualBrowser: BrowserId;
+  browserVersion: string;
+  engineVersion: string;
+  launchPid: number;
+  browserPid: number;
+};
+
+// Executable layout and installed builds for the observed Playwright 1.64.1 distributions.
+export function attemptBrowserIdentity(id: BrowserId, role: AttemptProcessRole, os: string, arch: string): AttemptBrowserIdentity | undefined {
+  const mac = os === 'darwin';
+  const headed = role === 'native-picker';
+  if ((!mac && os !== 'linux') || (mac && headed) || (arch !== 'x64' && arch !== 'arm64')) return;
+  const brandSource = mac ? 'bundle' : 'package';
+  switch (id) {
+    case 'chrome':
+      return { engine: 'chromium', channel: 'chrome', product: 'Google Chrome', image: mac ? 'Google Chrome' : 'chrome', versionSource: brandSource };
+    case 'edge':
+      return { engine: 'chromium', channel: 'msedge', product: 'Microsoft Edge', image: mac ? 'Microsoft Edge' : 'msedge', versionSource: brandSource };
+    case 'yandex':
+      if (mac) return;
+      return { engine: 'chromium', product: 'Yandex Browser', image: 'yandex_browser', versionSource: 'package' };
+    case 'firefox':
+      return { engine: 'firefox', product: 'Playwright Firefox', build: 'firefox-1555',
+        image: mac ? 'firefox/Nightly.app/Contents/MacOS/firefox' : 'firefox/firefox', versionSource: 'protocol' };
+    case 'webkit':
+      return { engine: 'webkit', product: 'Playwright WebKit', build: 'webkit-2370', versionSource: 'playwright-build',
+        image: mac ? 'Playwright.app/Contents/MacOS/Playwright' : `minibrowser-${headed ? 'gtk' : 'wpe'}/bin/MiniBrowser` };
+    case 'chromium': {
+      const platform = mac ? `mac-${arch}` : arch === 'x64' ? 'linux64' : 'linux-arm64';
+      if (headed) return { engine: 'chromium', product: 'Playwright Chromium', image: `chrome-${platform}/chrome`,
+        build: 'chromium-1248', versionSource: 'protocol' };
+      return { engine: 'chromium', product: 'Playwright Chromium Headless Shell', build: 'chromium_headless_shell-1248',
+        image: `chrome-headless-shell-${platform}/chrome-headless-shell`, versionSource: 'protocol' };
+    }
+  }
+}
+
+export function isAttemptBrowserVersion(version: unknown): version is string {
+  return typeof version === 'string' && version.length <= 64 && /^\d+(?:\.\d+){0,5}(?:[a-zA-Z]\d*)?$/.test(version);
+}
+
+export function matchesAttemptBrowserIdentity(observed: VerifiedAttemptProcess, id: BrowserId, role: AttemptProcessRole,
+  os: string, arch: string): boolean {
+  const expected = attemptBrowserIdentity(id, role, os, arch);
+  return !!expected && observed.actualBrowser === id && observed.engine === expected.engine && observed.channel === expected.channel &&
+    observed.product === expected.product && observed.image === expected.image && observed.build === expected.build &&
+    observed.versionSource === expected.versionSource && isAttemptBrowserVersion(observed.engineVersion) &&
+    isAttemptBrowserVersion(observed.browserVersion) && (id === 'yandex' || observed.browserVersion === observed.engineVersion) &&
+    (id === 'webkit' ? observed.engineVersion === '27.2' : observed.launchPid === observed.browserPid);
+}
+
 export type BrowserAvailability =
   | { id: BrowserId; status: 'available'; evidence: BrowserEvidence }
   | { id: BrowserId; status: 'blocked'; reason: string };

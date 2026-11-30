@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { BEFORE_CLEANUP_SCREENSHOT } from '../../../automation/runner/test-cleanup';
+import { beginNativeBrowserObservation, bindNativeBrowser } from '../../../automation/runner/attempt-browser-evidence';
 import { browserProfile, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from '../../../automation/runner/browsers';
 import { gtkController } from './group-details/gtk-avatar-controller';
 
@@ -26,6 +27,7 @@ async function bounded<T>(work: Promise<T>, millis: number, reason: string) {
 
 export async function withNativeFileBrowser(browserId: BrowserId,
   body: (browser: Browser, native: NativeAction, files: string) => Promise<void>, source?: Page) {
+  const observation = beginNativeBrowserObservation();
   if (process.platform !== 'linux') throw Error(`Нативный выбор файла (${browserId}) требует Linux Runner с GTK/X11.`);
   const profile = browserProfile(browserId, {
     R7_YANDEX_EXECUTABLE: browserId === 'yandex'
@@ -112,6 +114,7 @@ export async function withNativeFileBrowser(browserId: BrowserId,
     const pid = launched.process().pid;
     if (!pid) throw Error('Не определён процесс браузера для проверки GTK.');
     const browser = await Promise.race([engine.connect(launched.wsEndpoint(), { timeout: setupMillis }), interrupted]);
+    bindNativeBrowser(observation, browser, launched);
     clearTimeout(setupDeadline);
     const nativeEnv = { ...env, R7_NATIVE_OWNER: String(pid) };
     const native: NativeAction = async name => {

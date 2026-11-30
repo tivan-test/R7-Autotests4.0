@@ -13,6 +13,7 @@ import { runPlaywrightProcess as playwright } from './process';
 import { RunJuxt } from './juxt-run';
 import { publishSaved, readPublishableResult, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
+import { collectPhaseAttemptFacts, phaseEvidenceKey } from './phase-attempt-evidence';
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic } from './run-result';
 import { normalizeBrowsers, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from './browsers';
 import {
@@ -271,9 +272,11 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     const setupProject = setupProjectName(browserId);
     const selected = { ...plan, expected: pairs, browsers: [browserId], setupProjects: [setupProject] };
     const phaseName = phase === 'products' ? `products-${String(++productPhase).padStart(4,'0')}` : setupProject;
-    const childEnv = browserId === 'yandex'
+    const phaseEnvelope = { operationId, phase: phaseName };
+    const browserEnv = browserId === 'yandex'
       ? { ...env, [verifiedYandexExecutableKey]: requireYandexExecutable(yandexExecutable) }
       : env;
+    const childEnv = { ...browserEnv, [phaseEvidenceKey]: JSON.stringify(phaseEnvelope) };
     reply = await runSelectedPlaywright(selected, runDir, childEnv, false, runSignal, phase, phaseName);
     aggregateExitCode = aggregateExitCode || reply.code;
     childSignal ??= reply.signal;
@@ -285,6 +288,8 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     if (reply.stderr.trim()) diagnostics.push(redact(reply.stderr.trim(), redactPaths));
     if (reply.timedOut) diagnostics.push(`Фаза ${phaseName}: превышен бюджет процесса; тест прерван координатором.`);
     const partial = parsePlaywrightReport(reply.stdout);
+    const evidencePairs = phase === 'setup' ? [{ id: plan.setupId, file: plan.setupFile, project: setupProject }] : pairs;
+    const attemptFacts = collectPhaseAttemptFacts(phaseEnvelope, partial, evidencePairs, environment);
     diagnostics.push(...materializeInlinePngs(runDir, partial, phaseName));
     report = report ? mergePhaseReports(report, partial) : partial;
     const paths = new Map<string,string>();
@@ -298,7 +303,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
       }
     }
     writeAtomic(join(runDir,'phases',phaseName+'.json'),JSON.stringify({operationId,phase:phaseName,
-      codeRevision:environment.codeRevision,exitCode:reply.code,signal:reply.signal,interrupted,
+      codeRevision:environment.codeRevision,exitCode:reply.code,signal:reply.signal,interrupted,evidenceVersion:1,attemptFacts,
       report:JSON.parse(redactPlaywrightReport(partial, paths, redactPaths))},null,2)+'\n');
     if (interrupted) throw Error(`Фаза ${phaseName} прервана; последующие тесты не запускаются.`);
     return partial;

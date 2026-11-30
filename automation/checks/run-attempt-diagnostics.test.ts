@@ -57,7 +57,7 @@ test('selected Runner operations retain setup, every attempt and their private d
         if (process.env.BASE_URL.endsWith(':11')) process.kill(process.ppid, 'SIGINT');
         if (process.env.BASE_URL.endsWith(':16')) process.kill(process.ppid, 'SIGTERM');
         const port = new URL(process.env.BASE_URL).port;
-        if (!['12', '13', '14', '15'].includes(port)) return;
+        if (!['12', '13', '14', '15', '19'].includes(port)) return;
         const setupOnly=process.argv.includes('--project=setup-chromium');
         if (setupOnly) await savePreparedState({ storageState: async () => ({
           cookies: [{ name: 'team-at', value: 'fixture', domain: '127.0.0.1', path: '/', secure: false, expires: Date.now() / 1000 + 900 }],
@@ -72,6 +72,20 @@ test('selected Runner operations retain setup, every attempt and their private d
         const product = spec('SM-0001 Fixture', file, 'chromium', port === '12' ?
           { steps: [{ title: 'outer', error: {}, steps: [null] }] } :
           port === '14' ? { status: 'failed', error: { message: 123 } } : {});
+        if (port === '19') {
+          const scope = JSON.parse(process.env.R7_ATTEMPT_PHASE);
+          const testId = 'a1234567890123456789-b1234567890123456789';
+          setup.id = testId;
+          product.id = 'bad-id (/synthetic/unsafe-id)';
+          const observed = { type:'r7-browser-attempt-v1', description: JSON.stringify({
+            key: { ...scope, project: 'setup-chromium', testId, workerIndex: 0, retry: 0 }, caseId: 'SM-0000', file: setup.file,
+            observedAt: 'Mon, 30 Nov 2026 00:00:00 GMT (/synthetic/unsafe-date)',
+            processes: [{ ordinal: 1, role: 'worker', status: 'unknown', reason: 'process-unconfirmed' }],
+            runtime: { os: process.platform, arch: process.arch, playwrightVersion: '1.64.1' },
+          }) };
+          setup.tests[0].annotations.push(observed);
+          setup.tests[0].results[0].annotations.push(observed);
+        }
         const extras = port === '13' ? [
           spec('SM-0002 Fixture', 'smoke/SM-0002-calls-section.spec.ts', 'chromium'),
           spec('SM-0001 Fixture', file, 'firefox'),
@@ -175,10 +189,26 @@ test('selected Runner operations retain setup, every attempt and their private d
     const operationPlan = JSON.parse(readFileSync(join(success.dir, 'plan.json'), 'utf8'));
     expect(operationPlan).toMatchObject({ codeRevision: null, browserEnvironment: { codeRevision: null },
       browserAvailability: [{ status: 'available', evidence: { codeRevision: null } }] });
-    for (const phase of ['products-0001.json', 'setup-chromium.json']) {
-      expect(JSON.parse(readFileSync(join(success.dir, 'phases', phase), 'utf8')).codeRevision).toBeNull();
+    for (const [phase, caseId, project] of [['products-0001', 'SM-0001', 'chromium'], ['setup-chromium', 'SM-0000', 'setup-chromium']]) {
+      const savedPhase = JSON.parse(readFileSync(join(success.dir, 'phases', `${phase}.json`), 'utf8'));
+      expect(savedPhase).toMatchObject({ codeRevision: null, evidenceVersion: 1, attemptFacts: [{
+        caseId, requestedBrowser: 'chromium', key: { operationId: success.saved.operationId, phase, project, workerIndex: 0, retry: 0 },
+        observedAt: null, processes: [], processReason: 'observation-missing',
+        source: { status: 'unknown' }, revision: { confirmed: null },
+      }] });
     }
+    expect(success.saved).not.toHaveProperty('schemaVersion');
     expect(readdirSync(join(success.dir,'phases')).filter(name=>name.endsWith('.json')).sort()).toEqual(['products-0001.json','setup-chromium.json']);
+
+    const unsafe = run(19, 0);
+    expect(unsafe.product.status).toBe('passed');
+    expect(unsafe.setup.status).toBe('passed');
+    const unsafeSetupPhase = readFileSync(join(unsafe.dir, 'phases/setup-chromium.json'), 'utf8');
+    const unsafeProductPhase = readFileSync(join(unsafe.dir, 'phases/products-0001.json'), 'utf8');
+    expect(unsafeSetupPhase).not.toContain('/synthetic/unsafe-date');
+    expect(unsafeProductPhase).not.toContain('/synthetic/unsafe-id');
+    expect(JSON.parse(unsafeSetupPhase).attemptFacts).toMatchObject([{ observedAt: null, processes: [], processReason: 'annotation-invalid' }]);
+    expect(JSON.parse(unsafeProductPhase).attemptFacts).toEqual([]);
 
     const unavailable = run(2, 1, true, revision, ['SM-0001'], 'firefox,chromium');
     expect(unavailable.saved).toMatchObject({ outcome: 'incomplete', browsers: ['firefox', 'chromium'],

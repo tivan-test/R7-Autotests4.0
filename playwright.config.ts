@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { accountStatePath } from './automation/runner/accounts';
+import { installAttemptEvidence } from './automation/runner/attempt-browser-evidence';
 import { browserProfile, verifiedYandexExecutableKey } from './automation/runner/browsers';
 import { baseUrl } from './automation/runner/env';
 import { browserProjectIds, setupProjectName } from './automation/runner/selection';
@@ -10,6 +11,8 @@ const setupFile = /(?:^|\/)tests\/web-pc\/setup\/SM-0000-[^/]+\.setup\.ts$/;
 const desktopDevices = {
   chromium: 'Desktop Chrome', firefox: 'Desktop Firefox', webkit: 'Desktop Safari',
 };
+
+installAttemptEvidence();
 
 export default defineConfig({
   testDir: './tests/web-pc',

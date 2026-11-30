@@ -885,3 +885,49 @@ Implementation: gpt-6.2-sol high; independent spec-review and code-review: two g
 Full implementation commands and RED/GREEN are in `.superpowers/sdd/2026-11-30-r7-cross-browser/task-6-report.md`. Initial RED 2 pass / 14 fail; initial GREEN 18/18; neighbors 66 pass + 5 Media skip. Fix1 GREEN 20/20, final T6+environment 34/34, typecheck 0. Native Yandex list registered setup/product without launch; invalid executable check-env blocked. Native UA preserved for all six profiles, verified canonical executable propagated to setup/product/account/expiry/native-picker, experimental result rejected before publication/token load. Exact OS/OS-version/arch/browser-version/Playwright-version gate stays fail-closed.
 
 Deferred Minor: synthetic retry fixture proves phase argument binding/result preservation, not the actual second worker process. T7 must provide that separate evidence; final whole-branch review must reconcile it. See final-review-queue.md.
+
+## T7A1: attempt process evidence
+
+Implementation: Sol high. Independent spec and code reviewers: two fresh Astra high agents. BASE06fffff0e3dfc23f76abc45f3764c8cc86acaba6; accepted12-path full3177c087cdd23b5f3ec102a904fb427da6d0a991f17bb0b7c74bee3aff4a163f. Four Important fixed in one round; remaining Minor is directed OS helper timeout coverage. No product or Juxt acceptance.
+
+### T7A1. Повторное независимое ревью спецификации, раунд 1
+
+**Вердикт — APPROVED для A1 на патче `3177c087cdd23b5f3ec102a904fb427da6d0a991f17bb0b7c74bee3aff4a163f`.** Оба существенных замечания исходного ревью закрыты. В изменениях этого раунда новых существенных расхождений с согласованной спецификацией A1 не обнаружено.
+
+| Замечание | Статус | Доказательство |
+| --- | --- | --- |
+| Образ WebKit и обязательная сборка | **ADDRESSED** | Worker и collector используют общий контракт для сочетания браузера, роли, ОС и архитектуры. Для WebKit проверяются точные образ, сборка, версия адаптера и её происхождение. Контрольный процесс прошёл. По отдельности и вместе посторонний образ и отсутствующая сборка дали `annotation-invalid`. См. `automation/runner/browser-evidence.ts:66–68,83–90`, `automation/runner/browser-environment.ts:218–231`, `automation/runner/phase-attempt-evidence.ts:100–104`. |
+| Небезопасные значения в фазовом JSON | **ADDRESSED** | Worker timestamp проходит проверку синтаксиса и точного UTC round-trip. Старая дата с синтетическим абсолютным путём дала `observedAt=null`, маркер исчез. Положительная Linux fixture сохранила `osImage=rosetta` и `guest-main-unverified`, а абсолютное значение переводчика дало `annotation-invalid`. В обеих секциях JSON служебная аннотация удалена. См. `automation/runner/phase-attempt-evidence.ts:63–67,78–92,119–128,142`, `automation/runner/browser-process-image.ts:110`. |
+
+Проверены все 12 хешей текущих файлов по ведомости и обратная применимость обоих патчей на базе `06fffff0e3dfc23f76abc45f3764c8cc86acaba6`. Полный патч содержит 66 074 байта, дельта из 7 путей — 44 621 байт, её SHA-256 — `540df4ecfa2bc3c6e17b244947ba6836284c60aac11dbe6f83995877d5449057`. Проверка дельты охватила также соответствие нового ограничения testId формату установленного Playwright 1.64.1, разрешение registry root до перехода по ссылкам и повторную сверку того же живого процесса после чтения метаданных бренда.
+
+**Независимый запуск.** Семь локальных примеров вызвали реальный collector, воспроизвели исходные замечания и проверили положительные контроли. Во всех примерах результат попытки сохранил заданный `failed`. На macOS команда `R7_NO_DOTENV=1 R7_TEST_PHASE_PROCESSES=webkit bun --no-env-file test ./automation/checks/cross-browser-attempt-evidence.test.ts` вернула exit 0, 5 pass, 2 opt-in skip и 111 assertions. Штатный CLI подтвердил процесс WebKit для setup и обеих попыток продукта на синтетической странице. Отдельная проверка Linux GTK и macOS Firefox cache в этом запуске были выключены.
+
+По сохранённым логам раунда сверены расширенный macOS прогон (6 pass, 173 assertions), Linux c3 с headed WebKit (6 pass, 149 assertions), смежные Runner/среда/T6 (38 pass, 590 assertions) и typecheck. Под Rosetta гостевой основной образ остаётся неподтверждённым. Управляемый таймаут OS helper остаётся в очереди финального ревью. Пакет A1 сохраняет source и confirmed revision неизвестными. Уточнение о повторной проверке применимости версии Яндекса относится к B/C. Продуктовая матрица и публикация в Juxt в эту приёмку не входили.
+
+### T7A1. Повторное ревью кода, раунд 1
+
+**Вердикт — принять исправления A1.** Все четыре Important из [первого ревью](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a1-code-review.md) закрыты. В изменениях этого раунда новых Critical или Important не выявлено.
+
+Проверены SHA-256 [полного патча](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a1-fix1-full.patch) `3177c087cdd23b5f3ec102a904fb427da6d0a991f17bb0b7c74bee3aff4a163f` и [исправлений](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a1-fix1-only.patch) `540df4ecfa2bc3c6e17b244947ba6836284c60aac11dbe6f83995877d5449057`. Все 12 файлов рабочего дерева соответствуют [манифесту](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a1-fix1-sha256.txt).
+
+| Замечание | Статус | Основание |
+| --- | --- | --- |
+| 1. Принадлежность управляемому кэшу | ADDRESSED | `browser-environment.ts:177–195` определяет ожидаемую ревизию из регистрационного пути, разрешает ссылку на корень кэша и проверяет точные канонические пути сборки, образа и WebKit launcher. На реальном Firefox повторно прошли положительный тест ссылки на весь кэш и отрицательный тест перенаправления отдельной ревизии наружу. Файловый тест подтверждает отказ при ссылке на другую числовую ревизию. |
+| 2. Противоречивый verified | ADDRESSED | Worker и collector используют `browser-evidence.ts:50–90` для точного сопоставления образа, build, источника версии, роли, ОС и архитектуры. Проверены отказ при чужой или отсутствующей сборке WebKit, постороннем образе и конфликте версий, а также при Linux-источнике версии у Chrome на Darwin. Подтверждённая попытка Яндекса сохраняет отдельные номера пакета и движка. |
+| 3. Сырые строки в фазовом JSON | ADDRESSED | `phase-attempt-evidence.ts:63–68,119–132` допускает канонический UTC ISO до миллисекунд и точную форму testId версии 1.64.1. Некорректный ID удаляется и из вложенного отчёта. Прежний RFC timestamp с текстом пути отклоняется. Проверка сохранённого фазового JSON включает оба маркера и исходные статусы. Системный путь переводчика остаётся внутри OS helper, фазовый факт получает значение `rosetta`. |
+| 4. Гонка чтения версии пакета | ADDRESSED | `browser-process-image.ts:128–137` повторяет OS-наблюдение после получения метаданных и сверяет PID, PPid, birth и image полученного процесса. Для всех трёх branded-профилей metadata читается на этом участке. `browser-environment.ts:222–231` затем повторно проверяет живой ChildProcess до выдачи verified. Детерминированные проверки сохраняют подтверждение для неизменного процесса и отзывают его при исчезновении, замене с тем же PID или смене образа. |
+
+Независимый направленный прогон на macOS, включая Firefox и регрессии четырёх замечаний, дал **5 pass, 2 opt-in skip, 92 assertions**, exit 0.
+
+```sh
+R7_NO_DOTENV=1 R7_TEST_PHASE_CACHE=1 bun --no-env-file test ./automation/checks/cross-browser-attempt-evidence.test.ts
+```
+
+Вывод центрального Runner по фазовым файлам и результаты Linux/Rosetta сверены по [отчёту раунда](../../../.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a1-report.md). Положительный образ на нативном Linux остаётся непроверенным. Направленный реальный таймаут OS helper остаётся отдельным Minor финальной очереди.
+
+Full commands and preserved initial failures: `.superpowers/sdd/2026-11-30-r7-cross-browser/task-7a1-report.md`. Original five-profile macOS test observed 15 actual processes for setup/retry; Linux c3 core and extra Chromium/WebKit headed contexts retain guest-main-unverified. Exact original neighbors79 pass/5 Media opt-in skip; changed areas rechecked in fix1 as38 pass. Source bytes/revision remain unknown; phase facts are not consumed by the unchanged unversioned result/publisher until later T7 batches.
+
+The first synthetic GTK container omitted init and failed Xvfb teardown; repeat with production-like --init passed, cleanup code unchanged. The separate offline auxv probe bound a live Chrome PID to Rosetta ELF PHDR/ENTRY, not guest Chrome. No maps fallback is accepted. Native Linux without Rosetta remains unverified. See task-7a1-rosetta-probe-report.md and final-review-queue.md.
+
+T7A2 feasibility only: actual Bun1.4.4/Playwright1.64.1 worker onLoad supports lossless UTF-8 string with exact byte roundtrip, including BOM/CRLF/Unicode, A loaded while disk B and new retry worker B. Raw Buffer failed BOM parsing; nohook control produced no source witness. Production source observation and complete code revision proof are not implemented by this A1 commit. See task-7a2-loader-probe-report.md. Actual Yandex version must be rechecked against the compatible tuple in B/C before applicability; identity alone is not compatibility.

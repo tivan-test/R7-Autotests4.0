@@ -1,10 +1,16 @@
-import { execFileSync, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, type ChildProcess } from 'node:child_process';
 import { accessSync, constants, realpathSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { chromium, firefox, webkit, type BrowserServer } from '@playwright/test';
+import { promisify } from 'node:util';
 import { browserProfile, type BrowserId, type BrowserProfile, type YandexCompatibility } from './browsers';
-import { browserRuntime, type BrowserAvailability, type BrowserEvidence, type BrowserRuntime } from './browser-evidence';
+import {
+  attemptBrowserIdentity, browserRuntime, matchesAttemptBrowserIdentity,
+  type AttemptProcessRole, type BrowserAvailability, type BrowserEvidence, type BrowserRuntime, type VerifiedAttemptProcess,
+} from './browser-evidence';
 import { testEnv } from './env';
+import { confirmBrowserProcessImage, rosettaImageLabel } from './browser-process-image';
 
 const engines = { chromium, firefox, webkit };
 const launchTimeout = 30_000;
@@ -83,14 +89,15 @@ function linuxPackage(executable: string, expected: string): string {
 
 type Identity = Pick<BrowserEvidence, 'product' | 'browserVersion' | 'build'> & { executable: string };
 
-function brandedIdentity(id: 'chrome' | 'edge' | 'yandex', executable: string): Identity {
-  const brands = {
-    chrome: { product: 'Google Chrome', linux: '/opt/google/chrome/chrome', package: 'google-chrome-stable',
-      mac: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', bundleId: 'com.google.Chrome' },
-    edge: { product: 'Microsoft Edge', linux: '/opt/microsoft/msedge/msedge', package: 'microsoft-edge-stable',
-      mac: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', bundleId: 'com.microsoft.edgemac' },
-    yandex: { product: 'Yandex Browser', linux: '/opt/yandex/browser/yandex_browser', package: 'yandex-browser-stable' },
-  } as const;
+const brands = {
+  chrome: { product: 'Google Chrome', linux: '/opt/google/chrome/chrome', package: 'google-chrome-stable',
+    mac: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', bundleId: 'com.google.Chrome' },
+  edge: { product: 'Microsoft Edge', linux: '/opt/microsoft/msedge/msedge', package: 'microsoft-edge-stable',
+    mac: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', bundleId: 'com.microsoft.edgemac' },
+  yandex: { product: 'Yandex Browser', linux: '/opt/yandex/browser/yandex_browser', package: 'yandex-browser-stable' },
+} as const;
+
+function brandedIdentity(id: keyof typeof brands, executable: string): Identity {
   const brand = brands[id];
   const wrongBrand = () => new ProbeProblem('Исполняемый файл не подтвердил принадлежность выбранному браузеру.');
   if (process.platform === 'darwin') {
@@ -135,6 +142,93 @@ function processIdentity(profile: BrowserProfile, executable: string, version: s
   const product = { chromium: 'Playwright Chromium Headless Shell', firefox: 'Playwright Firefox', webkit: 'Playwright WebKit' }[id];
   return { product, browserVersion: version, build: prefix + actual.revision,
     executable: relative(join(actual.root, prefix + actual.revision), executable) };
+}
+
+export type TranslatedAttemptProcess = {
+  osImage: typeof rosettaImageLabel;
+  launchPid: number;
+  engineVersion: string;
+};
+
+const inspectBrand = promisify(execFile);
+const brandInspectionOptions = { timeout: 650, maxBuffer: 4_096, killSignal: 'SIGKILL' as const,
+  env: { LC_ALL: 'C', PATH: '/usr/bin:/bin' } };
+
+async function inspectActualBrand(id: keyof typeof brands, executable: string) {
+  const brand = brands[id];
+  let version: string;
+  if (process.platform === 'darwin' && id !== 'yandex') {
+    const packageInfo = join(dirname(dirname(executable)), 'Info.plist');
+    const fields = await Promise.all(['CFBundleIdentifier', 'CFBundleExecutable', 'CFBundleShortVersionString'].map(field =>
+      inspectBrand('/usr/bin/plutil', ['-extract', field, 'raw', '-o', '-', packageInfo], brandInspectionOptions)));
+    if (fields[0].stdout.trim() !== brands[id].bundleId || fields[1].stdout.trim() !== basename(executable)) return;
+    version = fields[2].stdout.trim();
+  } else if (process.platform === 'linux') {
+    const [ownership, installed] = await Promise.all([
+      inspectBrand('/usr/bin/dpkg-query', ['-S', executable], brandInspectionOptions),
+      inspectBrand('/usr/bin/dpkg-query', ['-W', '--showformat=${Version}', brand.package], brandInspectionOptions),
+    ]);
+    if (!ownership.stdout.split('\n').includes(`${brand.package}: ${executable}`)) return;
+    version = installed.stdout.trim().split('-')[0];
+  } else return;
+  return { product: brand.product, browserVersion: normalizedVersion(version) };
+}
+
+export async function resolveManagedAttemptImage(registered: string, id: 'chromium' | 'firefox' | 'webkit',
+  expected: NonNullable<ReturnType<typeof attemptBrowserIdentity>>,
+): Promise<{ image: string; launcher?: string } | undefined> {
+  if (!isAbsolute(registered) || !expected.build) return;
+  // Read the expected cache and revision from the registry path before following any links.
+  const installation = browserInstall(registered, id + '-');
+  if (!installation || `${id}-${installation.revision}` !== (id === 'chromium' ? 'chromium-1248' : expected.build)) return;
+  try {
+    const cache = await realpath(installation.root);
+    const build = join(cache, expected.build);
+    const image = join(build, expected.image);
+    if (await realpath(build) !== build || await realpath(image) !== image) return;
+    if (id === 'webkit') {
+      const launcher = join(build, 'pw_run.sh');
+      if (await realpath(registered) !== launcher) return;
+      return { image, launcher };
+    }
+    if (!expected.build.startsWith('chromium_headless_shell-') && await realpath(registered) !== image) return;
+    return { image };
+  } catch { return undefined; }
+}
+
+async function attemptImage(profile: BrowserProfile, expected: NonNullable<ReturnType<typeof attemptBrowserIdentity>>) {
+  const { id } = profile;
+  if (id === 'chrome' || id === 'edge' || id === 'yandex') {
+    const image = process.platform === 'linux' ? brands[id].linux : id === 'yandex' ? undefined : brands[id].mac;
+    if (!image || await realpath(image) !== image || (id === 'yandex' && profile.executablePath !== image)) return;
+    return { image };
+  }
+  return resolveManagedAttemptImage(engines[profile.engine].executablePath(), id, expected);
+}
+
+export async function observeAttemptBrowser(
+  profile: BrowserProfile, role: AttemptProcessRole, version: string,
+  launch: Pick<ChildProcess, 'pid' | 'spawnfile' | 'exitCode' | 'signalCode'>,
+): Promise<VerifiedAttemptProcess | TranslatedAttemptProcess | undefined> {
+  const launchPid = launch.pid;
+  const active = () => launch.pid === launchPid && launch.exitCode === null && launch.signalCode === null;
+  if (!launchPid || !active()) return;
+  const engineVersion = normalizedVersion(version);
+  const { id } = profile;
+  const identity = attemptBrowserIdentity(id, role, process.platform, process.arch);
+  const expected = identity && await attemptImage(profile, identity);
+  if (!identity || !expected || !isAbsolute(launch.spawnfile) || await realpath(launch.spawnfile) !== (expected.launcher ?? expected.image)) return;
+  let brand: Awaited<ReturnType<typeof inspectActualBrand>>;
+  const live = await confirmBrowserProcessImage(launchPid, [expected.image], Boolean(expected.launcher), undefined,
+    id === 'chrome' || id === 'edge' || id === 'yandex' ? async process => { brand = await inspectActualBrand(id, process.image); } : undefined);
+  if (!live || !active()) return;
+  if ('emulator' in live) return { osImage: live.emulator, launchPid, engineVersion };
+  if ((identity.versionSource === 'bundle' || identity.versionSource === 'package') && !brand) return;
+  const observed = {
+    ...identity, actualBrowser: id, launchPid, browserPid: live.process.pid,
+    browserVersion: brand?.browserVersion ?? engineVersion, engineVersion,
+  };
+  if (matchesAttemptBrowserIdentity(observed, id, role, process.platform, process.arch)) return observed;
 }
 
 async function stopServer(server: BrowserServer): Promise<boolean> {

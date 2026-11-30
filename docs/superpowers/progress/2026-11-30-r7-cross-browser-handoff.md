@@ -13,19 +13,19 @@
 
 | Поле | Факт |
 |---|---|
-| Этап | T6 gate принят независимо, готов к scoped commit. Затем T7A; остальные партии и продуктовая приёмка T5 открыты |
+| Этап | T6 gate закоммичен 06fffff. T7A1 принят после fix round1, готов к scoped commit; остальные партии и продуктовая приёмка T5 открыты |
 | Архитектура | Согласованы TypeScript + Playwright; Chrome/Edge/Firefox/WebKit; Yandex spike; Selenium только отдельным будущим решением |
 | Репозиторий | `https://github.com/tivan-test/R7-Autotests4.0` |
 | Исходная ветка | `coverage/web-pc-campaign` |
 | Прочитанный HEAD | `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247` |
 | Локальный checkout | `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/web-pc-01` |
 | Ветка реализации | `feat/cross-browser-playwright` |
-| Коммит реализации | HEAD `ad2ed86d335fc9b05cad00348b0542ea8a828feb`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86 |
-| Незакоммиченные изменения | После коммита ad2ed86 tracked tree был чист. Контроллер обновляет plan/handoff, единственный source writer T6 — `/root/t6_yandex_implementation`. 429 прежних untracked записей сохраняются |
+| Коммит реализации | HEAD `06fffff0e3dfc23f76abc45f3764c8cc86acaba6`; T0 4a2915e; T1 1bc2e12; T2 26e845b; T3 f4fe7a4; T4 source80a2069/evidence07db067; T5 CLIP-INVITE17f679f, Native c031e10, Media446eab6, Clipboard529e7bf, Officec5297e7, Reactionsad2ed86; T6 06fffff |
+| Незакоммиченные изменения | T7A1: 12 frozen source путей (6 tracked + 6 new), full3177c087… относительно 06fffff. Контроллер обновляет plan/handoff. 429 прежних untracked записей сохраняются |
 | Продуктовые прогоны этой работы | Не выполнялись |
 | Изменения Juxt этой работы | Не выполнялись |
 | Независимое ревью реализации | T0–T4 и все перечисленные закоммиченные партии T5 приняты. Открытых Critical/Important этих партий нет; Minor — в `final-review-queue.md` |
-| Следующий точный шаг | Scoped commit T6: сверить 18 source hashes с task-6-controller-manifest-fix2.json; добавить только их и reviews/plan/handoff. Затем GO T7A после проверки task-7a-implementation-scope.md; база пока ad2ed86 |
+| Следующий точный шаг | Scoped commit 12 source + reviews/plan/handoff после сверки task-7a1-controller-manifest-fix1.json. Оба независимых gate приняты. Затем GO T7A2 по task-7a2-implementation-scope.md с учётом lossless UTF-8 probe; исходники A2 пока не менялись |
 | Блокеры выполнения | Эксклюзивность П1/П2/П3 не подтверждена; WebKit Linux не открывает native chooser; drawing SDK/DOM identity не подтверждены; для продуктового запуска нужен образ с актуальным кодом. Принуждение Chromium в 9 media specs исправлено в 446eab6 |
 
 Не переносить старый гибридный дизайн из `outputs/r7-cross-browser-design.md`: он заменён текущей спецификацией. Не считать исторические Chrome/Safari галочки подтверждением branded Chrome/real Safari. Не принимать исторические числа кейсов за текущий каталог.
@@ -45,8 +45,8 @@
 | T5 Clipboard message/description | source accepted; product blocked | accepted round3 | accepted round3 | `529e7bf`; последняя регрессия 16/16; 8 product not-run |
 | T5 Office Word/Slides | source accepted; product blocked | accepted round1 | accepted, EOF round2 | `c5297e7`; 12/12 contracts; 12 product not-run |
 | T5 DOM-MESSAGE-REACTION | source accepted; product blocked | accepted round1 | accepted round2 | `ad2ed86`; 20/20 contracts + RG-0192 4/4 после каждого исправления; 16 product not-run |
-| T6 Яндекс spike / gate | source accepted round2; product blocked | accepted round2 | accepted round2 | BASE ad2ed86; final T6+env34/34; совместимость не установлена |
-| T7 Juxt и история результатов | read-only scope ready; source not-started | not-started | not-started | task-7-process-evidence-design.md; требуется реальная синтетическая проверка private adapter / OS image |
+| T6 Яндекс spike / gate | source committed; product blocked | accepted round2 | accepted round2 | 06fffff; final T6+env34/34; совместимость не установлена |
+| T7 Juxt и история результатов | A1 source accepted; A2 feasibility positive; B/C not-started | A1 accepted round1 | A1 accepted round1; Minor deferred | full3177c087…; fix Mac6pass/1skip; Linux6pass/1skip; neighbors38pass; Rosetta guest-main-unverified |
 | T8 Полная матрица и документация | not-started | not-started | not-started | — |
 
 Допустимые статусы: not-started, in-progress, blocked, awaiting-review, done. У T5 вести отдельную строку на каждую партию. У T6 разделять завершение исследования и подтверждение полной совместимости. `done` допускается только при выполненных условиях соответствующей задачи.
@@ -327,3 +327,39 @@ Spec round1 принят: `task-6-spec-rereview-1.md`, полный патч `55
 Следующее действие: получить отчёт round2 с RED/GREEN и full/fix-only patches; независимые узкие spec/code re-review; проверить все 18 source hashes, untracked whitespace и scoped commit. Code-review Minor о синтетическом повторе Runner перенесён в final-review-queue: доказательство живого процесса второго worker относится к T7, текущий тест не выдаётся за это доказательство.
 
 T7: контроллер прочитал `task-7-process-evidence-design.md` и принял направление version-pinned observer Playwright 1.64.1 с public per-attempt annotations. Это решение по исходникам, не проверенный runtime. Обязательны реальные изолированные blank-context проверки связи Browser → ChildProcess → OS image, Linux WebKit wrapper/ELF и native-picker additional process. При неизвестном API/образе сохранять фактический исход, но не применять галочку. `/root/t7_publication_implementation` уточняет scope только чтением; `/root/t7_process_evidence_design` готовит последовательные границы партий T7 в `task-7-batch-seams.md`. Source GO обоим не дан. Эксклюзивность аккаунтов, продуктовые прогоны и Juxt writes остаются открытыми; исторические 429 untracked не затрагивать.
+
+T6 source complete 2026-11-30T17:29:59.310889+00:00: commit06fffff0e3dfc23f76abc45f3764c8cc86acaba6, exact21paths (18 reviewedsource +3controllerdocs), full25f67c90 hashmatched; trackedclean/indexempty/429historicaluntracked. Record task-6-commit.json. Both independent spec/code rereview2 accepted; code reviewer independently3regressions/11assertions; implementation34/296 final. Spike blocked/catalog[]/allproductsnotrun/noJuxtwrites. No push/merge.
+
+T7A prep on newBASE06fffff: source-transform proposal corrected because R7Playwright worker uses Bun; Node PW_TEST_SOURCE_TRANSFORM not applicable. Sol/Astra converged on worker-config Bun.onLoad returning exact original Buffer with scoped canonicalfile witness and disabled runtime transpiler cache, noepilogue; must prove real CLI/worker/retry/warmedcache before accepting sourceproof. Process/source/revision separate; providerunknown cannot change productoutcome. Source GO pending final task-7a-implementation-scope.md.
+
+T7A1 GO original Sol high /root/t7_publication_implementation BASE06fffff. Controller read full task-7a-implementation-scope.md, approved bounded process observer/phase collector/config/native helper and exact checks; no schema/publisher/source-loader yet. Source/revision remain unknown. Need actual ordinary CLI attribution Linux/macOS core + native additionalbrowser, not just mocks; late observer cannot cross attempts. Report task-7a1-report.md then independent reviews.
+
+Parallel independent temp-only A2 feasibility probe /root/t7_process_evidence_design (Astra high): real installed Bun/PW worker, exact Buffer onLoad, retry/BOM/CRLF/cache/negative, no browsers/sourcechanges/private/SUT/Juxt. Artifacts task-7a2-loader-probe*. Separate readonly Sol /root/t5_named_stickers_scope prepares exact SM0068/SM0090 criteria/contracts for futureT5; no source or tests. One sourcewriter preserved.
+
+T7A2 feasibility report read by controller: task-7a2-loader-probe-report.md. Real macOS Bun1.4.4/PW1.64.1 stock CLI, lossless UTF8 string with original-byte roundtrip passed BOM/CRLF/Cyrillic/emoji and real retry. Worker0 observed/executed A despite disk B; worker1 observed/executed B; all3annotations correlated to spec.id/worker/retry. Nohook control same outcomes/source null. RawBuffer parsefailure retained. InvalidUTF8 and guaranteed warmed-cache cases not yet executed. No productionA2/revision proof/productpass.
+
+T7A1 Linux emulation constraint: actual c3 local browser contexts expose /proc/PID/exe=/run/rosetta/rosetta, not guestELF. Mainwriter investigates live metadata; Astra adviser read-only task-7a1-rosetta-design.md requested. Maps pathname alone insufficient; preserveunknown unless exactmain guestidentity proven. NativeMac core positive path stillindependent.
+
+T7A1 Rosetta ruling: saved Linux image/maps probes only establish trustedfile mapped in emulatorPID; main guest ELF not independently confirmed. No mapsfallback/heuristic auxv implementation in A1. Preserve guest-main-unknown for emulatedc3 and actual outcomes, do not claim verifiedbrowser. NativeMac positive + emulatedLinux honestunknown/nativehelper correlation/lifecycle remain required. NativeLinuxprovider unverified absent actualnativeLinuxrun. Defaultimage unchanged. See task-7a1-rosetta-design.md (Astra read-only).
+
+RemainingT5 read-only scope ready and read by controller: task-5-named-stickers-scope.md forSM0068/SM0090,8productnotrun. Only proposedcheckpath assertion-contracts.test.ts; existing4contracts+3new exactthumbnail/freehistoryclose/independentmessageID+Socket.IO proof, realcriteria/UUID/SHA preserved. BaselineolderChromium/Chromeonly; no newtests/source changes. Separate futureGO afteractivewriter; no T5completion claim.
+
+Rosetta bounded offline diagnostic GO to Astra adviser within authorized project scope: inspect kernel auxv PHDR/ENTRY vs translator/expectedguest ELF on exact owned Playwright PID; if translator/unreadable stop unknown, only candidatepositive permits one mappedELFdecoy control. Networknone, no private/SUT/source mounts, no privileged/global changes or production source. Artifacts task-7a1-rosetta-probe-report.md. A1 solewriter continues conservative unknown, no dependency on probe success.
+
+Rosetta diagnostic report read/accepted as limited observation: task-7a1-rosetta-probe-report.md. Exact connectedChrome PID stablebirth, kernel7.0.14-linuxkit, auxvPHDR/ENTRY/commonbias match AArch64translator; expectedx86Chrome mappings exist but bothanchorsfalse. Oneisolated c3 launch, no mounts/network/private, stderr0, ownedcontainerremoved. Stopcondition reached; no decoy/heuristics/newidentitysupport. CurrentdefaultDockeractualbrowser attemptidentity cannot be confirmed by this provider. Retain guest-main-unverified ratherthanmislabel, productpassnotestablished.
+
+A1 early native Chromium smoke GREEN: 1pass/20assertions, nativepicker1skip onmacOS; typecheckfirst0. This only proves initial context/phase/retry wiring, not fullA1acceptance. Remainingcore/negative/lifecycle checks and independentreviews pending.
+
+T7A1 verification in progress: writer reports nativeMac core+diagnosticChromium15 process observations across setup/retry verified with no pending; source/revision unknown. c3 core all5profiles explicitguest-main-unverified. Initial nativehelper container withoutinit failed existing Xvfbgroupteardown; repeated unchangedhelper with --init likeproductionpassed. Controller read final task-7a1-linux-native.log:3pass/62assertions,1filteredskip; distinct headedChromium/WebKit process keys bothguest-main-unverified. No cleanupcodeworkaround. Need finalreport/frozenpatch/independentreviews beforeacceptance.
+
+T7A1 READY sourcefrozen BASE06fffff: task-7a1-report.md read; fullpatch55048bytes/11paths SHAa2ba904cbce3fbc23c58cb0c565bc162fb7550e496d7d4928eac208ed4bbc8da, perfilehash/reverse/index verified; task-7a1-controller-manifest.json saved. FinalMac3pass1Linuxskip170assertions; exactLinuxinit4pass192; exactneighbors79pass5Mediaopt-inskip1976; type/lint/nativeList1428pass; noactiveprocesses. ActualOS-timeoutnotforced; pendingcollectornegativecovered. Original no-initteardownfailure preserved, originalcleanupunchanged.
+
+Fresh independent Astrahigh /root/t7a1_spec_review and /root/t7a1_code_review active, no sourceeditsuntilfindings. OriginalSol /root/t7_publication_implementation only readonlyA2scope on currentinterface, successfullosslessUTF8probe supplied. Nextreviews→fixloop ifImportant→scopedcommit, thenA2GO. Allproductsnotrun/noJuxtwrites/noPush.
+
+T7A1 spec review requires changes (task-7a1-spec-review.md): collector accepts arbitrary WebKit image/missingbuild asverified; looseDate.parse preserves path-bearingtimestamp and fixedabsoluteRosettaimage violatesphase safe-fieldcontract. Independent realWebKit3pass1skip66, extraMacpythonexecdenial keepssetuppassed/processunknown. Code review independently reproducedoverlappingfindings, finalreportpending installrootcheck. Sourcefrozen, originalwriterA2prepready, nofixGOuntilcombinedfindings. Controller rereadfix-loop.
+
+Scope ruling explicit forB/C: A1 may record actualYandexpackageversion differing from preflight as an identityfact; compatibility/applicability must recheck exact actualtuple with admitted/catalogrecord beforeanycheckbox (including ordinaryruns). Reviewer syntheticversion26.1→26.2 illustratesdrift. Do not treat identityverified as compatibilityverified; A1source/revisionunknown/publisherunchanged.
+
+T7A1 fix round1/5 GO originalSol after bothformalreviews read: code4Important (registryroot/revision derivedafterrealpath; incoherentidentityfields; unredactedtimestamp/spec.id; livenesscheckbeforeasyncmetadata), spec2overlap plus staticabsoluteRosettatoken. Sourcebasea2ba904c; targetedRED/GREEN/currentaffectedrealprofiles needed, thenindependentscopedrereviews. MinorOS-timeoutdirectedcoverage deferredfinalqueue. A2scope ready/read, noA2sourceGO. Cleanfixturerevision cannotbeconfirmed ifobserver/helpers importedoutside cleanroot;429historicalentries preserved.
+
+T7A1 fix1 READY/frozen: full12paths66074bytes SHA3177c087cdd23b5f3ec102a904fb427da6d0a991f17bb0b7c74bee3aff4a163f; fix7paths44621bytes SHA540df4ecfa2bc3c6e17b244947ba6836284c60aac11dbe6f83995877d5449057. Controller read appendedreport/commands/results, verified12hashes/full+fixreverse/indexempty; manifest task-7a1-controller-manifest-fix1.json. RED4fail +phase3pass1fail; finalMac6pass1Linuxskip173, Linux6pass1Macskip149, Runner/env/T6 38pass590,type0. Sharedpureidentitycontract in browser-evidence added as12thpath; sourceA2notstarted. Originalindependentreviewers resumedscopedfix1; await task-7a1-{spec,code}-rereview-1.md, thenfixifrequiredor15pathsource+docscommit. Noactivecontainers/tests.

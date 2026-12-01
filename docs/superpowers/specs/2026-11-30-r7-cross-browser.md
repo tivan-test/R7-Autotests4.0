@@ -4,7 +4,7 @@
 
 For the explicitly authorized SM-0001..SM-0009 partial publication, use the existing Chrome, Edge, Firefox and Safari columns. Safari represents Playwright WebKit engine testing by user agreement, not execution of Apple Safari. Record actual WebKit provenance in evidence and row comments. Do not recreate the deleted WebKit/Chromium columns. This replaces earlier instructions requiring separate engine columns for this publication. Preserve manual fields/IDs/UUIDs/references; update only proven results and their exact source links. The old automated publisher still needs a separately reviewed mapping update before future automatic publication.
 
-Only the 36 confirmed product pairs from operation 08e48a4d-ad46-4804-bc1c-c5e746238e1b on source 34bec4e6ff169b8aff0538d3f2beea5e98ce69bc are selected for publication now. Partial release does not close full-matrix acceptance.
+Only the 36 confirmed product pairs from operation 08e48a4d-ad46-4804-bc1c-c5e746238e1b on source 34bec4e6ff169b8aff0538d3f2beea5e98ce69bc were published in this partial release. See the publication receipt for delivery and readback. Partial release does not close full-matrix acceptance.
 
 
 Дата: 30 ноября 2026, МСК. Версия документа: 1.0.

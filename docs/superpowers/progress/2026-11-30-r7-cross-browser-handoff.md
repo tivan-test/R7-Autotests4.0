@@ -8,7 +8,7 @@ User amendment 01.12.2026: registry uses browser names only. Safari column repre
 
 Release branch: `release/cross-browser-navigation-9`. [Scope, evidence and usage](../../automation/cross-browser/navigation-9-release.md). Product code in this branch is the exact tested source; only release documentation was added. This partial release does not accept or publish unfinished PROFILE/APPEARANCE changes.
 
-Publication/readback receipt will record Git remote verification and the 9 actual registry patches after they occur. No fresh product execution is claimed by this documentation update.
+Published and read back: GitHub branch `release/cross-browser-navigation-9`, initial commit `6f14702cae53a0cc7d651d45a381c27bdee389e0`; registry 3282 updated only SM-0001..SM-0009 with 36 browser marks and exact source links. [Publication receipt](../../automation/cross-browser/navigation-9-publication.md). Work on further scenarios remains paused. No fresh product execution is claimed by this documentation update.
 
 
 Обновлено: 1 декабря 2026, 03:05 МСК (00:05 UTC). Рабочий журнал обновляется после каждого законченного шага.

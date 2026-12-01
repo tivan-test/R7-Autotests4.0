@@ -15,6 +15,7 @@ const paused = /Автоматизация кампании временно п�
 const retiredIds = [
   'SM-0039', 'SM-0042', 'SM-0043', 'SM-0090', 'RG-0118', 'RG-0122', 'RG-0126', 'RG-0131',
   'RG-0133', 'RG-0149', 'RG-0182', 'RG-0241', 'RG-0242', 'RG-0292', 'RG-0294',
+  'SM-0074',
 ];
 const retiredRegistryUuid = '49779905-3662-4c9d-8e3d-fe7430ca116e';
 const unknown = {
@@ -23,9 +24,9 @@ const unknown = {
   sourceUuid: '00000000-0000-4000-8000-000000000002',
 };
 
-test('active catalog retains setup and 341 products without the 15 retired IDs', () => {
+test('active catalog retains setup and 340 products without the 16 retired IDs', () => {
   const entries = [...manifest.tests, ...manifest.campaignTests];
-  expect(entries).toHaveLength(342);
+  expect(entries).toHaveLength(341);
   expect(entries.filter(entry => entry.role === 'setup').map(entry => entry.id)).toEqual(['SM-0000']);
   expect(revoked.map(entry => entry.id).sort()).toEqual([...retiredIds].sort());
   for (const retired of revoked) {
@@ -52,6 +53,8 @@ test('catalog rejects a revoked ID or registry UUID under a new ID', () => {
   for (const entry of [
     { ...unknown, id: 'SM-0039', role: 'smoke', file: 'tests/web-pc/smoke/SM-0039-returned.spec.ts' },
     { ...unknown, registryRowId: retiredRegistryUuid.toUpperCase() },
+    { ...unknown, id: 'SM-0074', role: 'smoke', file: 'tests/web-pc/smoke/SM-0074-returned.spec.ts' },
+    { ...unknown, registryRowId: '7b00eff0-2088-4c88-a5b9-f9e6ad6bf6ef' },
   ]) {
     const catalog = structuredClone(manifest);
     catalog.campaignTests = [entry];

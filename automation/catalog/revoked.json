@@ -133,5 +133,15 @@
     "sourceUuid": "73c81fb2-939e-4f3e-9ae8-f26d1c28418e",
     "registryRowId": "4c7d1a8d-aa93-453e-b117-b6addd087ad6",
     "sourceHeaderUuid": "73c81fb2-939e-4f3e-9ae8-f26d1c28418e"
+  },
+  {
+    "id": "SM-0074",
+    "role": "smoke",
+    "file": "tests/web-pc/smoke/SM-0074-subscriber-channel-preview.spec.ts",
+    "sourceSha256": "f300c89cacfdc8f77e89408b11d263bbc68cd61b3580761305717c92277052b4",
+    "sourceUuid": "901dddaf-3a81-498d-8e27-08db36bbe256",
+    "registryRowId": "7b00eff0-2088-4c88-a5b9-f9e6ad6bf6ef",
+    "sourceHeaderUuid": "901dddaf-3a81-498d-8e27-08db36bbe256",
+    "reason": "Удалён по решению пользователя: автотест не работает. Дальнейший разбор прекращён."
   }
 ]

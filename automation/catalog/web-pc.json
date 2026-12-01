@@ -1867,7 +1867,7 @@
       "id": "SM-0121",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0121-quote-peer-question.spec.ts",
-      "sourceSha256": "8389037177a5c72e1a5879e85fdbe74ff7fe5c0fc75a98d504c24d2426b65fc6",
+      "sourceSha256": "745301f68f5f2f3158c8e20fdbf328977636a15f989e4fac339361ee31c62af2",
       "sourceUuid": "0f8241b4-d11c-48dc-b599-885fc2d385ce",
       "registryRowId": "c3767f4b-97c4-41f3-b590-02afe38c98f2"
     },
@@ -1883,7 +1883,7 @@
       "id": "RG-0194",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0194-cancel-own-message-deletion.spec.ts",
-      "sourceSha256": "84d9f95dce72a941aa49eb31f1dc2dc9564f811fd44b0fa54c4d65bdd63c7760",
+      "sourceSha256": "a81d60a3152aee8e3fbf78dbba0332079466a3c1157db565c46b1286625f1282",
       "sourceUuid": "be90687c-e331-4e4e-89de-a42d6758f2c8",
       "registryRowId": "e979e4bd-7994-4ec8-bd28-5be0e9744de5"
     },
@@ -1979,7 +1979,7 @@
       "id": "RG-0200",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0200-peer-sees-message-after-cancel.spec.ts",
-      "sourceSha256": "e9125a476c8110ba014bb2b275f11cd3da781c2536900be8922e2d9507c20e28",
+      "sourceSha256": "92f08e18e3c8dcfe2ebe3b2e63f3aecca04860222f8cacdcc7c1d16027c53503",
       "sourceUuid": "e842e614-6a06-4240-9b88-11a153d269e5",
       "registryRowId": "7650f9de-6563-4dc5-8cc0-7e93f18fd867"
     },

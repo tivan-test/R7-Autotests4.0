@@ -65,6 +65,8 @@ export function ownedGroup(page: Page, options: GroupOptions) {
       if (options.hands === undefined && options.hide !== undefined) await setOption(wizard.form, 'Скрыть участников без видео и аудио', options.hide);
       for (const label of ['Внешняя ссылка', 'Добавочный номер']) {
         const setting = wizard.form.getByLabel(label, { exact: true });
+        // Добавочный номер доступен не во всех конфигурациях; этой группе он не нужен.
+        if (label === 'Добавочный номер' && await setting.count() === 0) continue;
         if (await setting.isChecked()) await wizard.form.getByText(label, { exact: true }).click();
         await expect(setting).not.toBeChecked();
       }

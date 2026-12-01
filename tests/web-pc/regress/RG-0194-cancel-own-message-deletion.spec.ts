@@ -4,15 +4,18 @@ import { expect, test } from '@playwright/test';
 import { withTestGroup } from '../fixtures/group-notifications/group-management';
 import { sendGroupText } from '../fixtures/group-notifications/revisions/8f876a6d38188441/rendered-group-search';
 import { groupMessage } from '../fixtures/group-messages/rendered-group-message';
+import { observeOwnSends } from '../fixtures/chat-map/confirmed-message';
 
 test('RG-0194 Отменить удаление и увидеть своё сообщение в истории П1', {
   tag: ['@regress', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
-  await withTestGroup(browser, page, testInfo, async peer => {
+  const confirmedSend = observeOwnSends(page);
+  await withTestGroup(browser, page, testInfo, async () => {
     const text = 'TEST_Сохранить_' + crypto.randomUUID();
-    await sendGroupText(page, text);
-    await expect(groupMessage(peer, text).row).toBeVisible();
+    let messageId = '';
+    await confirmedSend(() => sendGroupText(page, text), id => { messageId = id; });
     const msg = groupMessage(page, text);
+    await expect(msg.row).toHaveAttribute('id', messageId);
     await msg.row.getByTestId('message-bubble').click({button:'right'});
     await msg.menu.getByTestId('context-menu-item').and(page.locator('[data-option="delete"]')).click();
     const modal = page.getByTestId('modal').filter({ has: page.getByTestId('modal-header').filter({ hasText: /удален|удалить/i }) });

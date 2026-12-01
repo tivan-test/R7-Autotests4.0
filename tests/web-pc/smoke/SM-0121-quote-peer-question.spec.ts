@@ -7,22 +7,28 @@ import { sendGroupText } from '../fixtures/group-notifications/revisions/8f876a6
 import { participantName } from '../fixtures/calls-and-stickers/call';
 import { openGroup } from '../fixtures/conferences/group';
 import { groupMessage } from '../fixtures/group-messages/rendered-group-message';
+import { observeOwnSends } from '../fixtures/chat-map/confirmed-message';
 
 test('SM-0121 Отправить ответ и проверить цитату в истории', {
   tag: ['@smoke', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
+  const confirmedQuestion = observeOwnSends(page);
   await withTestGroup(browser, page, testInfo, async (peer, name) => {
     const suffix = crypto.randomUUID();
     const question = 'TEST_Вопрос_' + suffix;
     const answer = 'TEST_Ответ_' + suffix;
-    await sendGroupText(page, question);
+    await confirmedQuestion(() => sendGroupText(page, question), () => {});
+    const confirmedAnswer = observeOwnSends(peer);
+    await peer.goto('/chats');
+    await openGroup(peer, name);
     const msg = groupMessage(peer, question);
-    await msg.openMenu();
+    await msg.row.getByTestId('message-bubble').click({ button: 'right' });
     await msg.option('Ответить').click();
     const previews = peer.getByTestId('chat-main').getByText(question,{exact:true}).filter({visible:true});
     await expect.poll(() => previews.evaluateAll(nodes => nodes.some(node =>
       node.closest('[class^="replyAttachment__"]') !== null))).toBe(true);
-    await test.step('1. Отправить от П2 ответ TEST_Ответ.', () => sendGroupText(peer, answer));
+    await test.step('1. Отправить от П2 ответ TEST_Ответ.', () =>
+      confirmedAnswer(() => sendGroupText(peer, answer), () => {}));
     await test.step('2. На П1 открыть эту группу.', async () => {
       await page.goto('/chats');
       await openGroup(page, name);

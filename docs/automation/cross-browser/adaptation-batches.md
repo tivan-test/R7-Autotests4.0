@@ -40,7 +40,7 @@
 | [CALL-REACTIONS](#call-reactions) | 6 | pass, 4 Linux media worker profiles для 4 ID | not-run (24 пары) | media source accepted for 4 ID; 2 ID вне партии |
 | [PARTICIPANTS-ACCESS](#participants-access) | 9 | not-run | not-run | not-assigned |
 | [PARTICIPANTS-EXPIRY](#participants-expiry) | 1 | not-run | not-run | not-assigned |
-| [DOM-NAV](#dom-nav) | 9 | not-run | not-run | not-assigned |
+| [DOM-NAV](#dom-nav) | 9 | pass, 200 contracts / 4 profiles | not-run (36 pairs) | source accepted after fix1; product open |
 | [DOM-PROFILE](#dom-profile) | 8 | not-run | not-run | not-assigned |
 | [DOM-APPEARANCE](#dom-appearance) | 9 | not-run | not-run | not-assigned |
 | [DOM-FAVORITE-SMOKE](#dom-favorite-smoke) | 5 | not-run | not-run | not-assigned |
@@ -470,7 +470,11 @@ RG-0066–RG-0068, RG-0118, RG-0136, RG-0137 и RG-0140–RG-0142 подключ
 
 Inline локаторы основных разделов/диалогов. Независимые видимые заголовки и ожидаемый route. Удалить целевой tab/action либо показать скрытый/чужой panel — reject. Вернуть штатную навигацию и ожидаемый UI. Для SM-0007 отдельно проверить наблюдавшийся исторически скрытый dialer и запись актуальной причины, если повторится.
 
-Служебные проверки — Соседний [automation/checks/current-dialogs.test.ts](../../../automation/checks/current-dialogs.test.ts). Специальных checks для этих inline сценариев нет.
+Служебные проверки — [dom-navigation-contracts.test.ts](../../../automation/checks/dom-navigation-contracts.test.ts) через исходные зарегистрированные specs и отдельный stock Playwright config. Явный opt-in `R7_TEST_DOM_NAVIGATION=1 R7_NO_DOTENV=1 bun --no-env-file test ./automation/checks/dom-navigation-contracts.test.ts` исполняет все четыре профиля. Без opt-in 200 проверок пропускаются и не подтверждают переносимость.
+
+Приняты 200 контрактов: 36 положительных, 148 ожидаемых отказов сценария и 16 отказов обвязки при неправильной причине или сбое renderer. Каталог7/typecheck/lint прошли. Независимые spec/code-review после fix1 закрыли четыре Important, полный source patch `6ffa2e9a…`. Подробности и полные ревью — [reviews.md](reviews.md). В SM-0001/2/3 проверяются точные pathname, сообщения привязаны к области переписки, меню — к sidebar, SM-0007 требует десять различных видимых цифровых контролов, SM-0008 — исчезновение исходного окна и содержимого. SM-0005/6/9 прошли контракты без изменения исходников.
+
+Все 36 продуктовых пар ещё требуют прогона принятой сборки. В отдельном наблюдении Chrome у П1 dialer отключён; скрытая разметка подтверждает селектор, но не прохождение сценария. Ранний SM-0001 на2c не закрывает усиленный критерий. [Частичная приёмка](acceptance.md).
 
 Продуктовая команда — `./run-tests --ids SM-0001,SM-0002,SM-0003,SM-0004,SM-0005,SM-0006,SM-0007,SM-0008,SM-0009 --browsers all --local`.
 

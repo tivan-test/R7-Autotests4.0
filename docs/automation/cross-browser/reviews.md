@@ -1953,3 +1953,176 @@ BASE2c7eb4c; full patch af3a3321ff98c706eea8b3a0ac2b6ade86c0a4793f0313fd9122010c
 
 
 Controller disposition of cross-task verification: archive projection/time normalization/current target and N x4 acceptance are explicit remaining consumer/acceptance obligations, not supplied by this pure function. Scope preserved in task-8-coverage-projection-preflight.md. Minor log title placeholders remain queued for that next test edit.
+
+
+## Canonical native first product: independent fact review
+
+Controller read full canonical audit/build and exact first-product report, separately matched image/receipt/manifest/tree and originalresult safe fields/hash. Source2c7eb4c, operation905ecaa5-a6b8-4016-be56-d605edc910a9. This records runtime integration and historical outcomes, not manual DOM-NAV acceptance or laterrevision coverage.
+
+# T8. Независимая сверка первого продуктового прогона N3
+
+**Вердикт — факты локального прогона подтверждены. Блокирующих расхождений в отчёте нет.** Для операции `905ecaa5-a6b8-4016-be56-d605edc910a9` на `2c7eb4cc5698553f7aec4464326e63a39f81ef69` подтверждены четыре первые попытки подготовки `SM-0000` и четыре первые продуктовые попытки `SM-0001`. Каждая пара имеет `passed` и `evidenceApplicable: true` по строгому классификатору этой редакции. Проверяемый запуск шёл с `2026-11-30T23:51:41.965Z` до `2026-11-30T23:52:45.508Z`. Сохранённые данные подтверждают выполнение цепочки canonical native Runner на данном commit и восьми парах. [Отчёт](task-8-native-first-product-report.md) · [Квитанция](task-8-native-first-product-receipt.json)
+
+**Блокирующее ограничение для приёмки DOM-NAV.** В точном Git blob `SM-0001-chats-section.spec.ts:22` выражение `/\/chats(?:[/?#]|$)/` принимает полный URL с `/calls?next=/chats`, у которого pathname равен `/calls`. Проверил совпадение выражения из Git независимо, без запуска браузера. Это недостаток критерия, а фактический конечный pathname исторических попыток из сохранённых данных не установлен. Отчёт и квитанция явно ограничивают вывод исполнением Runner. Ручная приёмка DOM-NAV, доказательство прохождения усиленного критерия и покрытие будущей редакции остаются открыты. [Отчёт с ограничением](task-8-native-first-product-report.md)
+
+## Сверка результата
+
+| Профиль A1 | Версия, канал или build | `SM-0000`, launcher / browser PID | `SM-0001`, launcher / browser PID |
+| --- | --- | --- | --- |
+| Google Chrome | `159.0.8154.34`, `chrome` | `61718 / 61718` | `61740 / 61740` |
+| Microsoft Edge | `158.0.4370.45`, `msedge` | `61767 / 61767` | `61817 / 61817` |
+| Playwright Firefox | `157.0`, `firefox-1555` | `61872 / 61872` | `62070 / 62070` |
+| Playwright WebKit | `27.2`, `webkit-2370` | `62083 / 62089` | `62119 / 62125` |
+
+- `plan.json`, итоговый `result.json`, агрегат `playwright.json` и восемь `phases/*.json` согласованы по набору пар. По фазовым результатам и агрегату у каждой пары ровно одна прошедшая попытка. Ключ попытки в итоговом результате совпал с фазовым фактом по operation, phase, project, test ID, worker index и `retry: 0`. У каждой пары один проверенный процесс роли `worker`, фактический профиль совпадает с запрошенным. В агрегате 8 expected, 0 unexpected, flaky и skipped. Операция завершилась без сигнала с exit 0 по host, Runner и Playwright. [Полная сводка и пути к оригиналам](task-8-native-first-product-receipt.json)
+- Итоговый header содержит `sealed: true` и `launchRef: abf3e007-37fe-4722-a7a5-623d0acb2ffd`. Header согласован с build по commit, tree, image, project/deps/lock/Bun digests и платформе. Для восьми записей `nativeExecution.inputs` скоуп совпал с сохранённым планом и допуском. У каждой попытки итоговые `revision.candidate` и `revision.confirmed` равны полному commit N3, а `source` содержит `verified`, `immutable-native-image`, общий launchRef и оба SHA исходника. SHA рассчитаны независимо из Git blobs и совпали с project manifest образа, catalog и header. Подготовка — `6326968dac1d0254f8365e72020e1c70dd5d7782369982269effb3d3f0b7aac0`. Продукт — `506ab0ed47bbfaf9a5569287b005351e4400a6ecd7e124dd69ce082b026ce516`. [Каноническая сборка](task-8-native-canonical-build.md) · [Аудит входов](task-8-native-canonical-audit.md)
+- Восемь фазовых файлов содержат предварительные `source.status: unknown` и `revision.confirmed: null` при тех же ключах и A1. Это соответствует порядку записи в точном `automation/runner/run.ts` на строках 361–363 и 455–468. Runner сохраняет фазовый файл, затем получает seal и обновляет сопоставленные факты к моменту записи `result.json`. Для подтверждения происхождения используется итоговый результат.
+- Продуктовая команда в `product-start.json` содержит `--local`. Native v2 reader принял `publicationState: local`, `published: false`, `docId: 0`, пустой `journal` и ноль unmatched. В сохранённом дереве операции отсутствует квитанция публикации. Вывод о локальном завершении опирается на артефакты этой операции. Текущее внешнее состояние Juxt вне скоупа.
+- Исторические `list.exit` и `check-env.exit` содержат `0`. Пересчёт строк `list.log` дал 4 setup и по 356 продуктовых записей на профиль, всего 1 428 в 357 файлах. `check-env.log` подтвердил доступность четырёх профилей и приведённые версии. `product-live.json` и `product-cleanup.json` зафиксировали подключение образа, PID host и координатора и освобождение lock операции. На момент проверки PID этой операции, её подключение и временный каталог отсутствовали. Этот вывод относится только к сохранённым идентификаторам операции. [Квитанция диагностики и очистки](task-8-native-first-product-receipt.json)
+
+## Сохранность и команды проверки
+
+Оригиналы лежат в `/Users/t1/R7/R7-Autotests4.0/private/runs/run/2026-11-30T23-51-41-965Z_905ecaa5-a6b8-4016-be56-d605edc910a9`. Исторические логи лежат в `/Users/t1/R7/R7-Autotests4.0/private/t8-native-first-product.o40ZrwcM`. Инвентарь, размер и SHA-256 **29 файлов операции и 11 файлов исторических логов** совпали с квитанцией. У каталога логов режим `0700`, у каждого файла `0600`. Проверенная квитанция имеет SHA-256 `bb0435dee2dcc53342793c011cd083ca8a877616674df27e0b765d5ee2b7e8da`.
+
+| Артефакт | Пересчитанный SHA-256 |
+| --- | --- |
+| `result.json` | `12bd2d8cf0bc4179198d5f22d4e3a74995e8c2424e5a356faeb3e129e4e263ac` |
+| `plan.json` | `a41b11ed89d58a1d4cbd5acc912a666365fc8b2e4d5f84263731511cbe7f2c8f` |
+| `playwright.json` | `dfafd281bdf953729950adc5976a8e371261f409168925e802eb696909258ae1` |
+| `report.md` | `1ca18e1fd5738180777fda088ac45a17ecfdedadcee6c835c386725cd18dd721` |
+| `report.html` | `89c302c5a8bc94bbd888d8ec058a211e8c0b113915e250286966c6878821a949` |
+
+- `/usr/bin/git rev-parse "$revision^{tree}"`, `/usr/bin/git show "$revision:$file"` и `/usr/bin/git archive --format=tar "$revision"` использованы для tree, обоих контрольных blobs и точного архива reader. Tree `87232648c1ba654d015e3a0ea32a9f7ec227812c` и archive SHA `947cbbfbb2cd09051f2c512a211ad53ebf9c77886984861b150b9b02b766dbf4` совпали с квитанцией сборки.
+- `/usr/bin/python3 -IB -` с `hashlib.sha256`, `pathlib` и `json` использован для инвентаризации, привязок пар, размеров и SHA артефактов. Пересчитаны SHA `image.dmg`, `build.json`, `manifest.json`, `launch-admissions.json` и канонические SHA разделов `project`, `deps`, `payload` как JSON с сортированными ключами, ASCII и разделителями `(",", ":")` без пробелов. Все совпали. В допуске одна запись с восьмью парами.
+- Временный архив Git использован для независимого `readSavedResult(bytes, 'publication')` и повторного `classifyPair` для каждой из восьми пар. Команда `bun --no-install --no-env-file --config="$scratch/automation/native/bunfig.toml" "$scratch/fact-reader.ts" "$run/result.json"` запущена на проверенном Bun SHA из сборки с отдельными `HOME` и `TMPDIR`, `R7_NO_DOTENV=1` и `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`. Девять контрольных файлов локальных Playwright и dotenv совпали с frozen manifest. Reader завершился с exit 0, вернул тот же объект bytes. Повторное чтение с диска и хеш файла после reader совпали. В этом вызове `publication` — режим строгого чтения.
+- `/bin/ps -p <PID операции> -o pid=` и `/usr/bin/hdiutil info -plist` проверены по PID, образу и mount path из квитанции. Дополнительный product, browser и операции публикации для этого ревью не запускались.
+
+
+
+## T5 DOM-NAV initial independent gates: fixes required
+
+BASE6dde90e, source14cb33b33df645407407d21acfa0e0500b547b39c91c18c44f6132768ad63d46. Initial176contract passes are insufficient for source acceptance: four unique Important topics below. Controller read full reports, checked affected owners, reread fix-loop and resumed original writer for round1/5; no commit/acceptance yet.
+
+
+### task-5-dom-navigation-spec-review.md
+
+### Spec compliance
+
+❌ **Needs fixes.** SM-0007 принимает панель с одной цифровой клавишей, SM-0008 принимает оставшееся открытым окно. Оба нарушения авторских ожиданий воспроизведены запуском исходных specs через stock Playwright на двух новых loopback-страницах Chrome.
+
+Проверен пакет на базе `6dde90e21c85df40de397cd7bf4e0b99b45dc741`. SHA-256 исходного patch совпадает с `14cb33b33df645407407d21acfa0e0500b547b39c91c18c44f6132768ad63d46`. Девять файлов включают шесть изменённых specs, два владельца контрактов и каталог. В каталоге изменены только шесть `sourceSha256`. ID, обе связи UUID и авторские поля девяти кейсов сохранены. Для каждого требуется один П1, исходное ручное предусловие «нет» сохраняется. [Срез](task-5-dom-navigation-review-package.md#L6) · [Связи и критерии](task-5-dom-shell-scope.md#L9)
+
+### Сильные стороны
+
+- SM-0001–0003 проверяют ручную последовательность кликов и точный pathname. Для «Чатов» и «Контактов» подсказка привязана к области переписки. SM-0004 ищет три названия именно внутри раскрытого меню. Проверки отклоняют ошибочный путь в query и посторонний текст на странице. [Specs](task-5-dom-navigation-review-package.md#L64) · [Причины отклонений](task-5-dom-navigation-review-package.md#L530)
+- Для неизменённых SM-0005, 0006, 0009 обвязка вызывает исходные specs. Она по отдельности проверяет оба возврата логотипом, ввод и очистку, открытие и закрытие меню через его подложку. Общие specs работают с Page и Locator. Сервер моделирует интерфейс, продуктовые результаты через API не создаются. [Вызов CLI](task-5-dom-navigation-review-package.md#L272) · [Кейсы](task-5-dom-navigation-review-package.md#L556) · [Подложка](task-5-dom-navigation-review-package.md#L491)
+- Stock Playwright выбирает конкретный файл и профиль. В отрицательном исходе проверяются фактический статус, exit, количество результатов и предшествующих шагов, номер шага с единственной ошибкой, файл и сообщение. Итоговые логи дают 44 успешных контракта на каждый профиль, в сумме 36 положительных и 140 ожидаемых отказов. Проверены коммерческие каналы Chrome и Edge, Firefox и Playwright WebKit. Каталог прошёл 7 точных проверок, отчёт содержит успешные typecheck и lint. Аудит зафиксировал выход 176 браузерных PID и отсутствие временных директорий. [Проверка результата](task-5-dom-navigation-review-package.md#L305) · [Идентичность и очистка](task-5-dom-navigation-cleanup.json#L2) · [Каталог](task-5-dom-navigation-catalog-exact.log#L12) · [Статические проверки](task-5-dom-navigation-report.md#L81)
+
+### Замечания
+
+**Critical** — отсутствуют.
+
+**Important**
+
+1. `tests/web-pc/smoke/SM-0007-dialer-panel.spec.ts:25`. Поиск каждой цифры отдельно допускает совпадение всех десяти поисков на одном и том же `li.js-dialer-button`. Для точечной проверки в обычной закрытой панели размещён единственный такой `li` с десятью видимыми соседними `span`, содержащими точные подписи от 0 до 9. Рабочий значок открывал панель с ожидаемой подсказкой. Зарегистрированный SM-0007 в проекте chrome вернул `passed, exit 0, expected 1, skipped 0`. Инвариант должен связывать цифры с десятью различными наблюдаемыми элементами клавиш. Например, после существующих проверок видимости проверить число различных узлов в объединении десяти локаторов. Добавить отрицательный вариант со всеми подписями на одной клавише. Для этого достаточно наблюдаемого класса, поведение при нажатии цифры и роль button в ручной критерий не входят. [Срез](task-5-dom-navigation-review-package.md#L187) · [Имеющиеся мутации](task-5-dom-navigation-review-package.md#L450) · [Ручная строка](task-5-dom-shell-scope.md#L17)
+2. `tests/web-pc/smoke/SM-0008-group-creation-window.spec.ts:33`. После отмены единственная проверка зависит от сохранения класса `.popup--group-settings`; прежние независимые проверки видимого заголовка и поля удалены. В точечной проверке «СОЗДАТЬ» открывала обычную форму, а «ОТМЕНИТЬ» снимала только этот класс с видимого `div.popup`. Окно, заголовок «Создание группы», поле и кнопка отмены оставались на экране. Зарегистрированный SM-0008 в chrome вернул `passed, exit 0, expected 1, skipped 0`. Сохранить привязку действий к окну и при закрытии дополнительно проверять исчезновение его содержимого через независимые от исчезающего класса признаки. Добавить воспроизведённую мутацию к контракту. [Удалённые и новые проверки](task-5-dom-navigation-review-package.md#L224) · [Мутация отмены в текущем контракте](task-5-dom-navigation-review-package.md#L485)
+
+Обе точечные проверки выполняли исключительно однажды соответствующий исходный spec с `--config automation/checks/fixtures/dom-navigation.playwright.config.ts --project=chrome`, без setup и с пустой сессией. Каждая использовала отдельный сервер на 127.0.0.1 и временный outputDir. Серверы остановлены и директории удалены. Существующий набор из 176 контрактов повторно не запускался.
+
+**Minor** — отдельных замечаний нет.
+
+### Что нельзя подтвердить по срезу
+
+- Все **36 продуктовых пар SM-0001–SM-0009** на этой редакции имеют статус **not-run**. Ранний SM-0001 на `2c7eb4cc5698553f7aec4464326e63a39f81ef69` подтверждает работу инфраструктуры. Засчитывать в продуктовую матрицу можно только исполненные успешные пары подходящей редакции. Исходы blocked, skipped, not-run и interrupted остаются отдельными. [Порядок приёмки](task-5-dom-shell-scope.md#L42) · [Результат раннего запуска](task-8-native-first-product-report.md)
+- В отдельном наблюдении Chrome у П1 значок набора номера отключён. Видны структурные данные скрытой панели, включая `li.js-dialer-button` и вложенные подписи. Открытая панель на стенде и обработка перекрытия SM-0009 на каждом продуктовом профиле остаются предметом будущего прогона. Успех синтетического WebKit не подтверждает Safari, отдельный Chromium не подтверждает Chrome. [Наблюдения](task-5-dom-navigation-observation.md#L7) · [Профили](task-5-dom-navigation-cleanup.json#L2)
+
+### Оценка качества
+
+**Needs fixes.** Отрицательные варианты корректно выявляют ряд прежних ложных успехов. Два независимо воспроизведённых случая по SM-0007 и SM-0008 требуют исправления до допуска исходников партии.
+
+
+### task-5-dom-navigation-code-review.md
+
+### Spec compliance
+
+❌ **Исходники требуют исправлений.** В SM-0007 один цифровой элемент может удовлетворить ожиданиям для всех десяти кнопок. Несколько отрицательных контрактов принимают ошибку другой проверки того же шага. При отдельном сбое выдачи fixture SM-0003 может получить ложный зачёт rejection. База `6dde90e21c85df40de397cd7bf4e0b99b45dc741`, SHA-256 проверенного патча `14cb33b33df645407407d21acfa0e0500b547b39c91c18c44f6132768ad63d46`.
+
+### Подтверждено
+
+- В каталоге изменены только шесть `sourceSha256`. ID, UUID, связи, число аккаунтов, авторские поля и общий для четырёх профилей исходный сценарий сохранены. Конфигурация выбирает файлы настоящих specs, а обвязка проверяет один файл, ID в названии, проект, единственную попытку и отсутствие retry. См. `task-5-dom-navigation-review-package.md:6`, `automation/checks/fixtures/dom-navigation.playwright.config.ts:15`, `automation/checks/dom-navigation-contracts.test.ts:66`.
+- SM-0001–3 ожидают точные pathname. В SM-0001/3 область переписки, в SM-0004 боковая панель и в SM-0008 открытая форма ограничивают поиск наблюдавшимися контейнерами. Действия выполняет Playwright. В SM-0007 сохранён запрет клика по отключённому значку П1. См. `task-5-dom-navigation-review-package.md:69`, `:94`, `:116`, `:148`, `:164`, `:206`, `task-5-dom-navigation-observation.md:7`.
+- Четыре проекта выбирают engine/channel штатного профиля. Сохранены фактические Chrome, Edge, Playwright Firefox и Playwright WebKit, 36 положительных и 140 ожидаемых отказов. Обвязка проверяет чистое завершение PID, закрывает loopback-сервер и удаляет временный каталог. Итоговый аудит зафиксировал 176 завершённых PID и ноль оставшихся каталогов. Семь точных проверок каталога, typecheck и lint прошли по предоставленным логам. См. `automation/checks/fixtures/dom-navigation.playwright.config.ts:31`, `automation/checks/dom-navigation-contracts.test.ts:84`, `:118`, `task-5-dom-navigation-cleanup.json:1`, `task-5-dom-navigation-catalog-exact.log:1`, `task-5-dom-navigation-report.md`, раздел «Каталог и замороженный срез».
+
+### Замечания
+
+**Critical** — отсутствуют.
+
+**Important**
+
+1. `tests/web-pc/smoke/SM-0007-dialer-panel.spec.ts:25` выбирает кнопку заново для каждой подписи. Если внутри одного видимого `li.js-dialer-button` разместить десять видимых `span` с цифрами, каждая итерация найдёт тот же `li` и одну нужную подпись. Пользователь увидит одну кнопку. Этот контрпример следует из обоих локаторов. Нынешний мутант `dialer-static-digits` удаляет класс со всех элементов и такую разметку не проверяет (`automation/checks/dom-navigation-contracts.test.ts:208`). Добавить отрицательный вариант со слитыми подписями и проверить соответствие каждой цифры отдельной видимой кнопке, сохранив проверку видимости её точной подписи.
+2. `automation/checks/dom-navigation-contracts.test.ts:286`, `:311`, `:324`, `:331` проверяют подстроку имени родителя в полной диагностике `toBeVisible`. Сохранённые ошибки показывают фактическое пересечение. Matcher `sidebar-inert-reopen` принимает ошибку `sidebar-titles-outside`, когда sidebar уже открыт. Matcher `dialer-inert-open` принимает ошибку `dialer-static-digits`, когда панель уже открыта. См. `task-5-dom-navigation-final-chrome.log:61`, `:64`, `:88`, `:91`. Та же проблема у SM-0008 с потомками popup. Сверять точный locator упавшего assert и требуемое состояние, например всю строку `Locator:` с учётом допустимых форматов четырёх профилей. Закрепить отклонение уже сохранённой диагностики другого мутанта.
+3. `automation/checks/dom-navigation-contracts.test.ts:38`, `:43`, `:65`, `:302` не связывают получение документа с успешным выполнением renderer fixture. Конкретный случай — ошибка генерации HTML для `/calls` при `missing-contacts-link`. HTTP 500 на этом URL сохраняет ожидаемый pathname шага 1. В шаге 2 стоковый SM-0003 ждёт отсутствующую ссылку и получает ровно предусмотренный `TimeoutError: click`. Ошибка сервера Bun остаётся вне `report.errors` дочернего Playwright. Существующий фильтр корректно отсеивает ошибки запуска браузера, но такой сбой fixture зачтёт. Регистрировать ошибки выдачи документов в процессе, который владеет сервером, и требовать их отсутствия до зачёта результата. Узкий контроль — 500 вместо HTML только на втором документе этого сценария.
+
+**Minor** — отдельных замечаний нет.
+
+### Границы проверки
+
+⚠️ Для этой редакции все 36 продуктовых пар остаются `not-run`. Скрытая разметка Chrome у П1 подтверждает CSS-владельца кнопок, открытая панель и действия на ней на стенде остаются непроверенными. Ранний SM-0001 на `2c7eb4cc` подтверждает инфраструктуру того запуска. Стенд, аккаунты и Juxt при ревью не вызывались. См. `task-5-dom-navigation-observation.md:9` и раздел «Продуктовая приёмка» в `task-5-dom-navigation-report.md`.
+
+Для проверки риска перекрывающихся диагностик сопоставлены четыре сообщения сохранённого лога Chrome с фактическими matcher. Для остальных двух замечаний приведены статические контрпримеры. Повторных прогонов не выполнялось.
+
+### Assessment
+
+**Task quality — Needs fixes.** Повторное ревью требуется для соответствия «цифра → отдельная кнопка», однозначности причины rejection и обработки ошибок fixture.
+
+
+
+## T5 DOM-NAV independent fix1 acceptance
+
+Final full6ffa2e9af0145f23e689cdd4662ec2f5635bd111fd0b174611e9d94df3d0d913, delta019d4454ec72c61616d8a6449a140d7bb34d46df59e34bdceb40e75753e36d06. Four Important topics addressed, both original Astra full scoped re-reviews read/approved. Controller verified nine currentfilehashes, full/delta/original, strict forward/reverse and emptyindex. Initial176 superseded by final200 actualcontracts (36positive/148causalSpecreject/16harnessguard) with nofail/skip, catalog7/type/lint0. Product36pairs stillnotrun; no success inferred from optin skips or early2c observations.
+
+
+### task-5-dom-navigation-spec-rereview-1.md
+
+### Spec compliance
+
+✅ **Approved для исходников DOM-NAV Fix 1.** Все четыре замечания устранены. Ручные действия, критерии, ID, UUID, связи и число аккаунтов сохранены. В каталоге изменились только два хеша затронутых specs. Повторно сверены SHA-256 полного среза, delta и обоих манифестов. База `6dde90e21c85df40de397cd7bf4e0b99b45dc741`, полный срез `6ffa2e9af0145f23e689cdd4662ec2f5635bd111fd0b174611e9d94df3d0d913`, delta `019d4454ec72c61616d8a6449a140d7bb34d46df59e34bdceb40e75753e36d06`. [Изменения каталога](task-5-dom-navigation-fix1-review-package.md#L7) · [Манифесты](task-5-dom-navigation-report.md#L164)
+
+| Замечание | Вердикт и доказательство |
+| --- | --- |
+| SM-0007 принимает один общий элемент клавиатуры | **ADDRESSED.** Для каждой из десяти цифр проверяются видимость клавиши и точной подписи. Объединение локаторов должно содержать десять различных узлов. Один общий узел даёт фактический счётчик 1. Дополнительные клавиши `*` и `#` не влияют на счётчик. Проверка использует наблюдавшийся `li.js-dialer-button`. Клик остаётся только на значке открытия панели. [Spec](task-5-dom-navigation-fix1-review-package.md#L295) · [Мутация и ожидаемая диагностика](task-5-dom-navigation-fix1-review-package.md#L224) |
+| SM-0008 принимает снятие класса с оставшегося на экране окна | **ADDRESSED.** До отмены spec запоминает узел открытого окна. После отмены ожидает скрытия контейнера, исходного узла, заголовка и поля. Последние две проверки независимы от CSS-класса. Снятие только класса останавливает шаг на видимом исходном узле, штатное удаление окна проходит. Ссылка освобождается в `finally`. [Spec](task-5-dom-navigation-fix1-review-package.md#L315) · [Оба поведения формы](task-5-dom-navigation-fix1-review-package.md#L108) |
+| Ошибка дочернего элемента принимается за отказ ожидаемой проверки контейнера | **ADDRESSED.** Полные строки ошибки, локатора и состояния сравниваются после нормализации. Сообщения о потомках sidebar, dialer и формы отклоняются на том же ручном шаге. Три проверки обвязки требуют диагностировать фактически сломанный дочерний локатор. [Сопоставление](task-5-dom-navigation-fix1-review-package.md#L130) · [Три подмены](task-5-dom-navigation-fix1-review-package.md#L255) |
+| Ошибка renderer на `/calls` засчитывается как отсутствие ссылки в SM-0003 | **ADDRESSED.** Сервер фиксирует исключение с URL и возвращает 500. Владелец сервера проверяет ошибки выдачи документов до разбора ожидаемого отклонения spec. Направленный контроль требует исходное сообщение о сбое на `/calls`, даже если дочерний процесс попал в предусмотренную ошибку клика. [Сервер](task-5-dom-navigation-fix1-review-package.md#L48) · [Приоритет ошибки](task-5-dom-navigation-fix1-review-package.md#L66) · [Контроль](task-5-dom-navigation-fix1-review-package.md#L267) |
+
+### Проверки и качество
+
+Направленный Chrome RED воспроизвёл шесть ложных зачётов и завершился с кодом 1. Направленный GREEN прошёл все шесть с кодом 0. Итоговые логи Chrome, Edge, Playwright Firefox и Playwright WebKit содержат по 50 исполненных контрактов. Всего 36 положительных вариантов spec, 148 ожидаемых отклонений spec и 16 проверок отказа обвязки. Итоговые прогоны дали ноль пропусков и падений, завершились все 200 браузерных PID. Каталог прошёл семь проверок. Typecheck и lint прошли после удаления лишней директивы lint. Это изменение комментария предшествовало SM-0008 в каждом из четырёх полных запусков. [RED](task-5-dom-navigation-fix1-red.log#L111) · [GREEN](task-5-dom-navigation-fix1-green-focused.log#L23) · [Профили и очистка](task-5-dom-navigation-fix1-cleanup.json#L2) · [Каталог и статические проверки](task-5-dom-navigation-report.md#L146)
+
+**Task quality — Approved.** Новых регрессий в рассмотренном diff четырёх файлов не обнаружено. Сохранённые результаты отвечают на исходные контрпримеры. Для повторного ревью дополнительные тесты не потребовались.
+
+### Что остаётся непроверенным
+
+Все 36 продуктовых пар SM-0001–SM-0009 для этой редакции остаются **not-run**. Ранний SM-0001 на `2c7eb4cc` подтверждает инфраструктуру того запуска. В наблюдении Chrome у П1 значок набора номера отключён. Скрытая разметка подтверждает принадлежность подписей к клавишам, открытая панель на стенде остаётся непроверенной. Статусы blocked, skipped, not-run и interrupted не дают продуктового зачёта. [Наблюдение](task-5-dom-navigation-observation.md#L9) · [Продуктовая приёмка](task-5-dom-navigation-report.md#L173)
+
+
+### task-5-dom-navigation-code-rereview-1.md
+
+### Spec compliance
+
+✅ **Approved для исходников DOM-NAV FIX1.** Все четыре замечания получили статус **ADDRESSED**. База `6dde90e21c85df40de397cd7bf4e0b99b45dc741`, полный патч `6ffa2e9af0145f23e689cdd4662ec2f5635bd111fd0b174611e9d94df3d0d913`, дельта четырёх файлов `019d4454ec72c61616d8a6449a140d7bb34d46df59e34bdceb40e75753e36d06`. В дельте каталога обновлены два `sourceSha256`. [Пакет повторного ревью](task-5-dom-navigation-fix1-review-package.md#L7)
+
+| Замечание | Вердикт и основание |
+| --- | --- |
+| SM-0007 засчитывал одну клавишу с десятью подписями | **ADDRESSED.** Для каждой из десяти цифр spec проверяет видимые клавишу и точную подпись, затем требует десять различных DOM-узлов в объединении этих локаторов. Набор из одной общей клавиши даёт 1, дополнительные клавиши `*` и `#` остаются допустимыми. [Spec](task-5-dom-navigation-fix1-review-package.md#L295) · [Мутация и положительная разметка](task-5-dom-navigation-fix1-review-package.md#L91) |
+| Проверка причины отказа принимала ошибку потомка | **ADDRESSED.** Matcher сверяет полные строки вида assert, локатора и состояния. Для sidebar, dialer и формы три независимые подмены требуют конкретного сообщения о чужом локаторе на том же ручном шаге. Ошибка старта не удовлетворяет этим контролям. [Matcher](task-5-dom-navigation-fix1-review-package.md#L130) · [Контроль подмены](task-5-dom-navigation-fix1-review-package.md#L255) |
+| HTTP 500 при генерации `/calls` засчитывался в SM-0003 | **ADDRESSED.** Сервер фиксирует ошибку renderer и URL в массиве текущей попытки. После завершения Playwright обвязка поднимает эту исходную ошибку до оценки ожидаемого отказа spec. Контроль требует ошибки для документа `/calls`. [Обработчик](task-5-dom-navigation-fix1-review-package.md#L48) · [Порядок проверок](task-5-dom-navigation-fix1-review-package.md#L63) · [Контроль](task-5-dom-navigation-fix1-review-package.md#L267) |
+| SM-0008 принимал снятие класса с оставшегося видимым окна | **ADDRESSED.** До отмены spec запоминает открытый узел. После обычного клика он ожидает скрытия контейнера, исходного узла, заголовка и поля. Ссылка освобождается в `finally`. Удаление формы из DOM проходит положительный вариант, снятие CSS-класса оставляет исходный узел видимым и даёт ожидаемый отказ. [Spec](task-5-dom-navigation-fix1-review-package.md#L315) · [Fixture](task-5-dom-navigation-fix1-review-package.md#L108) · [Причина отказа](task-5-dom-navigation-fix1-review-package.md#L239) |
+
+### Проверки и оценка
+
+**Task quality — Approved.** Новых регрессий в пределах дельты не выявлено. В направленном Chrome-прогоне воспроизведены шесть ложных успехов, затем прошли все шесть исправленных проверок. В сохранённых полных прогонах Chrome, Edge, Firefox и WebKit прошли по 50 проверок. Всего 36 положительных вариантов, 148 ожидаемых отказов spec и 16 контролей самой обвязки. Записано завершение всех 200 PID и удаление временных каталогов. Семь точных проверок каталога, typecheck и lint прошли. Повторно браузеры при ревью не запускались. [RED](task-5-dom-navigation-fix1-red.log#L111) · [GREEN](task-5-dom-navigation-fix1-green-focused.log#L23) · [Итог по профилям и очистке](task-5-dom-navigation-fix1-cleanup.json) · [Статические проверки](task-5-dom-navigation-report.md#L151)
+
+### Граница подтверждения
+
+⚠️ Для принятого среза все 36 продуктовых пар остаются `not-run`. В Chrome у П1 наблюдался отключённый значок dialer. Скрытая разметка обосновывает селектор клавиш, но доступность открытой панели на стенде ещё предстоит проверить. [Наблюдение продукта](task-5-dom-navigation-observation.md#L9)

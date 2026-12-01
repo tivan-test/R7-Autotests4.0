@@ -1,6 +1,16 @@
 # R7 cross-browser: состояние и передача агенту
 
-Обновлено: 1 декабря 2026, 02:35 МСК (30 ноября 23:35 UTC). Рабочий журнал обновляется после каждого законченного шага.
+Обновлено: 1 декабря 2026, 03:05 МСК (00:05 UTC). Рабочий журнал обновляется после каждого законченного шага.
+
+## Latest live update: DOM-NAV source accepted, preparing commit
+
+HEAD before commit `6dde90e21c85df40de397cd7bf4e0b99b45dc741`. DOM-NAV final source `6ffa2e9af0145f23e689cdd4662ec2f5635bd111fd0b174611e9d94df3d0d913`, delta `019d4454ec72c61616d8a6449a140d7bb34d46df59e34bdceb40e75753e36d06`, nine owners (six specs, catalog, two contract files). Both independent Astra scoped fix1 gates APPROVED, full reports read. Four Important topics closed. Final200contracts (36positive/148specnegative/16harnessfault controls) pass all4core, exactcatalog7/type/lint0, no active source/testhandles. Initial14cb patch preserved; controller verified full/delta/current9hashes/forward+reverse/index. Preparing exact9source+5docs commit; originalwriteridle. Product36pairs remain open.
+
+Canonical early N3 local operation905ecaa5-a6b8-4016-be56-d605edc910a9 remains independently verified runtime proof on2c only (foursetup+fourSM1observedfirstpass; oldURLassert caveat). Partialacceptance.md+reviews preserve safe facts; matrix untouched/noJuxtresultwrites. Separate setup-only Chrome operationa3cc6ec0-5c29-4169-b00f-60abd975fbab refreshed expiredP1 state for readonlyprofile observation, zero product. Account not reserved; recheck currentlock before nextrealrun.
+
+Runtime actor /root/native_canonical_audit prepares source-readonly delta audit for fixedDOM-NAV nineIDs+foursetup=40scope entries; targetcommit unknown until this commit, no build/admission/product GO yet. Next controller reads preflight, supplies acceptedcommit, builds fresh ownstore retaining originalN3 image/admission untouched, checksenv and runs36pairs underordinaryP1lock; actualdisabledSM7 kept as observedfailure/blocker, no weakening.
+
+Mandatory consumer task-8-coverage-acceptance-brief.md ready for next source task while runtime boundedrun proceeds; then remaining T5 parties. DOM-PROFILE8 task-5-profile-brief.md + exactscope/actualreadonlyobservation ready and fullyread, no sourceGO; appearance9 separatelater. All runtimeobserver resources released at lastcheck. Prior sections below are historical.
 
 ## Active checkpoint: coverage accepted, canonical first-product in progress
 

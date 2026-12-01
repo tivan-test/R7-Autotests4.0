@@ -242,6 +242,9 @@ expect(accountStatePath(2,'webkit')).not.toBe(accountStatePath(1,'webkit'));
 
 ### Фактические партии T5
 
+- [x] DOM-NAV: SM-0001..SM-0009, шесть общих specs усилены; точные пути, области UI, десять различных цифровых клавиш и фактическое закрытие окна. 200 контрактов в четырёх профилях, каталог7/typecheck/lint0. Два независимых spec/code-review после fix1 закрыли четыре Important; full6ffa2e9a, delta019d4454. Коммит — SDD task-5-dom-navigation-commit.json.
+- [ ] DOM-NAV: 36 продуктовых пар на принятой редакции. Исходный SM-0001 на2c — только историческое наблюдение и runtime proof; требуется новый образ/допуск/прогон. У П1 наблюдался отключённый dialer; критерий не ослаблен.
+
 - [x] CLIP-INVITE: минимальная общая правка UTF-8, доказательные negative/positive контракты в четырёх профилях macOS и Linux, отдельные spec/code-review, коммит исходников.
 - [ ] CLIP-INVITE: 40 продуктовых пар; разрешение занять аккаунты получено, требуется подтверждённая среда редакции партии и проверка владельца lock перед реальным прогоном.
 - [x] NATIVE-ATTACH / NATIVE-AVATAR-DIALOG / NATIVE-AVATAR-FILTER: общий helper и 11 specs; GTK-контракты Chrome/Edge/Firefox, документированный отказ WebKit; независимые spec/code-review после трёх раундов исправлений; исходники сохранены в `c031e10`.

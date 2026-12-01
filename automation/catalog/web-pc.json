@@ -11,28 +11,28 @@
       "id": "SM-0001",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0001-chats-section.spec.ts",
-      "sourceSha256": "506ab0ed47bbfaf9a5569287b005351e4400a6ecd7e124dd69ce082b026ce516",
+      "sourceSha256": "698c1cf9c3c7b0d22681bed1ee3c6591ba13d1b5271c809bf1d55f8491382d29",
       "registryRowId": "643476e7-c2cf-454b-bd56-4aaf6e719727"
     },
     {
       "id": "SM-0002",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0002-calls-section.spec.ts",
-      "sourceSha256": "0e349eab0eef5dbde828ce4966ad2c94d6d30256ce0577310e3a0ae2b28bb435",
+      "sourceSha256": "ec22dbf0ab43859d862e19d94f4f7353d104434b9761604a51448ad032f4a377",
       "registryRowId": "9284e938-e9c2-44c9-863a-56d39882e4a1"
     },
     {
       "id": "SM-0003",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0003-contacts-section.spec.ts",
-      "sourceSha256": "5304019941077762331408c5a17106518e5af591393ae746497c40653248a5c1",
+      "sourceSha256": "1451e3fe120c7612c3b2e57d24dea2cda9108136e078882112d5056851725a3d",
       "registryRowId": "ec5f269a-b113-4376-9fea-bd36ad76151f"
     },
     {
       "id": "SM-0004",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0004-sidebar-toggle.spec.ts",
-      "sourceSha256": "c1b14639e1e6f7b3782fecac9105a9c8bd2de585465f37e30d815c4b59f9de0b",
+      "sourceSha256": "0fc4d852eca51423686723bf1ef71c8d52033ca0f398b4eff739c8bb00f4c034",
       "registryRowId": "796abebd-3cb9-43c7-8499-31f6d9d19f84"
     },
     {
@@ -53,14 +53,14 @@
       "id": "SM-0007",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0007-dialer-panel.spec.ts",
-      "sourceSha256": "44eab372a3bc62264f9b6a0b84ec3ab3cf313bb47ff0d97acc37e40b9a2cd164",
+      "sourceSha256": "1745c323c2ef65b4579d3ecf95831c51fb02ed9527efec12f611e528a94b4675",
       "registryRowId": "5c6cac5b-1a23-49e4-a009-24b11479e728"
     },
     {
       "id": "SM-0008",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0008-group-creation-window.spec.ts",
-      "sourceSha256": "f604b8547f3030aef3c212ea372833f182dc17a78da35cf3274f6440b8182246",
+      "sourceSha256": "92795f8a70b33b43d1341f5d93ee7808600238757669e8658bc5654cebf960c0",
       "registryRowId": "1d054b68-4267-465d-80d6-73f79cba3748"
     },
     {

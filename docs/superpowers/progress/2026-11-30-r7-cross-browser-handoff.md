@@ -1,5 +1,16 @@
 # R7 cross-browser: состояние и передача агенту
 
+## Partial release checkpoint - 2026-12-01
+
+This release stops at the independently accepted T5 DOM-NAV batch, SM-0001 through SM-0009. Tested source: `34bec4e6ff169b8aff0538d3f2beea5e98ce69bc`; operation `08e48a4d-ad46-4804-bc1c-c5e746238e1b`; 36/36 product pairs and 4/4 setup passed at retry0. Only these 9 cases are the confirmed release scope. Other existing source files remain dependencies or unaccepted-for-release cases. Full T5/T8 acceptance remains OPEN.
+
+User amendment 01.12.2026: registry uses browser names only. Safari column represents the explicitly agreed WebKit engine check; actual runtime identity stays WebKit. Removed WebKit/Chromium columns must not be recreated. This supersedes older table-label rules for this publication, without claiming the Apple Safari application ran. The old automated publisher is not yet adapted to this amendment; use local execution until that follow-up is independently accepted.
+
+Release branch: `release/cross-browser-navigation-9`. [Scope, evidence and usage](../../automation/cross-browser/navigation-9-release.md). Product code in this branch is the exact tested source; only release documentation was added. This partial release does not accept or publish unfinished PROFILE/APPEARANCE changes.
+
+Publication/readback receipt will record Git remote verification and the 9 actual registry patches after they occur. No fresh product execution is claimed by this documentation update.
+
+
 Обновлено: 1 декабря 2026, 03:05 МСК (00:05 UTC). Рабочий журнал обновляется после каждого законченного шага.
 
 ## Latest live update: DOM-NAV source accepted, preparing commit

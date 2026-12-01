@@ -16,6 +16,7 @@ import { writeAtomic, type RunResult } from '../runner/run-result';
 import { referenceLinks } from '../runner/safe-export';
 import { observedAttemptKey, type BrowserResultV2, type RunResultV2 } from '../runner/saved-run-result';
 import { setupProjectName } from '../runner/selection';
+import { assertCampaignEnabled } from './creation-pause';
 import { authors, CampaignJuxt, field, fields } from './juxt';
 import { bindCatalog, fullSha, hash, inspectFile, json, publishedFile, pushSavedSha, readCampaignSavedResult, readEvidence, remoteRef, type RunEvidence } from './evidence';
 import { reserveTestId } from './reservations';
@@ -181,6 +182,7 @@ function admitRunInputs(ctx: Context, req: Request, ledger?: Ledger) {
 }
 
 export async function coordinate(ctx: Context, req: Request) {
+  assertCampaignEnabled();
   if (!/^[a-z\d][a-z\d_-]*$/i.test(ctx.campaignId)) throw Error('Некорректный ID кампании.');
   const audit = req.action === 'verify' || req.action === 'resume';
   const file = join(ctx.directory, 'waves.json');

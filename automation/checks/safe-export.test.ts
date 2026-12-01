@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { refreshSnapshot, readCurrentSnapshot, readSnapshotPair, writeSnapshotPair } from '../runner/backup';
 import { Juxt, type ReadTool } from '../runner/juxt';
-import type { Snapshot } from '../runner/safe-export';
+import { makeSnapshot, parseSnapshot, snapshotMarkdown, type Snapshot } from '../runner/safe-export';
 import { verifyWebPcSnapshot } from '../runner/web-pc-snapshot';
 import manifest from '../catalog/web-pc.json';
 import { campaignTests } from '../catalog/entries';
@@ -168,6 +168,32 @@ test('unsupported column leaves the last complete snapshot selected', async () =
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('exports document cells with safe titles and rejects invalid or duplicate document IDs', () => {
+  const columns = [...registryColumns, { id: 'samples', name: 'Эталон', type: 'documents' }];
+  const link = { documentId: 3512, name: 'Тест | secret-marker', type: 'document' };
+  const row = { id: sm1Uuid, data: { samples: [link] } };
+  const snapshot = makeSnapshot(3282, columns, [row], time, ['secret-marker']);
+  expect(snapshot.rows[0].data.samples).toEqual([{ ...link, name: 'Тест | [REDACTED]' }]);
+  expect(snapshotMarkdown(snapshot)).toContain('Тест \\| \\[REDACTED\\] (3512)');
+  for (const samples of [[link, link], [{ ...link, documentId: 0 }], [{ ...link, type: 'folder' }]]) {
+    expect(() => makeSnapshot(3282, columns, [{ ...row, data: { samples } }], time)).toThrow(/ссылка на документ/);
+  }
+});
+
+test('document cells remain readable when redaction removes the entire title', () => {
+  const columns = [...registryColumns, { id: 'samples', name: 'Эталон', type: 'documents' }];
+  const samples = [
+    { documentId: 3512, name: 'image.png', type: 'document' },
+    { documentId: 3513, name: ' image.png ', type: 'document' },
+  ];
+  const snapshot = makeSnapshot(3282, columns, [{ id: sm1Uuid, data: { samples } }], time);
+  const parsed = parseSnapshot(JSON.parse(JSON.stringify(snapshot)), 3282);
+  expect(parsed.rows[0].data.samples).toEqual(samples.map(link => ({ ...link, name: '[REDACTED]' })));
+  const markdown = snapshotMarkdown(parsed);
+  expect(markdown).toContain('\\[REDACTED\\] (3512), \\[REDACTED\\] (3513)');
+  expect(markdown).not.toContain('image.png');
 });
 
 test('trusted import preserves original timestamps and rechecks the whole pair', async () => {

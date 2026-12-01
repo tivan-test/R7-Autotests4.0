@@ -1,7 +1,7 @@
 import { DOC, PROJECT, isRowId, type DocumentId, type Row } from './juxt';
 import { redactor } from './export-redaction';
 
-const fieldTypes = ['text', 'multilineText', 'select', 'datetime', 'boolean', 'reference', 'url'] as const;
+const fieldTypes = ['text', 'multilineText', 'select', 'datetime', 'boolean', 'reference', 'url', 'documents'] as const;
 type Column = Record<string, unknown> & { id: string; name: string; type: typeof fieldTypes[number] };
 export type Snapshot = {
   project: typeof PROJECT; documentId: DocumentId; exportedAt: string;
@@ -54,6 +54,16 @@ export function referenceLinks(value: unknown): { id: string; label: string }[] 
   return typed;
 }
 
+export type DocumentLink = { documentId: number; name: string; type: 'document' };
+export function documentLinks(value: unknown): DocumentLink[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || !value.every(link => object(link) && Object.keys(link).length === 3 &&
+      typeof link.documentId === 'number' && Number.isSafeInteger(link.documentId) && link.documentId > 0 &&
+      typeof link.name === 'string' && link.name.trim().length > 0 && link.type === 'document') ||
+      new Set(value.map(link => link.documentId)).size !== value.length) throw Error('Некорректная ссылка на документ.');
+  return value;
+}
+
 const timestamp = (value: unknown): value is string =>
   typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/i.test(value) &&
   Number.isFinite(Date.parse(value));
@@ -75,6 +85,13 @@ export function makeSnapshot(documentId: DocumentId, columns: unknown, rows: unk
       if (!column) throw Error(`Таблица ${documentId}: отсутствует колонка ${id} в схеме.`);
       if (value === null) return [id, null];
       if (column.type === 'boolean' && typeof value === 'boolean') return [id, value];
+      if (column.type === 'documents') {
+        const links = documentLinks(value).map(link => {
+          const name = clean(link.name);
+          return { ...link, name: name.trim() ? name : '[REDACTED]' };
+        });
+        return [id, links];
+      }
       if (column.type === 'reference') {
         if (Array.isArray(value) === (column.referenceMultiple === true)) {
           try {
@@ -128,7 +145,8 @@ export function snapshotMarkdown(snapshot: Snapshot): string {
     '', `Juxt · ${project}/${documentId} · ${exportedAt}`, '',
     cells(['UUID', ...columns.map(column => column.name)]),
     cells(columns.map(() => '---').concat('---')),
-    ...rows.map(row => cells([row.id, ...columns.map(column => row.data[column.id])])),
+    ...rows.map(row => cells([row.id, ...columns.map(column => column.type === 'documents'
+      ? documentLinks(row.data[column.id]).map(doc => `${doc.name} (${doc.documentId})`).join(', ') : row.data[column.id])])),
     '',
   ].join('\n');
 }

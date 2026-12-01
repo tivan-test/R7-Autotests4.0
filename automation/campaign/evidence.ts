@@ -8,6 +8,7 @@ import { readPublishableArchive } from '../runner/publish-run';
 import { writeAtomic } from '../runner/run-result';
 import type { RunResultV2 } from '../runner/saved-run-result';
 import { browserNames } from '../runner/selection';
+import { assertCampaignEnabled } from './creation-pause';
 
 export const remoteRef = 'refs/heads/coverage/web-pc-campaign';
 const repo = 'tivan-test/R7-Autotests4.0';
@@ -23,6 +24,7 @@ export function inspectFile(root: string, id: string, kind: string, file: string
   return hash(bytes);
 }
 export function bindCatalog(root: string, entry: Entry, verify = false, priorDigest?: string): void {
+  if (!verify) assertCampaignEnabled();
   const path = join(root, 'automation/catalog/web-pc.json');
   const catalog: { tests: Entry[]; campaignTests: Entry[]; issuedIds: string[] } = json(path);
   const matches = [...catalog.tests, ...catalog.campaignTests].filter(t =>

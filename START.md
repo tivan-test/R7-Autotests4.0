@@ -1,18 +1,18 @@
 # Первый запуск
 
-1. Получите доступ к закрытому репозиторию GitHub и согласованному стенду. Актуальные Smoke и Regression находятся в ветке `coverage/web-pc-campaign`. Для новой копии выполните обе команды.
+1. Получите доступ к закрытому репозиторию GitHub и согласованному стенду. Актуальные Smoke и Regression находятся в ветке `release/cross-browser-navigation-9`. Для новой копии выполните обе команды.
 
    ```sh
-   git clone --branch coverage/web-pc-campaign https://github.com/tivan-test/R7-Autotests4.0.git r7-autotests
+   git clone --branch release/cross-browser-navigation-9 https://github.com/tivan-test/R7-Autotests4.0.git r7-autotests
    cd r7-autotests
    ```
 
    В существующей копии перейдите в её корень, получите опубликованную ветку и переключитесь на неё. Эти же команды обновляют копию перед следующей сборкой.
 
    ```sh
-   git fetch origin refs/heads/coverage/web-pc-campaign:refs/remotes/origin/coverage/web-pc-campaign
-   git switch coverage/web-pc-campaign
-   git merge --ff-only origin/coverage/web-pc-campaign
+   git fetch origin refs/heads/release/cross-browser-navigation-9:refs/remotes/origin/release/cross-browser-navigation-9
+   git switch release/cross-browser-navigation-9
+   git merge --ff-only origin/release/cross-browser-navigation-9
    ```
 
 2. Запустите Docker и проверьте, что доступны Git, сервер Docker и Compose.
@@ -39,34 +39,34 @@
 
    Проверьте предусловия выбранных сценариев. Для операций с файлами участникам нужны предусмотренные сценарием права на Диск и соответствующий редактор. Для [RG-0179](tests/web-pc/regress/RG-0179-expired-invite-rejects-third.spec.ts) Runner заранее создаёт приглашение на два часа и сохраняет квитанцию в приватном Docker-томе `r7-expiry`. Пока срок не истёк, только этот сценарий отмечается как заблокированный с датой готовности; остальные продолжаются. Следующий обычный запуск после указанного времени использует сохранённое приглашение и удаляет свою группу после проверки. Не удаляйте том между подготовкой и проверкой.
 
-   Для публикации получите у владельца доступ к папке прогонов и реестру web-pc в Juxt. Сохраните токен отдельной строкой `JUXT_TOKEN_CODEX=…` в `private/.env.juxt` и установите права `chmod 600 private/.env.juxt`. Список тестов и режим `--local` доступны без токена.
+   Список тестов и режим `--local` доступны без токена Juxt. В этой ветке запуск и возобновление публикации через Runner ожидают адаптации к текущим колонкам реестра. Для прогонов используйте `--local`.
 
 4. Соберите Runner из опубликованной версии. Архив Git содержит только файлы выбранного коммита, поэтому локальные правки и приватные настройки остаются на компьютере. Имя образа берётся из Compose, а полный SHA попадает в отчёт через `R7_BUILD_REVISION`. Если используете несколько копий, задайте каждой свой `COMPOSE_PROJECT_NAME` в окружении терминала.
 
    ```sh
    (
      set -e
-     r7_revision=$(git rev-parse --verify 'origin/coverage/web-pc-campaign^{commit}')
+     r7_revision=$(git rev-parse --verify 'origin/release/cross-browser-navigation-9^{commit}')
      r7_image=$(docker compose --env-file private/.env.r7 config --images)
      git archive --format=tar "$r7_revision" |
-       docker build --load --file docker/runner/Dockerfile --tag "$r7_image" \
+       docker build --load --platform linux/amd64 --file docker/runner/Dockerfile --tag "$r7_image" \
          --build-arg "R7_BUILD_REVISION=$r7_revision" -
    )
    ```
 
    После обновления ветки повторите сборку. `./run-tests` использует уже собранный образ.
 
-5. Посмотрите доступные ID и выберите команду. Вторая команда запускает один тест и сохраняет результат локально. Третья запускает весь набор в Chromium с публикацией в Juxt. К продуктовым тестам Runner автоматически добавляет подготовку входа `SM-0000`.
+5. Посмотрите доступные ID и выберите один тест или весь набор в Chromium. Runner сохраняет результаты локально и автоматически добавляет подготовку входа `SM-0000`.
 
    ```sh
    ./run-tests --list
    ./run-tests --local --ids SM-0001
-   ./run-tests --browsers chromium
+   ./run-tests --browsers chromium --local
    ```
 
-   Для локального прогона всего набора выполните `./run-tests --browsers chromium --local`. Дождитесь завершения перед запуском другой команды с теми же аккаунтами.
+   Дождитесь завершения перед запуском другой команды с теми же аккаунтами.
 
-6. Откройте `private/runs/run/<запуск>/report.html` в браузере или перейдите по ссылке Juxt из терминала после публикации. Путь в терминале начинается с `/app/`. На компьютере тот же каталог находится внутри рабочей копии. В отчёте видны попытки и доступные снимки экрана из `attachments/`. Чтобы опубликовать уже сохранённый результат, подставьте его `operationId` из `result.json` вместо `UUID` в команду `./run-tests --resume-publication UUID`. [Как прочитать отчёт](README.md#как-прочитать-отчёт) · [Таблицы Juxt на GitHub](automation/snapshots/README.md)
+6. Откройте `private/runs/run/<запуск>/report.html` в браузере. Путь в терминале начинается с `/app/`. На компьютере тот же каталог находится внутри рабочей копии. В отчёте видны попытки и доступные снимки экрана из `attachments/`. [Как прочитать отчёт](README.md#как-прочитать-отчёт) · [Таблицы Juxt на GitHub](automation/snapshots/README.md)
 
 ## Где посмотреть и изменить тест
 
@@ -86,3 +86,7 @@ R7_BUILD_REVISION= docker compose --env-file private/.env.r7 build runner
 ```
 
 После успешной проверки списка запустите нужные тесты по шагу 5. Для следующего прогона опубликованной версии снова получите ветку по шагу 1 и соберите образ из архива по шагу 4.
+
+## Подготовка новых автотестов
+
+Регистрация новых тестов и операции автоматизации кампании в этой ветке временно приостановлены. Кандидат хранится отдельно от активных сценариев и связан с UUID ручной строки. Для допуска обязательны успешный фактический прогон, независимое ревью и документ-эталон Juxt с реальными PNG по шагам. [Руководство manual-to-auto](.agents/skills/manual-to-auto/SKILL.md)

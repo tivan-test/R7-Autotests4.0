@@ -1,6 +1,7 @@
 import { DOC, isRowId, JuxtError, PROJECT, type DocumentId, type Row } from '../runner/juxt';
 import { RunJuxt, sameReport, CurrentRowDeferred } from '../runner/juxt-run';
 import { optionalManualId, type Snapshot } from '../runner/safe-export';
+import { assertCampaignEnabled } from './creation-pause';
 
 export const fields = {
   status: '5j51xgabyupmw9u39av', feedback: 'flex1n2pcs6mw9u3c10', links: 'r7_coverage_smoke',
@@ -96,6 +97,7 @@ export class CampaignJuxt extends RunJuxt {
     await this.requestTool('datatable_update_row', { documentId:DOC.webPc, rowId:uuid, data });
   }
   async createRegistry(table: Snapshot, data: Row['data']) {
+    assertCampaignEnabled();
     const required = [fields.id, ...authors.map(name => field(table, name))];
     if (table.documentId !== DOC.webPc || required.length !== Object.keys(data).length ||
       required.some(id => typeof data[id] !== 'string')) throw Error('Неверные поля регистрации.');

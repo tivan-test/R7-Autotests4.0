@@ -85,7 +85,7 @@ test('C2 fix2 declared UUIDs must be unique across original and campaign entries
   const original=structuredClone(manifest);
   const firstSource='8753ac75-f78d-47c9-8dfd-59ad21144638';
   Object.assign(original.tests[1],{sourceUuid:firstSource});
-  expect(()=>validateCatalog(original)).not.toThrow();
+  expect(()=>validateCatalog(original)).toThrow(/зафиксирован/);
   Object.assign(original.tests[2],{sourceUuid:firstSource});
   expect(()=>validateCatalog(original)).toThrow(/UUID источника/);
 });

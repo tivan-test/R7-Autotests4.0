@@ -137,6 +137,7 @@ function runnerFixture(root: string, records: unknown = []) {
   mkdirSync(join(root, 'automation', 'catalog'), { recursive: true });
   cpSync(join(project, 'automation/runner'), join(root, 'automation/runner'), { recursive: true });
   cpSync(join(project, 'automation/catalog/entries.ts'), join(root, 'automation/catalog/entries.ts'));
+  cpSync(join(project, 'automation/catalog/revoked.json'), join(root, 'automation/catalog/revoked.json'));
   cpSync(join(project, 'automation/settings.env'), join(root, 'automation/settings.env'));
   cpSync(join(project, 'package.json'), join(root, 'package.json'));
   symlinkSync(join(project, 'node_modules'), join(root, 'node_modules'), 'dir');
@@ -155,6 +156,10 @@ function runnerFixture(root: string, records: unknown = []) {
       registryRowId: '12345678-1234-4234-8234-123456789ab' + i };
   });
   writeFileSync(join(root, 'automation/catalog/web-pc.json'), JSON.stringify({ tests, campaignTests: [], issuedIds: [] }));
+  const identities = Object.fromEntries(tests.map(({ id, role, file, registryRowId }) => [
+    id, createHash('sha256').update(JSON.stringify(['tests', role, file, registryRowId, null])).digest('hex'),
+  ]));
+  writeFileSync(join(root, 'automation/catalog/frozen-identities.json'), JSON.stringify(identities));
   writeFileSync(join(root, 'automation/catalog/yandex-compatibility.json'), JSON.stringify(records));
   return {
     run(args: string[], mode = 'available') {

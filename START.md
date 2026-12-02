@@ -1,18 +1,18 @@
 # Первый запуск
 
-1. Получите доступ к закрытому репозиторию GitHub и согласованному стенду. Актуальные Smoke и Regression находятся в ветке `release/cross-browser-navigation-9`. Для новой копии выполните обе команды.
+1. Получите доступ к репозиторию GitHub и согласованному стенду. Актуальные Smoke и Regression находятся в ветке `main`. Для новой копии выполните обе команды.
 
    ```sh
-   git clone --branch release/cross-browser-navigation-9 https://github.com/tivan-test/R7-Autotests4.0.git r7-autotests
+   git clone --branch main https://github.com/tivan-test/R7-Autotests4.0.git r7-autotests
    cd r7-autotests
    ```
 
-   В существующей копии перейдите в её корень, получите опубликованную ветку и переключитесь на неё. Эти же команды обновляют копию перед следующей сборкой.
+   В существующей копии сначала проверьте `git status`: незавершённые изменения и работу другого исполнителя нужно сохранить до переключения. Перейдите в корень копии, получите `main` и переключитесь на неё. Эти же команды обновляют чистую копию перед следующей сборкой.
 
    ```sh
-   git fetch origin refs/heads/release/cross-browser-navigation-9:refs/remotes/origin/release/cross-browser-navigation-9
-   git switch release/cross-browser-navigation-9
-   git merge --ff-only origin/release/cross-browser-navigation-9
+   git fetch origin refs/heads/main:refs/remotes/origin/main
+   git switch main
+   git merge --ff-only origin/main
    ```
 
 2. Запустите Docker и проверьте, что доступны Git, сервер Docker и Compose.
@@ -54,7 +54,7 @@
    `COMPOSE_PROJECT_NAME` в окружении терминала.
 
    ```sh
-   ./docker/runner/build-image.sh origin/release/cross-browser-navigation-9
+   ./docker/runner/build-image.sh origin/main
    ```
 
    После обновления ветки повторите сборку. `./run-tests` использует уже

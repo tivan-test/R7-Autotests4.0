@@ -63,13 +63,14 @@ export type HistoricalRunUpdate = {
 };
 
 const registryBrowserNames = {
-  chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox', webkit: 'WebKit', yandex: 'Yandex', chromium: 'Chromium',
-} as const satisfies Record<BrowserId, string>;
+  chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox', webkit: 'Safari', yandex: 'Yandex',
+} as const satisfies Record<Exclude<BrowserId, 'chromium'>, string>;
 const knownBrowserIds: Partial<Record<BrowserId, string>> = {
   chrome: 'h9fp9cgh4vemwic8ta0', edge: 'or803vmrspmwic9023', firefox: 'l80kuax8h4nmwic99l4', yandex: 'yy3148d64krmwica4ul',
+  webkit: 'zbh9mbaoyskmwic9xhn',
 };
-export const registryBrowserColumn = (id: BrowserId) => registryBrowserNames[id];
-export type RegistrySchema = Record<BrowserId, string>;
+export const registryBrowserColumn = (id: BrowserId) => id === 'chromium' ? 'Chromium' : registryBrowserNames[id];
+export type RegistrySchema = Record<Exclude<BrowserId, 'chromium'>, string> & { chromium?: string };
 export type RegistryValues = Record<string, boolean | string | null>;
 type RegistryTarget = { id: string; uuid: string };
 export type RegistryRow = RegistryTarget & { values: RegistryValues; updatedAt?: string };
@@ -77,23 +78,33 @@ export type RunUpdate = RegistryTarget & {
   schema: RegistrySchema; before: RegistryRow; after: RegistryValues;
 };
 
-const browserIds = Object.keys(registryBrowserNames) as BrowserId[];
+const browserIds = Object.keys(registryBrowserNames) as (keyof typeof registryBrowserNames)[];
 const statusOptions = ['Работает', 'Упал'];
 const gitCodeField = 'mo5gkvrwgsgmw9tq2sj';
 // Existing 3282 fields must remain unavailable to schema-discovered browser IDs.
 const protectedColumnIds = [
-  idField, statusField, timeField, historicalBrowserFields.webkit[1], gitCodeField,
+  idField, statusField, timeField, gitCodeField,
   'jpadt7uv7mdmwahnzgd', 'r228muidxb8mw9tnvgx', 'epp4ynu3fsmw9tny3c', 'ilyh9w71ybmw9tob5z',
   '4jsm4u9y4ogmw9to8gt', 'zrl9k8rg4i9mwuwtm0g', '5fpi74dde2lmw9top5m', '0oc17dwozfemwibxnod',
   '8nkhn0tpyblmwibzhk0', 'k5j9t8hfo6hmw9tprjs',
 ];
 const columnId = (id: unknown): id is string => typeof id === 'string' && /^[a-z\d][a-z\d_-]*$/i.test(id);
-export function validRegistrySchema(value: unknown): value is RegistrySchema {
-  if (!value || typeof value !== 'object' || Object.keys(value).length !== browserIds.length) return false;
+function validColumnMap(value: unknown, browsers: readonly BrowserId[], known: Partial<Record<BrowserId, string>>,
+  forbidden: readonly string[]): boolean {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== browsers.length) return false;
   const mapped = value as RegistrySchema;
-  return browserIds.every(id => Object.hasOwn(mapped, id) && columnId(mapped[id]) &&
-    (knownBrowserIds[id] === undefined || mapped[id] === knownBrowserIds[id])) &&
-    new Set([...Object.values(mapped), ...protectedColumnIds]).size === browserIds.length + protectedColumnIds.length;
+  return browsers.every(id => Object.hasOwn(mapped, id) && columnId(mapped[id]) &&
+    (known[id] === undefined || mapped[id] === known[id])) &&
+    new Set([...Object.values(mapped), ...forbidden]).size === browsers.length + forbidden.length;
+}
+
+export function validRegistrySchema(value: unknown): value is RegistrySchema {
+  return validColumnMap(value, browserIds, knownBrowserIds, protectedColumnIds);
+}
+
+export function validArchivedRegistrySchema(value: unknown): value is Record<BrowserId, string> {
+  return validColumnMap(value, [...browserIds, 'chromium'], { ...knownBrowserIds, webkit: undefined },
+    [...protectedColumnIds, historicalBrowserFields.webkit[1]]);
 }
 
 export function registryValue(column: string, value: unknown): RegistryValues[string] {
@@ -136,7 +147,7 @@ export class RunJuxt extends Juxt {
       throw new CurrentRowDeferred('Изменились варианты колонки «Фактический прогон».');
     const mapped = Object.fromEntries(browserIds.map(browser =>
       [browser, requireColumn(registryBrowserColumn(browser), 'boolean', knownBrowserIds[browser]).id]));
-    if (!validRegistrySchema(mapped)) throw new CurrentRowDeferred('Пересекаются колонки новой и исторической матриц браузеров.');
+    if (!validRegistrySchema(mapped)) throw new CurrentRowDeferred('Не подтверждены отдельные колонки браузеров.');
     return mapped;
   }
 

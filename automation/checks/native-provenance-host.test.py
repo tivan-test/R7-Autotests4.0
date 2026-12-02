@@ -489,6 +489,16 @@ class RealNativeBuildTest(unittest.TestCase):
 
 
 class HostLaunchTest(unittest.TestCase):
+    def test_native_yandex_path_survives_without_trusting_a_verified_binding(self):
+        host = load_host()
+        with tempfile.TemporaryDirectory() as directory:
+            path = "/Applications/Yandex.app/Contents/MacOS/Yandex"
+            with patch.dict(os.environ, {"R7_YANDEX_EXECUTABLE": path,
+                                         "R7_YANDEX_VERIFIED_EXECUTABLE": "/forged"}):
+                result = host.native_environment(Path(directory), Path("/browser-cache"), "fixture")
+            self.assertEqual(result.get("R7_YANDEX_EXECUTABLE"), path)
+            self.assertNotIn("R7_YANDEX_VERIFIED_EXECUTABLE", result)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="r7-t8-host-")
         self.addCleanup(temporary.cleanup)

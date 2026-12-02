@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, realpathSync, renameSync, rmSync, statSync, wr
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { JSONReport, JSONReportSpec, JSONReportSuite, JSONReportTest, JSONReportTestResult, JSONReportTestStep } from '@playwright/test/reporter';
 import { readCurrentSnapshot } from './backup';
+import { engineSelectionLabel, type EngineTargets } from './engine-targets';
 import { redact, redactTestTitle } from './env';
 import type { FirstFailure } from './failure-reporter';
 import { browserProjectIds, isKnownProjectName, isSetupProjectName, setupProjectName } from './selection';
@@ -22,6 +23,7 @@ import {
 export type TestPair = { id: string; project: string; file: string };
 type Plan = {
   setupId: 'SM-0000'; setupFile: string; setupProjects?: readonly string[]; expected: TestPair[]; expectedProductIds: string[]; browsers: string[];
+  engineTargets?: EngineTargets;
 };
 type AttemptStatus = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted';
 type PairStatus = AttemptStatus | 'blocked' | 'missing';
@@ -214,6 +216,7 @@ function summarizeAttempt(result: JSONReportTestResult, diagnostic: FirstFailure
 type RunInput = {
   plan: Plan; runDir: string; operationId: string; startedAt: Date; stand: string | null;
   codeRevision?: string | null;
+  enginePlanSha256?: string;
   experimental?: true;
   redactPaths?: readonly string[];
   report?: JSONReport; finished: boolean; playwrightExitCode: number | null; signal: string | null;
@@ -271,6 +274,7 @@ function storedAttempt(input: RunInput, result: JSONReportTestResult, rawId: unk
 export async function buildRunResult(input: RunInput): Promise<{ result: RunResultV2; attachments: Map<string, string> }> {
   const inlineErrors = input.report ? materializeInlinePngs(input.runDir, input.report) : [];
   const { plan, runDir, operationId, startedAt, finished, stand, report, playwrightExitCode, signal, failures } = input;
+  if (plan.engineTargets && !input.enginePlanSha256) throw Error('Отсутствует SHA-256 плана с выбранными целями реестра.');
   const scrub = (text: string) => redact(text, input.redactPaths);
   const actual = (report ? allSpecs(report.suites) : []).flatMap(spec => spec.tests.map(test => ({
     id: /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0] ?? null,
@@ -382,6 +386,7 @@ export async function buildRunResult(input: RunInput): Promise<{ result: RunResu
   const { codeRevision: _candidate, ...environment } = input.environment ?? {};
   return { attachments, result: {
     schemaVersion: 2, expectedSetup, environment: input.environment ? environment as RunResultV2['environment'] : null,
+    ...(plan.engineTargets && { engineTargets: plan.engineTargets, enginePlanSha256: input.enginePlanSha256 }),
     ...(input.browserAvailability && { preflight: input.browserAvailability.map(item => storedPreflight(item, scrub)) }),
     publicationState: input.publicationState ?? 'local',
     ...(input.nativeExecution && { nativeExecution: input.nativeExecution }),
@@ -418,7 +423,9 @@ function reportMarkdown(result: RunResult | RunResultV2): string {
     '', `Операция — ${result.operationId}`,
     isVersion2(result) ? `Кандидат редакции — ${result.codeRevision ?? 'не определён'}` : `Редакция — ${result.codeRevision ?? 'непроверенная'}`,
     `Начало — ${result.startedAt}. Окончание — ${result.finishedAt}.`,
-    `Контур — ${markdown(result.stand ?? 'не определён')}. Браузеры — ${result.browsers.join(', ')}.`,
+    ...(isVersion2(result) && result.engineTargets
+      ? [`Контур — ${markdown(result.stand ?? 'не определён')}.`, engineSelectionLabel(result.engineTargets)]
+      : [`Контур — ${markdown(result.stand ?? 'не определён')}. Браузеры — ${result.browsers.join(', ')}.`]),
     `Исход — ${labels[result.outcome]}. Код выхода Runner — ${result.exitCode}.`,
     `Запрошенные ID — ${result.expectedProductIds.join(', ')}.`,
     `ID, проверка которых выполнялась — ${result.executedProductIds.join(', ') || 'нет'}.`,
@@ -446,7 +453,7 @@ function reportMarkdown(result: RunResult | RunResultV2): string {
     if (isVersion2(result) && isVersion2Pair(test)) lines.push(markdown(pairFactLabel(test)));
     for (const attempt of test.attempts) {
       lines.push('', `### Попытка ${attempt.number} · ${descriptions[attempt.status]}`, '');
-      if (isVersion2(result) && isVersion2Attempt(attempt)) lines.push(markdown(attemptFactLabel(attempt)));
+      if (isVersion2(result) && isVersion2Attempt(attempt)) lines.push(markdown(attemptFactLabel(attempt, !!result.engineTargets)));
       if (attempt.step) lines.push(`Шаг — ${markdown(attempt.step)}`);
       if (attempt.expectation) lines.push(`Ожидание шага — ${markdown(attempt.expectation)}`);
       if (attempt.error) lines.push(`Фактически — ${markdown(attempt.error)}`);

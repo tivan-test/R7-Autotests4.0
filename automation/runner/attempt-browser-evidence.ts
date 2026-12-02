@@ -1,3 +1,4 @@
+import { dockerWorkerSource } from './docker-execution';
 import type { ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { relative, sep } from 'node:path';
@@ -38,7 +39,10 @@ function currentAttempt(): Attempt | undefined {
   const caseId = /^(?:SM|RG)-\d{4}(?= )/.exec(info.title)?.[0];
   const file = relative(info.project.testDir, info.file).split(sep).join('/');
   if (!caseId || !file || file.startsWith('../') || !isAttemptTestId(info.testId)) return;
+  const entry = (info as TestInfo & { _requireFile?: string })._requireFile;
+  const dockerSourceSha256 = entry === info.file ? dockerWorkerSource(info.file, file) : undefined;
   const observation: WorkerAttemptObservation = {
+    ...(dockerSourceSha256 && { dockerSourceSha256 }),
     key: { ...installed.phase, project, testId: info.testId, workerIndex: info.workerIndex, retry: info.retry }, caseId, file,
     observedAt: new Date().toISOString(), processes: [],
     runtime: { os: process.platform, arch: process.arch, playwrightVersion: packageInfo.version },

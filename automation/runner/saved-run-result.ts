@@ -5,6 +5,7 @@ import { sameYandexTuple, type YandexCompatibilityTuple } from './browser-enviro
 import { isAttemptBrowserVersion, matchesAttemptBrowserIdentity, type BrowserRuntime, type VerifiedAttemptProcess } from './browser-evidence';
 import { rosettaImageLabel } from './browser-process-image';
 import type { BrowserId } from './browsers';
+import { isEngineTargets, type EngineTargets } from './engine-targets';
 import { isRowId } from './juxt';
 import { attemptPlaywrightVersion, isAttemptTestId, maxAttemptProcesses, type PhaseAttemptFact } from './phase-attempt-evidence';
 import type { Attempt, BrowserResult, RunResult, TestPair } from './run-result';
@@ -38,6 +39,8 @@ export type BrowserResultV2 = Omit<BrowserResult, 'attempts'> & {
 export type RunResultV2 = Omit<RunResult, 'tests' | 'unmatchedTests'> & {
   schemaVersion: 2;
   expectedSetup: TestPair[];
+  engineTargets?: EngineTargets;
+  enginePlanSha256?: string;
   environment: AttemptRuntime | null;
   preflight?: Preflight[];
   nativeExecution?: NativeExecution;
@@ -152,15 +155,37 @@ export function pairFactLabel(pair: BrowserResultV2): string {
     reason, endedAt && `Время факта — ${endedAt}.`].filter(Boolean).join(' ');
 }
 
-export function attemptFactLabel(attempt: AttemptV2): string {
+function engineProcessLabel(process: VerifiedAttemptProcess): string {
+  return `${process.engine} ${process.engineVersion} · ${process.product}${process.build ? ' · ' + process.build : ''}`;
+}
+
+export function observedEngineLabel(result: RunResultV2): string {
+  const observed = new Set<string>();
+  for (const { id, project } of [...result.expectedSetup, ...result.expected]) {
+    for (const attempt of result.tests[id][project].attempts) {
+      for (const process of attempt.evidence?.processes ?? []) {
+        if (process.status === 'verified') observed.add(engineProcessLabel(process));
+      }
+    }
+  }
+  return `Фактические движки — ${[...observed].join(', ') || 'не подтверждены'}.`;
+}
+
+export function attemptFactLabel(attempt: AttemptV2, engineMode = false): string {
   const fact = attempt.evidence;
   const scope = attempt.phase ? `Фаза — ${attempt.phase}.` : '';
   if (!fact) return [scope, 'Фактический профиль неизвестен.', attempt.evidenceMissing].filter(Boolean).join(' ');
   const actual = fact.processes.flatMap(process => process.status === 'verified'
-    ? [`${process.actualBrowser} ${process.browserVersion} (${process.role})`] : []);
-  return [scope, actual.length ? `Фактические профили — ${actual.join(', ')}.` : 'Фактический профиль неизвестен.',
+    ? [`${engineMode ? engineProcessLabel(process) : `${process.actualBrowser} ${process.browserVersion}`} (${process.role})`] : []);
+  const profiles = engineMode ? 'Фактические движки' : 'Фактические профили';
+  const provenance = engineMode ? [
+    `SHA-256 сценария — ${verifiedSourceSha256(fact.source) ?? 'не подтверждён'}. Редакция — ${fact.revision.confirmed ?? 'не подтверждена'}.`,
+    fact.source.status === 'verified' && 'basis' in fact.source && fact.source.basis === 'immutable-docker-image'
+      ? `Манифест образа Docker SHA-256 — ${fact.source.manifestSha256}.` : '',
+  ] : [];
+  return [scope, actual.length ? `${profiles} — ${actual.join(', ')}.` : 'Фактический профиль неизвестен.',
     `Среда — ${fact.runtime.os} ${fact.runtime.osVersion}, ${fact.runtime.arch}, Playwright ${fact.runtime.playwrightVersion}.`,
-    ...attemptProblems(attempt)].filter(Boolean).join(' ');
+    ...provenance, ...attemptProblems(attempt)].filter(Boolean).join(' ');
 }
 
 type Dict = Record<string, unknown>;
@@ -287,8 +312,11 @@ function validPreflight(value: unknown): value is Dict {
 function validSource(value: unknown) {
   if (!record(value)) return false;
   if (value.status === 'verified') {
-    if (Object.hasOwn(value, 'basis')) return value.basis === 'immutable-native-image' &&
-      only(value, ['status', 'basis', 'expectedSha256', 'imageSourceSha256', 'launchRef']) && launchId(value.launchRef) &&
+    if (value.basis === 'immutable-native-image') return only(value,
+      ['status', 'basis', 'expectedSha256', 'imageSourceSha256', 'launchRef']) && launchId(value.launchRef) &&
+      sha256(value.expectedSha256) && value.imageSourceSha256 === value.expectedSha256;
+    if (value.basis === 'immutable-docker-image') return only(value,
+      ['status', 'basis', 'expectedSha256', 'imageSourceSha256', 'manifestSha256']) && sha256(value.manifestSha256) &&
       sha256(value.expectedSha256) && value.imageSourceSha256 === value.expectedSha256;
     return only(value, ['status', 'expectedSha256', 'observedSha256']) &&
       sha256(value.expectedSha256) && value.observedSha256 === value.expectedSha256;
@@ -394,6 +422,10 @@ function validateV2(result: RunResultV2) {
     optional(result.preflight, entries => Array.isArray(entries) && entries.every(validPreflight) &&
       entries.every(entry => browserId(entry.id) && result.browsers.includes(entry.id)) && unique(entries.map(entry => entry.id))));
   const projects = result.browsers;
+  if (Object.hasOwn(result, 'engineTargets')) {
+    check(!result.experimental && sha256(result.enginePlanSha256) && isEngineTargets(result.engineTargets, projects) &&
+      !result.preflight?.some(entry => entry.status === 'available' && (entry.engine !== entry.id || entry.channel !== undefined)));
+  } else check(!Object.hasOwn(result, 'enginePlanSha256'));
   check(result.expectedSetup.length === projects.length && unique(result.expectedSetup.map(pair => pair.project)) &&
     new Set(result.expectedSetup.map(pair => pair.file)).size === 1 &&
     result.expectedSetup.every(pair => validPlanPair(pair, projects, true)) &&
@@ -404,6 +436,8 @@ function validateV2(result: RunResultV2) {
     result.expectedProductIds.every(id => new Set(result.expected.filter(pair => pair.id === id).map(pair => pair.file)).size === 1) &&
     planned.size === result.expected.length + result.expectedSetup.length);
   const { nativeExecution } = result;
+  const dockerEngineMode = !!result.engineTargets && result.environment?.runtime === 'docker';
+  let dockerManifestSha256: string | undefined;
   const inputDigests = nativeInputs(result, planned);
   const phases = new Map<string, string>();
   const observedKeys = new Map<string, { count: number; claimsUniqueBinding: boolean }>();
@@ -415,8 +449,8 @@ function validateV2(result: RunResultV2) {
     const requested = browserProjectIds.find(browser => project === browser || project === setupProjectName(browser)) ?? null;
     check(pair.requestedBrowser === requested && pair.role === (id === result.setupId && isSetupProjectName(project) ? 'setup' : 'product'));
     for (const attempt of pair.attempts) {
-      let nativeBinding = false;
-      const phasePair = nativeExecution && attempt.phase && JSON.stringify([attempt.phase, id, pair.file, project]);
+      let immutableBinding = false;
+      const phasePair = (nativeExecution || dockerEngineMode) && attempt.phase && JSON.stringify([attempt.phase, id, pair.file, project]);
       if (phasePair) phasePairs.add(phasePair);
       if (attempt.phase && !pair.outsidePlan) {
         check((pair.role === 'setup' && attempt.phase === project) ||
@@ -430,15 +464,26 @@ function validateV2(result: RunResultV2) {
         check(isDeepStrictEqual(attempt.evidence.runtime, result.environment) &&
           attempt.evidence.revision.candidate === result.codeRevision);
         const { source, revision } = attempt.evidence;
+        const basis = source.status === 'verified' && 'basis' in source ? source.basis : undefined;
         if (source.status === 'verified' && 'basis' in source) {
-          check(nativeExecution?.sealed && source.launchRef === nativeExecution.launchRef &&
-            source.imageSourceSha256 === inputDigests.get(`${id}:${project}`) && revision.confirmed === nativeExecution.commit);
+          if (source.basis === 'immutable-native-image') {
+            check(nativeExecution?.sealed && source.launchRef === nativeExecution.launchRef &&
+              source.imageSourceSha256 === inputDigests.get(`${id}:${project}`) && revision.confirmed === nativeExecution.commit);
+          } else {
+            check(dockerEngineMode && result.environment?.os === 'linux' && phasePair && !pair.outsidePlan &&
+              revision.confirmed && attempt.evidence.processReason !== 'duplicate-attempt' &&
+              (dockerManifestSha256 === undefined || dockerManifestSha256 === source.manifestSha256));
+            dockerManifestSha256 = source.manifestSha256;
+            confirmedPhasePairs.add(phasePair);
+            immutableBinding = true;
+          }
         }
+        if (dockerEngineMode && (source.status === 'verified' || revision.confirmed)) check(basis === 'immutable-docker-image');
         if (nativeExecution && revision.confirmed) {
           check(nativeExecution.sealed && phasePair && !pair.outsidePlan && inputDigests.has(`${id}:${project}`) &&
             revision.confirmed === nativeExecution.commit && attempt.evidence.processReason !== 'duplicate-attempt');
           confirmedPhasePairs.add(phasePair);
-          nativeBinding = true;
+          immutableBinding = true;
         }
         if (nativeExecution && source.status === 'verified') check('basis' in source);
       }
@@ -446,7 +491,7 @@ function validateV2(result: RunResultV2) {
       if (key) {
         const observed = observedKeys.get(key) ?? { count: 0, claimsUniqueBinding: false };
         observed.count++;
-        if (nativeBinding || attempt.evidence && attempt.evidence.processReason !== 'duplicate-attempt') observed.claimsUniqueBinding = true;
+        if (immutableBinding || attempt.evidence && attempt.evidence.processReason !== 'duplicate-attempt') observed.claimsUniqueBinding = true;
         observedKeys.set(key, observed);
       }
     }
@@ -498,6 +543,7 @@ export function readSavedResult(rawBytes: Uint8Array, mode?: 'publication'): Sav
     return { kind: 'v2', result, rawBytes };
   }
   check(!Object.hasOwn(payload, 'expectedSetup') && !Object.hasOwn(payload, 'publicationState') &&
-    !Object.hasOwn(payload, 'preflight') && !Object.hasOwn(payload, 'environment'));
+    !Object.hasOwn(payload, 'preflight') && !Object.hasOwn(payload, 'environment') &&
+    !Object.hasOwn(payload, 'engineTargets') && !Object.hasOwn(payload, 'enginePlanSha256'));
   return { kind: 'legacy', result: payload as unknown as LegacyRunResult, rawBytes };
 }

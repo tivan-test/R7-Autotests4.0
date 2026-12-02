@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -12,13 +12,15 @@ import { ensureSessionLifetime, PRODUCT_PHASE_MS, SESSION_RESERVE_MS, sessionRem
 import { runPlaywrightProcess as playwright } from './process';
 import { finishNativeLaunch, nativeExecution, readNativeLaunch, validateNativeSelection,
   type NativeLaunch, type NativePhaseProcesses } from './native-execution';
-import { RunJuxt } from './juxt-run';
+import { dockerExecutionStatus } from './docker-execution';
+import { registryBrowserColumn, RunJuxt } from './juxt-run';
 import { publishSaved, readPublishableArchive, readYandexCompatibility, savedRunDirectory } from './publish-run';
 import { firstFailures } from './failure-reporter';
 import { collectPhaseAttemptFacts, phaseEvidenceKey, type NativePhaseCapture, type PhaseAttemptFact } from './phase-attempt-evidence';
 import { capturePhaseSource, phaseSourceDiskSha256 } from './attempt-source-evidence';
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic, type PhaseTestAssociation } from './run-result';
-import { observedAttemptKey } from './saved-run-result';
+import { isVersion2, observedAttemptKey, observedEngineLabel } from './saved-run-result';
+import { engineProjects, engineSelectionLabel, normalizeEngineTargets } from './engine-targets';
 import { normalizeBrowsers, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from './browsers';
 import {
   checkYandexCompatibility, isYandexBrowserEvidence, probeBrowsers, type ProbeOptions,
@@ -71,15 +73,18 @@ function optionsFromCli(args: string[]): RunOptions & LocalOptions & { list?: bo
       list: { type: 'boolean' },
       'check-env': { type: 'boolean' },
       'experimental-yandex': { type: 'boolean' },
+      'engine-mode': { type: 'boolean' },
     },
   });
   const { only, grep, browsers, list, local, publish, ids } = values;
   const resume = values['resume-publication'];
   const checkEnv = values['check-env'];
   const experimental = values['experimental-yandex'];
+  const engineMode = values['engine-mode'];
+  const diagnosticChromium = engineMode && browsers?.trim() === 'chromium';
   if (experimental) {
     const selectors = tokens.filter(token => token.kind === 'option' && token.name === 'browsers');
-    if (selectors.length !== 1 || browsers !== 'yandex' || !local || publish || resume !== undefined) {
+    if (selectors.length !== 1 || browsers !== 'yandex' || !local || publish || engineMode || resume !== undefined) {
       throw Error('--experimental-yandex используется только с одним явным --browsers yandex и --local.');
     }
   }
@@ -99,7 +104,9 @@ function optionsFromCli(args: string[]): RunOptions & LocalOptions & { list?: bo
     only: onlyKind,
     ids: ids?.split(',').map(value => value.trim()),
     grep: grep === undefined ? undefined : new RegExp(grep),
-    browsers: normalizeBrowsers(browsers),
+    ...(engineMode && !diagnosticChromium
+      ? { engineTargets: normalizeEngineTargets(browsers) }
+      : { browsers: normalizeBrowsers(browsers) }),
     list, checkEnv, local, resume,
     ...(experimental && { experimental: true as const }),
   };
@@ -195,9 +202,13 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
   return withRunnerSignals(async (signal, publishing, lock) => {
     if (options.checkEnv) {
       const environment = browserRuntime();
-      const browsers = await probe(options.browsers, { signal, runtime: environment });
+      const ids = options.engineTargets ? engineProjects(options.engineTargets) : options.browsers;
+      const dockerExecution = options.engineTargets && environment.runtime === 'docker' ? dockerExecutionStatus() : undefined;
+      const browsers = await probe(ids, { signal, runtime: environment });
       signal.throwIfAborted();
-      console.log(JSON.stringify({ environment, browsers }, null, 2));
+      console.log(JSON.stringify({ environment, browsers, dockerExecution,
+        ...(options.engineTargets && { engineTargets: options.engineTargets, selection: engineSelectionLabel(options.engineTargets) }),
+      }, null, 2));
       return Number(browsers.some(browser => browser.status === 'blocked'));
     }
     if (options.resume) {
@@ -208,6 +219,10 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
       const current = archiveBinding(archive);
       if (before.kind !== current.kind || before.operationId !== current.operationId || before.resultSha256 !== current.resultSha256 ||
           before.reportSha256 !== current.reportSha256) throw Error('Исходные файлы Runner изменились во время проверки.');
+      if (isVersion2(archive.result) && archive.result.engineTargets) {
+        console.log(engineSelectionLabel(archive.result.engineTargets));
+        console.log(observedEngineLabel(archive.result));
+      }
       printTestOutcome(archive.result);
       loadNativeJuxtToken(launch?.settingsDirectory);
       publishing();
@@ -215,6 +230,7 @@ export async function main(args: string[], probe: Probe = probeBrowsers): Promis
     }
     const plan = makeRunPlan(await loadProductCatalog(signal, launch), options);
     signal.throwIfAborted();
+    if (plan.engineTargets) console.log(engineSelectionLabel(plan.engineTargets));
     console.log(`Проекты: ${plan.browsers.join(', ')}. Подготовка: ${plan.setupId}. Продуктовые тесты: ${plan.expectedProductIds.join(', ') || 'не выбраны'}.`);
 
     if (options.list) {
@@ -258,6 +274,9 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   const interruptedPairs = new Set<string>();
   let finished = false;
   const environment = browserRuntime(process.env, launch?.commit);
+  const dockerStatus = plan.engineTargets && environment.runtime === 'docker' ? dockerExecutionStatus() : undefined;
+  const docker = dockerStatus?.verified ? dockerStatus : undefined;
+  if (dockerStatus && !dockerStatus.verified) diagnostics.push(dockerStatus.reason);
   const nativeCandidates: NativePhaseCapture['candidates'] = new Map();
   const phaseTests = new WeakMap<JSONReportTest, PhaseTestAssociation>();
   const yandexCompatibility = plan.browsers.includes('yandex') ? readYandexCompatibility() : [];
@@ -266,13 +285,17 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   let yandexExecutable: string | undefined;
   const redactPaths = suppliedExecutable ? [suppliedExecutable] : [];
   const executableFor = (browserId: BrowserId) => browserId === 'yandex' ? yandexExecutable : undefined;
+  let enginePlanSha256: string | undefined;
   function savePlan(browserAvailability?: readonly BrowserAvailability[]) {
-    writeAtomic(join(runDir, 'plan.json'), JSON.stringify({
+    const saved = JSON.stringify({
       operationId, startedAt, codeRevision: environment.codeRevision, browserEnvironment: environment,
       setupId: plan.setupId, setupProjects: plan.setupProjects, expected: plan.expected, browsers: plan.browsers,
+      ...(plan.engineTargets && { engineTargets: plan.engineTargets, setupFile: plan.setupFile }),
       ...(experimental && { experimental }),
       ...(browserAvailability && { browserAvailability }),
-    }, null, 2) + '\n');
+    }, null, 2) + '\n';
+    writeAtomic(join(runDir, 'plan.json'), saved);
+    if (plan.engineTargets) enginePlanSha256 = createHash('sha256').update(saved).digest('hex');
   }
   savePlan();
   async function runPhase(browserId: BrowserId, pairs: typeof plan.expected, env: Record<string,string>, phase: 'setup'|'products') {
@@ -303,7 +326,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     const candidates: NativePhaseCapture['candidates'] = new Map();
     const native = launch && { launch, cliPid: reply.pid, candidates };
     const attemptFacts = collectPhaseAttemptFacts(phaseEnvelope, partial, evidencePairs, environment,
-      sourceBoundary, launch ? undefined : { before, after }, native);
+      sourceBoundary, launch ? undefined : { before, after }, native, docker);
     if (native) {
       const workerPids = new Set<number>();
       for (const [fact, candidate] of candidates) {
@@ -475,7 +498,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
   }
   const { result, attachments } = await buildRunResult({
     plan, runDir, operationId, startedAt, stand, report, ...preparation, finished: finished && !signal,
-    codeRevision: environment.codeRevision, experimental, redactPaths,
+    codeRevision: environment.codeRevision, enginePlanSha256, experimental, redactPaths,
     playwrightExitCode: aggregateExitCode, signal, diagnostics, failures, interruptedPairs,
     environment, browserAvailability, phaseTests, yandexCompatibility, nativeExecution: execution, publicationState: local ? 'local' : 'deferred',
   });
@@ -488,6 +511,7 @@ async function runPlan(plan: RunPlan, { local, experimental }: LocalOptions, pro
     result.diagnostics.push(interruption(runSignal.reason));
   }
   saveRunResult(runDir, result);
+  if (result.engineTargets) console.log(observedEngineLabel(result));
   if (report) writeAtomic(join(runDir, 'playwright.json'), redactPlaywrightReport(report, attachments, redactPaths) + '\n');
   if (result.exitCode) {
     console.error(`Исход прогона — ${result.outcome === 'incomplete' ? 'неполный' : 'с ошибками'}.`);
@@ -536,9 +560,10 @@ async function publish(dir: string, archive: PublishableArchive, client: RunJuxt
   });
   console.log(`Отчёт в Juxt: ${url}. Подтверждено пар реестра: ${confirmed}.`);
   if (newer.length) console.log(`В реестре сохранены более свежие результаты: ${newer.join(', ')}.`);
+  const engineMode = isVersion2(archive.result) && archive.result.engineTargets;
   for (const pair of pairs ?? []) {
     if (pair.state === 'conflict' || pair.state === 'deferred')
-      console.error(`${pair.id} · ${pair.browser} — ${pair.state === 'conflict' ? 'конфликт' : 'отложено'}. ${pair.outcome}${pair.endedAt ? ' · ' + pair.endedAt : ''}. ${redact(pair.reason)}`);
+      console.error(`${pair.id} · ${engineMode ? registryBrowserColumn(pair.browser) : pair.browser} — ${pair.state === 'conflict' ? 'конфликт' : 'отложено'}. ${pair.outcome}${pair.endedAt ? ' · ' + pair.endedAt : ''}. ${redact(pair.reason)}`);
   }
   return Number(Object.keys(deferred).length > 0);
 }

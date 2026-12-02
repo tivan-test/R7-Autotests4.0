@@ -7,6 +7,7 @@ import type { TestInfo } from '@playwright/test';
 import { ROOT } from './env';
 import type { AttemptKey, PhasePair } from './phase-attempt-evidence';
 import { browserProjectIds, setupProjectName } from './selection';
+import { verifiedYandexExecutableKey } from './browsers';
 
 const systemPath = '/usr/bin:/bin:/usr/sbin:/sbin';
 const packages = ['@playwright/test', 'playwright', 'playwright-core', 'dotenv'] as const;
@@ -227,7 +228,7 @@ export function nativePlaywrightEnv(launch: NativeLaunch, selected: Record<strin
   const tmp = directory('tmp');
   const env = Object.fromEntries(Object.entries(selected).filter(([key]) =>
     /^R7_USER[123]_(?:LOGIN|PASSWORD|FULL_NAME)$/.test(key) ||
-    ['BASE_URL', 'CORP_LOGIN_HOST', 'R7_ATTEMPT_PHASE', 'R7_FAILURE_DIAGNOSTICS_FILE'].includes(key)));
+    ['BASE_URL', 'CORP_LOGIN_HOST', 'R7_ATTEMPT_PHASE', 'R7_FAILURE_DIAGNOSTICS_FILE', verifiedYandexExecutableKey].includes(key)));
   return {
     ...env, CI: '1', FORCE_COLOR: '0', PATH: systemPath, R7_NO_DOTENV: '1',
     ...(env.R7_ATTEMPT_PHASE && { [nativeLaunchRefKey]: launch.launchRef }),

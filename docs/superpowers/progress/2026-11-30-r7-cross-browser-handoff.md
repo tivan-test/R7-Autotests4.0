@@ -1,5 +1,141 @@
 # R7 cross-browser: состояние и передача агенту
 
+## ВОЗОБНОВЛЕНО — 02.12.2026: серверный Runner через движки
+
+Последний checkpoint: candidate `0db57f40e02cda2a3fd898446e594381427d55c9`,
+операция `d1a43102-a60c-4cf0-8185-d23e54dde17e`: SM-0001–SM-0010,
+30/30 продуктовых попыток и 3/3 подготовок retry0 passed, все доказательства
+применимы. Независимый spec/evidence reviewer подтвердил 33 факта и критерии
+десяти строк. Код и бизнес-каталог тестов не менялись.
+
+Публикация пока отложена: reviewers нашли ретро-переназначение legacy WebKit
+на Safari, отказ чтения старых шестиколоночных v2 receipts и неполную проверку
+удаления engine-полей результата. Исполнитель engine_runner_targets исправляет
+эти случаи; engine_code_review проверяет diff. Дополнительно baked snapshot
+был старше текстовых правок Juxt. Штатный read-only export обновил его до
+`2026-12-02T15-19-57-113Z-19e84b6a-e0f5-4086-91b2-5147d3dbfab4`:
+367 ручных / 341 реестровая строка, поля таблиц не менялись.
+
+Точное следующее действие: принять исправления legacy reader/publisher,
+собрать новый candidate вместе с актуальным snapshot и повторить только эту
+десятку. Нельзя ослаблять проверку revision/manifest, чтобы публиковать старый
+прогон из нового образа. Затем завершить независимое ревью, коммит, Git push,
+публикация результата через Runner и проверка десяти строк. Старые неуспешные
+и успешные неопубликованные прогоны сохранить. Полную матрицу не считать готовой.
+
+Последняя команда пользователя отменяет остановку ниже и задаёт engine-only
+режим для обычных прогонов. Chrome/Edge/Яндекс → Chromium, Firefox → Playwright
+Firefox, Safari → WebKit. Брендовые приложения не требуются. Отчёт сохраняет
+выбранные названия, фактические движки и версии. Галочки меняются только для
+выбранных и реально проверенных колонок. Старые результаты не переименовывать.
+
+Рабочий checkout:
+`/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/cross-browser-navigation-9`,
+ветка `release/cross-browser-navigation-9`, HEAD `91521b26f54a497876bca0da0e1777a626e00d54`.
+Сохранён исходный diff: `private/engine-runner-20261202/before-engine-change.patch`.
+Установленный агентом Яндекс перемещён в
+`/Users/t1/.Trash/Yandex-Codex-20261202-174227.app`, данные профиля не удалялись.
+Квитанция: `private/engine-runner-20261202/removed-local-yandex.json`.
+
+В работе два исполнителя: engine_runner_targets (выбор/план/отчёты/publisher)
+и server_engine_provenance (Docker/подтверждение исходников попытки).
+Основная сессия меняет wrapper/документацию и проводит сквозную проверку.
+Следующее точное действие: завершить их интеграцию, проверить локальные
+контракты, собрать точную Git-редакцию Docker и выполнить малый реальный набор
+в Chromium/Firefox/WebKit. Только затем независимое ревью и коммит.
+Бизнес-код тестов, их ID и строки Juxt на этом этапе не менялись.
+
+Интеграция выполнена. Текущий candidate object
+`4ddd68dc5935d9178ce9f215c4afd62efd245006` удерживается в
+`refs/codex-checkpoints/engine-runner-20261202`; ветка ещё не продвинута.
+Собран `cross-browser-navigation-9-runner` через новый build-image.sh из
+точного Git-архива. `--check-env --browsers all` подтвердил Linux arm64 без
+эмуляции и доступность Chromium 156.0.8078.80, Firefox 157.0, WebKit 27.2.
+Манифест образа подтверждён:
+`a5434ed4f155d5d92a3a8bd991d95f7ed63a2f23e6573f389555979f83f8cf40`.
+Первый preflight выявил неучтённый readonly mount Docker init; добавлено
+точечное разрешение с отрицательными тестами, повтор прошёл.
+Запущен малый продуктовый прогон SM-0001 × три движка / пять выбранных колонок;
+итог пока не принят. Лог: `private/engine-runner-20261202/pilot.log`.
+Десять исходных строк Juxt сохранены в `juxt-before.json` в том же каталоге.
+Точное следующее действие: дождаться результата пилота, проверить evidence,
+затем первая десятка и независимое ревью; до этого ничего не публиковать.
+
+Разделы ниже — исторические checkpoints, не текущая команда остановки.
+
+## СТОП пользователя — 02.12.2026, после запуска batch1
+
+Работа остановлена по прямому указанию пользователя. Пользователь уточнил:
+прогоны должны выполняться серверным Runner, предпочтительно через движки;
+установка фактического Яндекс Браузера на локальный Mac оказалась нежелательным
+расширением. Следующее действие — обсудить выбор движков/настоящих браузеров и
+честное обозначение результатов. Не возобновлять прогоны без команды пользователя.
+
+Операция batch1 `954eecb6-bbc6-448f-a271-aaa1eb033881` прервана SIGINT.
+В логе есть 13 завершённых продуктовых пар из 40, итогового result.json нет.
+Партия НЕ принята, результат не публиковался. Дочерние процессы завершились,
+native mount снят; оставшаяся блокировка PID14790 подтверждена как принадлежавшая
+этой операции и освобождена после проверки отсутствия процесса. Приватная
+квитанция: `private/cross-browser-resume-20261202/stopped-checkpoint.json`.
+
+Сохранённые завершённые пилоты Linux/native SM-0001 остаются отдельными фактами.
+Последние source changes остаются незакоммиченным рабочим diff; candidate object
+`f3aed8841a9cdb051151d6b3e30f31d35b3c4da2` удерживается локальной ссылкой
+`refs/codex-checkpoints/yandex-native-20261202`. GitHub и Juxt не изменены.
+Установленный `/Applications/Yandex.app` пока сохранён; его удаление не выполнялось.
+
+Новые изменения native/Yandex/publisher ещё не прошли итоговое независимое ревью.
+Пилот Linux ранее принят только как ограниченный эксперимент. Полная совместимость
+Яндекса, batch1 и весь кроссбраузерный план не завершены.
+
+## Активное продолжение — 02.12.2026
+
+Checkout: `/Users/t1/R7/R7-Autotests4.0/.superpowers/worktrees/cross-browser-navigation-9`.
+Ветка `release/cross-browser-navigation-9`, исходный HEAD `91521b26f54a497876bca0da0e1777a626e00d54`.
+Существующий untracked `2026-12-01-web-pc-formatting-handoff.md` сохранён.
+Пользователь подтвердил T6 pilot SM-0001, затем исходный план партиями по 10
+существующих тестов и сильное независимое ревью после реализации и прогонов.
+Новые бизнес-сценарии/ID не нужны. Удалённые тесты не восстанавливать.
+
+Проверка publisher обнаружила устаревшие обязательные колонки WebKit/Chromium.
+Запись false поддерживается, но публикация в нынешнюю схему требует исправления T7.
+До принятия исправления — локальные прогоны, без выдуманных браузерных отметок.
+
+Обнаружен более поздний T6 отчёт в
+`/Users/t1/R7/R7-Autotests4.0/private/t6-product-20261201-m3ya9n5e/task-6-experimental-product-report.md`:
+две экспериментальные операции, частичные raw passes и failures; compatible
+не установлен, источник попыток unknown. Старые разделы ниже неполны в этой части.
+
+Пилот Linux завершён: операция `aa277ab5-2bb1-4ea2-8096-55f9941755bf`,
+SM-0000 + SM-0001 retry0 passed; experimental, evidenceApplicable=false.
+Независимый Astra high reviewer принял scoped spec/code/evidence; отчёт
+`.superpowers/sdd/2026-11-30-r7-cross-browser/yandex-pilot-review-20261202.md`.
+Замечание об устаревшем гайде исправлено.
+
+Native Яндекс установлен из официального arm64 DMG: 26.11.0.2030, Apple Developer
+ID Yandex LLC, Team 477EAT77S3, bundle ru.yandex.desktop.yandex-browser.
+Добавлены проверка подписи, process binding и адресная передача пути в launcher
+и Playwright. Первый sealed запуск выявил потерю verified binding, исправлено
+через RED/GREEN. Операция `b307b7d1-a422-496d-b969-69fecd3cac64` — blocked, не успех.
+Повтор `473185c5-b85d-460a-9cbc-812366cf1a34`: setup + SM-0001 retry0 passed;
+process/source/revision verified, единственное оставшееся ограничение —
+yandex-compatibility-unconfirmed. Каталог совместимости по-прежнему пуст.
+
+Текущий кандидат `f3aed8841a9cdb051151d6b3e30f31d35b3c4da2` создан как Git object
+без продвижения ветки для immutable сборки. Его изменения ещё не приняты ревью.
+Native image `b68e1325e2a78c5a4c114266ba83c922382d0fa85fbbda9fdf8fbbbbb3fcc8b9`,
+store `/Users/t1/R7/R7-Autotests4.0/private/t6-native-20261202`.
+Разрешён только scope SM-0000..SM-0010 × пять профилей для согласованных прогонов.
+Это разрешение запуска кандидата, а не приёмка готового покрытия.
+
+Проверки: Yandex/environment 41 pass; publisher 62 pass; связанные
+catalog/attempt/publication 73 pass, 3 opt-in skip; host 17 pass; typecheck 0.
+Команды/логи/переданные тексты Juxt: `private/cross-browser-resume-20261202/`.
+Начат batch1 SM-0001..SM-0010, core all local из sealed candidate.
+Точное следующее действие: дождаться batch1-core, затем выполнить batch1-yandex
+experimental local и сильное независимое ревью десяти строк + изменений Runner.
+Галочки и даты Juxt в этом продолжении ещё не менялись.
+
 ## Partial release checkpoint - 2026-12-01
 
 This release stops at the independently accepted T5 DOM-NAV batch, SM-0001 through SM-0009. Tested source: `34bec4e6ff169b8aff0538d3f2beea5e98ce69bc`; operation `08e48a4d-ad46-4804-bc1c-c5e746238e1b`; 36/36 product pairs and 4/4 setup passed at retry0. Only these 9 cases are the confirmed release scope. Other existing source files remain dependencies or unaccepted-for-release cases. Full T5/T8 acceptance remains OPEN.

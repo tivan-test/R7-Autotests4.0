@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { artifactHashes, expectedReportBodies, journalBody, publishSaved, readPublishableArchive, savedPairCurrentProblem } from '../runner/publish-run';
-import { buildRunResult, type RunResult } from '../runner/run-result';
+import { buildRunResult, saveRunResult, type RunResult } from '../runner/run-result';
 import { browserCheckbox, classifyPair, readSavedResult, type AttemptV2 } from '../runner/saved-run-result';
 import { journalUrl } from '../runner/juxt-run';
 import { webPcTests } from '../catalog/entries';
@@ -57,6 +57,61 @@ test('the saved result retains the product and setup pairs blocked before the fi
     schemaVersion: 2, published: false, expectedSetup: [{ id: 'SM-0000', file: setupFile, project: 'setup-firefox' }],
     expected: [{ id: 'SM-0001', file: productFile, project: 'firefox' }],
     tests: { 'SM-0000': { 'setup-firefox': { status: 'blocked' } }, 'SM-0001': { firefox: { status: 'blocked' } } },
+  });
+});
+
+test('saved engine targets are bound to the exact project plan and appear in reports', async () => {
+  const engineTargets = { version: 1 as const, targets: ['firefox' as const] };
+  const existing = await blockedResult();
+  const plan = { ...existing, setupFile, setupProjects: ['setup-firefox'], engineTargets };
+  const { result } = await buildRunResult({
+    plan, runDir: tmpdir(), operationId, startedAt: new Date(start), finished: false, stand: null,
+    enginePlanSha256: 'e'.repeat(64), playwrightExitCode: null, signal: null, diagnostics: [], failures: [],
+  });
+  await savedFixture(result, async dir => {
+    saveRunResult(dir, result);
+    const saved = readSavedResult(readFileSync(join(dir, 'result.json')));
+    expect(saved.result).toHaveProperty('engineTargets', engineTargets);
+    expect(readFileSync(join(dir, 'report.md'), 'utf8')).toContain('Цели реестра — Firefox → Firefox.');
+    expect(readFileSync(join(dir, 'report.html'), 'utf8')).toContain('Движки Playwright по плану — Firefox.');
+    expect(journalBody(result)).toContain('Цели реестра — Firefox → Firefox.');
+  });
+  const reject = (payload: object) => expect(() => readSavedResult(Buffer.from(JSON.stringify(payload)))).toThrow();
+  for (const invalid of [
+    null, { version: 2, targets: ['firefox'] }, { version: 1, targets: [] },
+    { version: 1, targets: ['firefox', 'firefox'] }, { version: 1, targets: ['webkit'] },
+    { version: 1, targets: ['firefox', 'chrome'] }, { version: 1, targets: ['safari'] },
+    { version: 1, targets: ['firefox'], projects: ['firefox'] },
+  ]) reject({ ...result, engineTargets: invalid });
+  reject({ ...archivedResult(), engineTargets });
+  reject({ ...result, experimental: true });
+});
+
+test('a saved engine archive refuses a target change that leaves the engine plan unchanged', async () => {
+  const result = await blockedResult();
+  result.browsers = ['chromium'];
+  result.expected[0].project = 'chromium';
+  result.expectedSetup[0].project = 'setup-chromium';
+  result.tests['SM-0000'] = { 'setup-chromium': { ...result.tests['SM-0000']['setup-firefox'], requestedBrowser: 'chromium' } };
+  result.tests['SM-0001'] = { chromium: { ...result.tests['SM-0001'].firefox, requestedBrowser: 'chromium' } };
+  const engineTargets = { version: 1 as const, targets: ['chrome' as const] };
+  const plan = JSON.stringify({ operationId, startedAt: result.startedAt, codeRevision: result.codeRevision, setupId: result.setupId,
+    setupFile, setupProjects: ['setup-chromium'], browsers: ['chromium'], expected: result.expected, engineTargets });
+  const bound = { ...result, engineTargets, enginePlanSha256: createHash('sha256').update(plan).digest('hex') };
+  await savedFixture(bound, async dir => {
+    expect(() => readPublishableArchive(dir)).toThrow(/plan\.json/);
+    writeFileSync(join(dir, 'plan.json'), plan);
+    const archive = readPublishableArchive(dir);
+    expect(archive.publication.pairs?.map(pair => pair.browser)).toEqual(['chrome']);
+    const { engineTargets: _targets, enginePlanSha256: _planSha, ...downgraded } = bound;
+    writeFileSync(join(dir, 'result.json'), JSON.stringify(downgraded));
+    expect(() => readPublishableArchive(dir)).toThrow(/plan\.json/);
+    const edited = { ...bound, engineTargets: { version: 1, targets: ['chrome', 'edge'] } };
+    writeFileSync(join(dir, 'result.json'), JSON.stringify(edited));
+    expect(() => readPublishableArchive(dir)).toThrow(/plan\.json/);
+    writeFileSync(join(dir, 'result.json'), JSON.stringify(bound));
+    writeFileSync(join(dir, 'plan.json'), plan + '\n');
+    expect(() => readPublishableArchive(dir)).toThrow(/plan\.json/);
   });
 });
 
@@ -246,6 +301,48 @@ async function classifierResult(attempts = [classifierAttempt()]) {
   result.tests['SM-0001'] = { chrome: { ...pair, flaky: classification.outcome === 'flaky', classification } };
   return result;
 }
+
+test('saved Docker engine attempts require one immutable image manifest', async () => {
+  const result = await classifierResult([classifierAttempt('failed'), classifierAttempt('passed', 1)]);
+  const pair = result.tests['SM-0001'].chrome;
+  result.browsers = ['firefox'];
+  result.engineTargets = { version: 1, targets: ['firefox'] };
+  result.enginePlanSha256 = 'e'.repeat(64);
+  result.expected[0].project = 'firefox';
+  result.expectedSetup[0].project = 'setup-firefox';
+  result.tests['SM-0000'] = { 'setup-firefox': { ...result.tests['SM-0000']['setup-chrome'], requestedBrowser: 'firefox' } };
+  result.tests['SM-0001'] = { firefox: pair };
+  pair.requestedBrowser = 'firefox';
+  for (const [retry, attempt] of pair.attempts.entries()) {
+    const evidence = attempt.evidence!;
+    evidence.key.project = evidence.requestedBrowser = 'firefox';
+    evidence.processes = [{ status: 'verified', ordinal: 1, role: 'worker', actualBrowser: 'firefox', engine: 'firefox',
+      browserVersion: '148.0', engineVersion: '148.0', product: 'Playwright Firefox', image: 'firefox/firefox',
+      build: 'firefox-1555', versionSource: 'protocol', browserPid: 20 + retry, launchPid: 20 + retry }];
+  }
+  pair.classification = classifyPair(pair);
+  const read = (payload: object) => readSavedResult(Buffer.from(JSON.stringify(payload)), 'publication');
+  expect(() => read(result)).toThrow('Повреждённый сохранённый результат');
+
+  const rebased = JSON.parse(JSON.stringify(result));
+  const attempts = rebased.tests['SM-0001'].firefox.attempts;
+  for (const { evidence } of attempts) evidence.source = { status: 'verified', basis: 'immutable-docker-image',
+    expectedSha256: classifierSource, imageSourceSha256: classifierSource, manifestSha256: 'c'.repeat(64) };
+  const saved = read(rebased);
+  expect(saved.kind).toBe('v2');
+  await savedFixture(saved.result, async dir => {
+    saveRunResult(dir, saved.result);
+    for (const report of [journalBody(saved.result), readFileSync(join(dir, 'report.md'), 'utf8'),
+      readFileSync(join(dir, 'report.html'), 'utf8')]) {
+      expect(report).toContain('firefox 148.0 · Playwright Firefox');
+      expect(report).toContain('Манифест образа Docker SHA-256 — ' + 'c'.repeat(64));
+    }
+  });
+  const { engineTargets: _targets, enginePlanSha256: _planSha, ...legacyBinding } = rebased;
+  expect(() => read(legacyBinding)).toThrow('Повреждённый сохранённый результат');
+  attempts[1].evidence.source.manifestSha256 = 'd'.repeat(64);
+  expect(() => read(rebased)).toThrow('Повреждённый сохранённый результат');
+});
 
 const nativeLaunchRef = '579c6e07-5aa4-4616-b17f-340f2e21e866';
 const nativeCommit = 'b'.repeat(64);
@@ -529,6 +626,42 @@ test('v2 journal attributes each flat or phased PNG to its own retry', async () 
   });
 });
 
+test('an original six-column v2 receipt replays read-only against its published journal', async () => {
+  const result = await classifierResult();
+  result.tests['SM-0001'].chrome.registryRowId = rowId;
+  const chrome = 'h9fp9cgh4vemwic8ta0', edge = 'or803vmrspmwic9023', firefox = 'l80kuax8h4nmwic99l4';
+  const date = 'bs7lyrjmz0mmw9tpbvj', status = 'qa94f4huiq8mw9toztj';
+  const columns = { chrome, edge, firefox, yandex: 'yy3148d64krmwica4ul', webkit: 'old-webkit', chromium: 'old-chromium' };
+  const docId = 81;
+  await savedFixture(result, async dir => {
+    const { publication } = readPublishableArchive(dir);
+    const fact = publication.pairs![0];
+    const beforeValues = Object.fromEntries([...Object.values(columns), date, status].map(id => [id, null]));
+    const receipt = { ...publication, columns, docId, journal: journalUrl(docId), published: true,
+      pairs: [{ ...fact, columnId: chrome, state: 'confirmed' as const, reason: 'Archived registry write' }],
+      writes: [{ before: { id: fact.id, uuid: rowId, values: beforeValues }, after: { [chrome]: true }, confirmed: true }],
+    };
+    const receiptPath = join(dir, 'publication.json');
+    const original = JSON.stringify(receipt);
+    writeFileSync(receiptPath, original);
+    expect(readPublishableArchive(dir).publication).toEqual(receipt);
+
+    const fail = async () => { throw Error('A read-only receipt attempted a mutation or a registry call'); };
+    const client = {
+      async findReport(_name: string, operation: string, bodies?: readonly string[]) {
+        expect(operation).toEqual(result.operationId);
+        expect(bodies).toContain(journalBody(result));
+        return docId;
+      },
+      checkRegistry: fail, createReport: fail, completeReportImages: fail, record: fail,
+    };
+    expect(await publishSaved(dir, client, fail)).toMatchObject({ url: journalUrl(docId), historical: true, confirmed: 0 });
+    expect(readFileSync(receiptPath, 'utf8')).toEqual(original);
+    writeFileSync(receiptPath, JSON.stringify({ ...receipt, columns: { ...columns, webkit: 'zbh9mbaoyskmwic9xhn' } }));
+    expect(() => readPublishableArchive(dir)).toThrow('publication.json');
+  });
+});
+
 test('a pinned first-pass archive patches Chrome and replays without a second write', async () => {
   const entry = webPcTests.find(test => test.id === 'SM-0001')!;
   const setupEntry = webPcTests.find(test => test.id === 'SM-0000')!;
@@ -548,7 +681,7 @@ test('a pinned first-pass archive patches Chrome and replays without a second wr
     writeFileSync(script, `
       import { mock } from 'bun:test';
       import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-      import { randomUUID } from 'node:crypto';
+      import { createHash, randomUUID } from 'node:crypto';
       import { dirname, join } from 'node:path';
       let yandexCatalog = null;
       const fs = {...await import('node:fs')};
@@ -564,18 +697,22 @@ test('a pinned first-pass archive patches Chrome and replays without a second wr
       const backup = { ...await import(backupPath) };
       const id = 'fy4l1j3kzmmw9tn5l8', at = 'bs7lyrjmz0mmw9tpbvj', status = 'qa94f4huiq8mw9toztj';
       const browserColumns = [['Chrome','h9fp9cgh4vemwic8ta0'],['Edge','or803vmrspmwic9023'],['Firefox','l80kuax8h4nmwic99l4'],
-        ['WebKit','fixture-webkit'],['Yandex','yy3148d64krmwica4ul'],['Chromium','fixture-chromium']];
+        ['Safari','zbh9mbaoyskmwic9xhn'],['Yandex','yy3148d64krmwica4ul']];
       const columns = [{ id, name:'ID', type:'text' },{ id:at,name:'Последняя проверка',type:'datetime' },
         { id:status,name:'Фактический прогон',type:'select',options:['Работает','Упал'] },
-        { id:'zbh9mbaoyskmwic9xhn',name:'Safari',type:'boolean' },
         { id:'mo5gkvrwgsgmw9tq2sj',name:'Git code',type:'url' },
         ...browserColumns.map(([name,id])=>({name,id,type:'boolean'}))];
       const row = { id: ${JSON.stringify(entry.registryRowId)}, data: { [id]:'SM-0001',[at]:null,[status]:null,
         ...Object.fromEntries(browserColumns.map(([,id])=>[id,null])) } };
       const snapshot = { documentId:3282, exportedAt:'2026-11-29T10:00:00.000Z', schema:{columns},rows:[structuredClone(row)] };
       mock.module(backupPath, () => ({...backup, SNAPSHOT_ROOT:${JSON.stringify(dir)}, readVerifiedPair: async () => ({input:{exportedAt:snapshot.exportedAt},webPc:snapshot}) }));
-      const { publishSaved } = await import(${JSON.stringify(module)});
-      const { RunJuxt } = await import(${JSON.stringify(juxt)});
+      const dockerPath = ${JSON.stringify(new URL('../runner/docker-execution.ts', import.meta.url).pathname)};
+      const docker = {...await import(dockerPath)};
+      let dockerManifest;
+      mock.module(dockerPath, () => ({ ...docker, readDockerExecution: () => dockerManifest
+        ? {commit:${JSON.stringify(classifierRevision)},manifestSha256:dockerManifest} : undefined }));
+      const { publishSaved, journalBody, readPublishableArchive } = await import(${JSON.stringify(module)});
+      const { RunJuxt, journalUrl } = await import(${JSON.stringify(juxt)});
       const { classifyPair } = await import(${JSON.stringify(new URL('../runner/saved-run-result.ts', import.meta.url).pathname)});
       const directory = ${JSON.stringify(dir)};
       let runParent = dirname(directory);
@@ -628,6 +765,9 @@ test('a pinned first-pass archive patches Chrome and replays without a second wr
       const firefoxWorker = {status:'verified',ordinal:1,role:'worker',actualBrowser:'firefox',
         browserVersion:'148.0',engineVersion:'148.0',engine:'firefox',product:'Playwright Firefox',image:'firefox/firefox',
         build:'firefox-1555',versionSource:'protocol',browserPid:20,launchPid:20};
+      const webkitWorker = {status:'verified',ordinal:1,role:'worker',actualBrowser:'webkit',
+        browserVersion:'27.2',engineVersion:'27.2',engine:'webkit',product:'Playwright WebKit',
+        image:'minibrowser-wpe/bin/MiniBrowser',build:'webkit-2370',versionSource:'playwright-build',browserPid:21,launchPid:20};
       const edgeWorker = {status:'verified',ordinal:1,role:'worker',actualBrowser:'edge', browserVersion:'124.0',
         engineVersion:'124.0',engine:'chromium',product:'Microsoft Edge',image:'msedge',channel:'msedge',
         versionSource:'package',browserPid:30,launchPid:30};
@@ -668,6 +808,13 @@ test('a pinned first-pass archive patches Chrome and replays without a second wr
         configure(run, target, attempt);
         const path=join(runParent,'run_'+run.operationId);
         mkdirSync(path);
+        if (run.engineTargets) {
+          const plan = JSON.stringify({ operationId:run.operationId, startedAt:run.startedAt, codeRevision:run.codeRevision,
+            setupId:run.setupId, setupFile:run.expectedSetup[0].file, setupProjects:run.expectedSetup.map(pair => pair.project),
+            browsers:run.browsers, expected:run.expected, engineTargets:run.engineTargets });
+          writeFileSync(join(path,'plan.json'), plan);
+          run.enginePlanSha256 = createHash('sha256').update(plan).digest('hex');
+        }
         writeFileSync(join(path,'result.json'),JSON.stringify(run));
         writeFileSync(join(path,'report.md'),'Fixture raw report');
         return path;
@@ -894,6 +1041,111 @@ test('a pinned first-pass archive patches Chrome and replays without a second wr
       const freshEvidence = {older:olderEvidence, equal:equalSnapshot.pairs[0].state, stale:staleRow.pairs[0].state,
         updated:updated.pairs[0].state, patch:fresh.patches.slice(2), mark:row.data[chromeColumn]};
 
+      isolateArchives();
+      const engines = new TestJuxt('fixture');
+      const engineChrome = 'h9fp9cgh4vemwic8ta0', engineEdge = 'or803vmrspmwic9023', engineYandex = 'yy3148d64krmwica4ul';
+      const engineFirefox = 'l80kuax8h4nmwic99l4', engineSafari = 'zbh9mbaoyskmwic9xhn';
+      delete row.updatedAt;
+      Object.assign(row.data, {[id]:'SM-0001',[at]:null,[status]:null,
+        [engineChrome]:true,[engineEdge]:true,[engineYandex]:true,[engineFirefox]:true,[engineSafari]:true});
+      snapshot.rows[0] = structuredClone(row);
+      snapshot.exportedAt = '2026-11-29T10:00:00.000Z';
+      const engineRun = (offset, status, targets, extra = () => {}) => another('chromium',offset,status,(run,pair,attempt) => {
+        if (targets) {
+          run.engineTargets = {version:1, targets};
+          const { expectedSha256 } = attempt.evidence.source;
+          attempt.evidence.source = {status:'verified', basis:'immutable-docker-image', expectedSha256,
+            imageSourceSha256:expectedSha256, manifestSha256:'c'.repeat(64)};
+        }
+        if (status === 'skipped') run.executedProductIds = [];
+        run.registry.exportedAt = snapshot.exportedAt;
+        attempt.evidence.processes = [{status:'verified',ordinal:1,role:'worker',actualBrowser:'chromium',
+          browserVersion:'149.0.0.0',engineVersion:'149.0.0.0',engine:'chromium',product:'Playwright Chromium Headless Shell',
+          image:'chrome-headless-shell-linux64/chrome-headless-shell',build:'chromium_headless_shell-1248',
+          versionSource:'protocol',browserPid:20,launchPid:20}];
+        extra(pair, attempt);
+        pair.classification = classifyPair(pair);
+      });
+      const retired = new TestJuxt('fixture');
+      const oldWebKit = await publishSaved(another('webkit',380,'failed',(run,pair,attempt) => {
+        attempt.evidence.processes = [webkitWorker];
+        pair.classification = classifyPair(pair);
+      }),retired);
+      const oldWebKitEvidence = { pairs:oldWebKit.pairs, patches:retired.patches, value:row.data[engineSafari] };
+
+      process.env.R7_RUNNER_RUNTIME = 'docker';
+      dockerManifest = 'd'.repeat(64);
+      const diagnostic = await publishSaved(engineRun(400,'passed'),engines);
+      const enginePath = engineRun(500,'failed',['edge','yandex']);
+      const otherImage = await publishSaved(enginePath,engines);
+      dockerManifest = 'c'.repeat(64);
+      const engineFailed = await publishSaved(enginePath,engines);
+      const engineReplay = await publishSaved(enginePath,engines);
+      const engineArchive = JSON.parse(readFileSync(join(enginePath,'result.json'),'utf8'));
+      const engineNewer = await publishSaved(engineRun(450,'passed',['edge']),engines);
+      const engineFlaky = await publishSaved(engineRun(600,'passed',['chrome'],(pair, attempt) => {
+        const failed = structuredClone(attempt);
+        failed.status = 'failed';
+        attempt.number = 2;
+        attempt.retry = attempt.evidence.key.retry = 1;
+        attempt.workerIndex = attempt.evidence.key.workerIndex = 1;
+        pair.attempts = [failed, attempt];
+        pair.ms = 20;
+        pair.retryCount = 1;
+        pair.flaky = true;
+      }),engines);
+      const engineSkipped = await publishSaved(engineRun(700,'skipped',['chrome']),engines);
+      const beforeSafari = structuredClone(row.data);
+      const safariPath = another('webkit',800,'failed',(run,pair,attempt) => {
+        run.engineTargets = {version:1, targets:['safari']};
+        run.registry.exportedAt = snapshot.exportedAt;
+        const { expectedSha256 } = attempt.evidence.source;
+        attempt.evidence.source = {status:'verified', basis:'immutable-docker-image', expectedSha256,
+          imageSourceSha256:expectedSha256, manifestSha256:'c'.repeat(64)};
+        attempt.evidence.processes = [webkitWorker];
+        pair.classification = classifyPair(pair);
+      });
+      const safari = await publishSaved(safariPath,engines);
+      delete process.env.R7_RUNNER_RUNTIME;
+      const engineEvidence = {
+        otherImage: otherImage.pairs, diagnostic: diagnostic.pairs, failed: engineFailed.pairs, replay: engineReplay.pairs, newer: engineNewer.pairs,
+        flaky: engineFlaky.pairs, skipped: engineSkipped.pairs, patches:engines.patches, beforeSafari, safari:safari.pairs,
+        row:structuredClone(row.data),
+        process:engineArchive.tests['SM-0001'].chromium.attempts[0].evidence.processes[0].actualBrowser,
+        requested:engineArchive.tests['SM-0001'].chromium.requestedBrowser,
+      };
+
+      isolateArchives();
+      const mixedHistoryClient = new TestJuxt('fixture');
+      Object.assign(row.data, {[id]:'SM-0001',[at]:null,[status]:null,
+        [engineChrome]:true,[engineEdge]:true,[engineYandex]:true,[engineFirefox]:true,[engineSafari]:true});
+      snapshot.rows[0] = structuredClone(row);
+      snapshot.rows[0].data[at] = '2026-11-29T09:00:00.000Z';
+      const historicPath = another('chrome',950,'passed',(run,pair) => addBrowser(run,pair,'webkit','passed',webkitWorker,50));
+      const historic = readPublishableArchive(historicPath);
+      const oldColumns = { chrome:engineChrome, edge:engineEdge, firefox:engineFirefox, yandex:engineYandex,
+        webkit:'retired-webkit', chromium:'retired-chromium' };
+      const historicalDocId = await mixedHistoryClient.createReport('30.11.2026 13:00', journalBody(historic.result));
+      const oldPairs = historic.publication.pairs.map(fact => ({ ...fact, columnId:oldColumns[fact.browser],
+        state:'confirmed', reason:'Original confirmed receipt' }));
+      writeFileSync(join(historicPath,'publication.json'), JSON.stringify({ ...historic.publication, columns:oldColumns,
+        docId:historicalDocId, journal:journalUrl(historicalDocId), published:true, pairs:oldPairs,
+        writes:[{ before:{ id:'SM-0001',uuid:row.id,values:Object.fromEntries([...Object.values(oldColumns),at,status].map(key=>[key,null])) },
+          after:{ [engineChrome]:true,[oldColumns.webkit]:true }, confirmed:true }] }));
+      process.env.R7_RUNNER_RUNTIME = 'docker';
+      const historicChrome = await publishSaved(engineRun(900,'failed',['chrome']),mixedHistoryClient);
+      const protectedSafari = await publishSaved(another('webkit',920,'failed',(run,pair,attempt) => {
+        run.engineTargets = {version:1, targets:['safari']};
+        run.registry.exportedAt = snapshot.exportedAt;
+        const { expectedSha256 } = attempt.evidence.source;
+        attempt.evidence.source = {status:'verified', basis:'immutable-docker-image', expectedSha256,
+          imageSourceSha256:expectedSha256, manifestSha256:'c'.repeat(64)};
+        attempt.evidence.processes = [webkitWorker];
+        pair.classification = classifyPair(pair);
+      }),mixedHistoryClient);
+      const mixedHistory = { chrome:historicChrome.pairs, safari:protectedSafari.pairs, patches:mixedHistoryClient.patches };
+      delete process.env.R7_RUNNER_RUNTIME;
+
       const envPath = ${JSON.stringify(new URL('../runner/env.ts', import.meta.url).pathname)};
       const env = {...await import(envPath)};
       mock.module(envPath, () => ({ ...env, RUN_RUNS:dirname(syntheticReceiptPath), loadNativeJuxtToken() {
@@ -906,7 +1158,7 @@ test('a pinned first-pass archive patches Chrome and replays without a second wr
         blankRecovery:blankRecovery.pairs[0].state, noOp:noOp.pairs[0].state, invalidError, invalidCalls, tokenReads, cliError,
         finalState, ownEvidence, lateEvidence, freshEvidence };
       console.log(JSON.stringify({...initial, chronology, mixed, drift, previousProduct, setup, nextPatches:next.patches,
-        documentError,pendingDocument,restoredDocument,wrongRow,stillWrong,failedPatches:failures.patches,simultaneousEvidence,review}));
+        documentError,pendingDocument,restoredDocument,wrongRow,stillWrong,failedPatches:failures.patches,simultaneousEvidence,review,engineEvidence,oldWebKitEvidence,mixedHistory}));
     `);
     const hashes = artifactHashes(dir);
     const proc = Bun.spawnSync([process.execPath, '--no-env-file', script], {
@@ -975,6 +1227,39 @@ test('a pinned first-pass archive patches Chrome and replays without a second wr
         mark:false,patch:[{h9fp9cgh4vemwic8ta0:false,bs7lyrjmz0mmw9tpbvj:'2026-11-30T10:00:00.410Z',
           qa94f4huiq8mw9toztj:'Упал'}]},
     });
+    expect(observed.oldWebKitEvidence).toMatchObject({
+      patches: [], value: true,
+      pairs: [{ browser: 'webkit', state: 'deferred', reason: expect.stringMatching(/архив.*WebKit|WebKit.*архив/i) }],
+    });
+    expect(observed.mixedHistory).toMatchObject({
+      chrome: [{ browser:'chrome',state:'newer',columnId:'h9fp9cgh4vemwic8ta0' }],
+      safari: [{ browser:'webkit',state:'confirmed',columnId:'zbh9mbaoyskmwic9xhn' }],
+      patches: [{ zbh9mbaoyskmwic9xhn:false }],
+    });
+    const engines = observed.engineEvidence;
+    expect(engines.diagnostic).toMatchObject([{ browser:'chromium',state:'deferred',reason:expect.stringMatching(/Диагностический/) }]);
+    expect(engines.otherImage).toMatchObject([
+      { browser:'edge',state:'deferred',reason:expect.stringMatching(/образ Docker/) },
+      { browser:'yandex',state:'deferred',reason:expect.stringMatching(/образ Docker/) },
+    ]);
+    expect(engines.failed).toMatchObject([
+      { browser:'edge',state:'confirmed',value:false,outcome:'failed' },
+      { browser:'yandex',state:'confirmed',value:false,outcome:'failed' },
+    ]);
+    expect(engines.replay).toEqual(engines.failed);
+    expect(engines.newer).toMatchObject([{ browser:'edge',state:'newer' }]);
+    expect(engines.flaky).toMatchObject([{ browser:'chrome',state:'confirmed',value:false,outcome:'flaky' }]);
+    expect(engines.skipped).toMatchObject([{ browser:'chrome',state:'deferred',outcome:'skipped' }]);
+    expect(engines.skipped[0]).not.toHaveProperty('value');
+    expect(engines.patches).toEqual([
+      { or803vmrspmwic9023:false,yy3148d64krmwica4ul:false,bs7lyrjmz0mmw9tpbvj:'2026-11-30T10:00:00.510Z',qa94f4huiq8mw9toztj:'Упал' },
+      { h9fp9cgh4vemwic8ta0:false,bs7lyrjmz0mmw9tpbvj:'2026-11-30T10:00:00.610Z',qa94f4huiq8mw9toztj:'Упал' },
+      { zbh9mbaoyskmwic9xhn:false,bs7lyrjmz0mmw9tpbvj:'2026-11-30T10:00:00.810Z',qa94f4huiq8mw9toztj:'Упал' },
+    ]);
+    expect(engines.beforeSafari).toMatchObject({ l80kuax8h4nmwic99l4:true,zbh9mbaoyskmwic9xhn:true });
+    expect(engines.safari).toMatchObject([{ browser:'webkit',state:'confirmed',value:false }]);
+    expect(engines.row).toMatchObject({ l80kuax8h4nmwic99l4:true,zbh9mbaoyskmwic9xhn:false });
+    expect([engines.process, engines.requested]).toEqual(['chromium', 'chromium']);
     expect(artifactHashes(dir)).toEqual(hashes);
   });
 });

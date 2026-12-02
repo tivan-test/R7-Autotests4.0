@@ -56,6 +56,53 @@ test('plan sorts case IDs before preserving deduplicated browser order', () => {
   expect(() => makeRunPlan([{ ...catalog[1], tags: ['@smoke', '@accounts-4'] }], { browsers: ['webkit'] })).toThrow('@accounts-N');
 });
 
+test('engine-mode lists each Playwright project once for all browser targets', () => {
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts',
+    '--engine-mode', '--browsers', 'all', '--list', '--ids', 'SM-0001'], {
+    cwd: join(import.meta.dir, '../..'),
+    env: { PATH: process.env.PATH, R7_NO_DOTENV: '1' },
+    timeout: 10_000,
+  });
+  const output = result.stdout.toString();
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  expect(output).toContain('Chrome → Chromium, Edge → Chromium, Yandex → Chromium, Firefox → Firefox, Safari → WebKit');
+  expect(output.match(/  \[([^\]]+)\] ›/g)).toEqual([
+    '  [setup-chromium] ›', '  [setup-firefox] ›', '  [setup-webkit] ›',
+    '  [chromium] ›', '  [firefox] ›', '  [webkit] ›',
+  ]);
+});
+
+test('explicit diagnostic Chromium still lists its project without selecting a registry column', () => {
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', 'automation/runner/run.ts',
+    '--engine-mode', '--browsers', 'chromium', '--list', '--ids', 'SM-0000'], {
+    cwd: join(import.meta.dir, '../..'),
+    env: { PATH: process.env.PATH, R7_NO_DOTENV: '1' },
+    timeout: 10_000,
+  });
+  const output = result.stdout.toString();
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  expect(output).toContain('[setup-chromium]');
+  expect(output).not.toContain('Цели реестра');
+});
+
+test('Docker engine preflight reports the selected engines and image verification', () => {
+  const script = `
+    import { main } from './automation/runner/run.ts';
+    await main(['--engine-mode', '--browsers', 'edge,yandex,safari', '--check-env'], async ids =>
+      ids.map(id => ({ id, status: 'blocked', reason: 'fixture' })));
+  `;
+  const result = Bun.spawnSync([process.execPath, '--no-env-file', '--eval', script], {
+    cwd: join(import.meta.dir, '../..'),
+    env: { PATH: process.env.PATH, R7_NO_DOTENV: '1', R7_RUNNER_RUNTIME: 'docker' },
+  });
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  expect(JSON.parse(result.stdout.toString())).toMatchObject({
+    engineTargets: { version: 1, targets: ['edge', 'yandex', 'safari'] },
+    browsers: [{ id: 'chromium' }, { id: 'webkit' }],
+    dockerExecution: { verified: false, reason: expect.any(String) },
+  });
+});
+
 test('Runner rejects an author case that disappeared from real Playwright discovery', () => {
   const root = join(import.meta.dir, '../..');
   const fixture = mkdtempSync(join(tmpdir(), 'r7-catalog-'));

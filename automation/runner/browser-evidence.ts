@@ -58,8 +58,7 @@ export function attemptBrowserIdentity(id: BrowserId, role: AttemptProcessRole, 
     case 'edge':
       return { engine: 'chromium', channel: 'msedge', product: 'Microsoft Edge', image: mac ? 'Microsoft Edge' : 'msedge', versionSource: brandSource };
     case 'yandex':
-      if (mac) return;
-      return { engine: 'chromium', product: 'Yandex Browser', image: 'yandex_browser', versionSource: 'package' };
+      return { engine: 'chromium', product: 'Yandex Browser', image: mac ? 'Yandex' : 'yandex_browser', versionSource: brandSource };
     case 'firefox':
       return { engine: 'firefox', product: 'Playwright Firefox', build: 'firefox-1555',
         image: mac ? 'firefox/Nightly.app/Contents/MacOS/firefox' : 'firefox/firefox', versionSource: 'protocol' };

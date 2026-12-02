@@ -699,18 +699,17 @@ class FilteredRegistry extends Fixture {
   }
 }
 const registryBrowsers = { chrome, edge: 'or803vmrspmwic9023', firefox: 'l80kuax8h4nmwic99l4',
-  webkit: 'fixture-webkit', yandex: 'yy3148d64krmwica4ul', chromium: 'fixture-chromium' };
+  webkit: 'zbh9mbaoyskmwic9xhn', yandex: 'yy3148d64krmwica4ul' };
 const registryColumns = [
   { id: idField, name: 'ID', type: 'text' },
   { id: at, name: 'Последняя проверка', type: 'datetime' },
   { id: status, name: 'Фактический прогон', type: 'select', options: ['Упал', 'Работает'] },
-  ...['Chrome', 'Edge', 'Firefox', 'WebKit', 'Yandex', 'Chromium'].map((name, index) =>
+  ...['Chrome', 'Edge', 'Firefox', 'Safari', 'Yandex'].map((name, index) =>
     ({ id: Object.values(registryBrowsers)[index], name, type: 'boolean' })),
-  { id: 'zbh9mbaoyskmwic9xhn', name: 'Safari', type: 'boolean' },
   { id: 'mo5gkvrwgsgmw9tq2sj', name: 'Git code', type: 'url' },
 ];
 
-test('registry schema pins all six canonical columns and refuses ambiguous or foreign schemas', async () => {
+test('registry schema accepts the five existing browser columns without requiring removed engine columns', async () => {
   class SchemaFixture extends RunJuxt {
     constructor(readonly columns: object[], readonly doc = 3282) { super('fixture'); }
     protected override async requestTool<T>(tool: string, args: Args) {
@@ -721,17 +720,18 @@ test('registry schema pins all six canonical columns and refuses ambiguous or fo
   }
   expect(await new SchemaFixture(registryColumns).checkRegistry()).toEqual(registryBrowsers);
   for (const columns of [
-    registryColumns.filter(column => column.name !== 'WebKit'),
-    [...registryColumns, { id: 'other', name: 'WebKit', type: 'text' }],
-    [...registryColumns, { id: registryBrowsers.chromium, name: 'Other', type: 'text' }],
+    registryColumns.filter(column => column.name !== 'Safari'),
+    [...registryColumns, { id: 'other', name: 'Safari', type: 'text' }],
+    [...registryColumns, { id: registryBrowsers.webkit, name: 'Other', type: 'text' }],
     registryColumns.map(column => column.name === 'Фактический прогон' ? { ...column, options: ['Работает'] } : column),
     registryColumns.map(column => column.name === 'Chrome' ? { ...column, id: 'unexpected-chrome' } : column),
+    registryColumns.map(column => column.name === 'Safari' ? { ...column, id: 'unexpected-safari' } : column),
   ]) await expect(new SchemaFixture(columns).checkRegistry()).rejects.toThrow();
   await expect(new SchemaFixture(registryColumns, 3288).checkRegistry()).rejects.toThrow();
 });
 
 test('a dynamic browser cannot take the known Git code column', async () => {
-  for (const browser of ['WebKit', 'Chromium']) {
+  for (const browser of ['Safari', 'Yandex']) {
     class HijackedSchema extends RunJuxt {
       protected override async requestTool<T>(tool: string) {
         expect(tool).toBe('datatable_get_schema');
@@ -740,6 +740,27 @@ test('a dynamic browser cannot take the known Git code column', async () => {
       }
     }
     await expect(new HijackedSchema('fixture').checkRegistry()).rejects.toThrow();
+  }
+});
+test('a failed browser clears only its checkbox and preserves the other browser marks and manual fields', async () => {
+  class ClearingRegistry extends FilteredRegistry {
+    protected override async requestTool<T>(tool: string, args: Args): Promise<T> {
+      if (tool !== 'datatable_update_row') return super.requestTool<T>(tool, args);
+      const row = this.table.find(r => r.id === args.rowId)!;
+      Object.assign(row.data, args.data);
+      return { ok: true } as T;
+    }
+  }
+  for (const column of Object.values(registryBrowsers)) {
+    const client = new ClearingRegistry(), row = client.table.find(r => r.data[idField] === 'SM-0003')!;
+    Object.assign(row.data, Object.fromEntries(Object.values(registryBrowsers).map(id => [id, true])),
+      { 'ilyh9w71ybmw9tob5z': 'Manual steps remain intact' });
+    const previous = structuredClone(row.data);
+    const target = { id: 'SM-0003', uuid: row.id };
+    const schema = await client.checkRegistry();
+    const before = await client.inspectResult(target, schema);
+    await client.record({ ...target, schema, before, after: { [column]: false } });
+    expect(row.data).toEqual({ ...previous, [column]: false });
   }
 });
 for (const guarded of [false, true]) {

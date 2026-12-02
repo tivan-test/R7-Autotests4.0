@@ -1,4 +1,5 @@
 import type { JSONReport, JSONReportSpec, JSONReportSuite } from '@playwright/test/reporter';
+import type { DockerImageProof } from './docker-execution';
 import type { TranslatedAttemptProcess } from './browser-environment';
 import { nativeAnnotation, nativeInput, readNativeAttempt, type NativeLaunch } from './native-execution';
 import { rosettaImageLabel } from './browser-process-image';
@@ -29,6 +30,7 @@ export type WorkerAttemptObservation = {
   caseId: string;
   file: string;
   observedAt: string;
+  dockerSourceSha256?: string;
   processes: AttemptProcessObservation[];
   runtime: Pick<BrowserRuntime, 'os' | 'arch' | 'playwrightVersion'>;
 };
@@ -108,7 +110,9 @@ function readObservation(raw: string, key: AttemptKey, pair: PhasePair, browserI
     if (processes.filter(p => p.role === 'worker').length !== 1) return;
     const verifiedPids = processes.flatMap((p) => p.status === 'verified' ? [p.browserPid] : []);
     if (new Set(verifiedPids).size !== verifiedPids.length) return;
-    return { observedAt: input.observedAt, processes };
+    const dockerSha = input.dockerSourceSha256;
+    return { observedAt: input.observedAt, processes,
+      dockerSha: typeof dockerSha === 'string' && /^[a-f0-9]{64}$/.test(dockerSha) ? dockerSha : undefined };
   } catch { return undefined; }
 }
 
@@ -121,11 +125,11 @@ export type NativePhaseCapture = {
 
 export function collectPhaseAttemptFacts(
   envelope: PhaseEnvelope, report: JSONReport, selectedPairs: readonly PhasePair[], runtime: BrowserRuntime,
-  sourceBoundary?: PhaseSourceBoundary, revisionBoundary?: PhaseRevisionBoundary, native?: NativePhaseCapture,
+  sourceBoundary?: PhaseSourceBoundary, revisionBoundary?: PhaseRevisionBoundary, native?: NativePhaseCapture, docker?: DockerImageProof,
 ): PhaseAttemptFact[] {
   const { codeRevision: _codeRevision, ...observedRuntime } = runtime;
   const revision = attemptRevisionFact(runtime, revisionBoundary);
-  const observations: { correlation: string; fact: PhaseAttemptFact; pair: PhasePair; candidate?: NativePhaseCandidate }[] = [];
+  const observations: { correlation: string; fact: PhaseAttemptFact; pair: PhasePair; candidate?: NativePhaseCandidate; dockerSha?: string }[] = [];
   const selectedTests = new Set<PhasePair>();
   const ambiguousPairs = new Set<PhasePair>();
   const collected = new Map<string, number>();
@@ -135,7 +139,7 @@ export function collectPhaseAttemptFacts(
     const id = /^(?:SM|RG)-\d{4}(?= )/.exec(spec.title)?.[0];
     for (const test of spec.tests) {
       const pair = selectedPairs.find(p => p.id === id && p.project === test.projectName && p.file === spec.file);
-      if (native && pair) {
+      if ((native || docker) && pair) {
         if (selectedTests.has(pair)) ambiguousPairs.add(pair);
         selectedTests.add(pair);
       }
@@ -161,7 +165,7 @@ export function collectPhaseAttemptFacts(
             imageSourceSha256: input.sourceSha256, launchRef: native.launch.launchRef,
           }) : source,
         } : undefined;
-        observations.push({ correlation, pair, candidate, fact: { key, caseId: pair.id, file: pair.file, requestedBrowser,
+        observations.push({ correlation, pair, candidate, dockerSha: observation?.dockerSha, fact: { key, caseId: pair.id, file: pair.file, requestedBrowser,
           observedAt: observation?.observedAt ?? null, processes: observation?.processes ?? [],
           ...(observation ? {} : { processReason: annotation.length ? 'annotation-invalid' : 'observation-missing' }),
           runtime: observedRuntime, source, revision,
@@ -170,10 +174,15 @@ export function collectPhaseAttemptFacts(
       test.annotations = test.annotations.filter(a => a.type !== phaseEvidenceAnnotation && a.type !== nativeAnnotation);
     }
   }
-  return observations.map(({ correlation, pair, fact, candidate }) => {
+  return observations.map(({ correlation, pair, fact, candidate, dockerSha }) => {
     if (collected.get(correlation) !== 1) return {
       ...fact, observedAt: null, processes: [], processReason: 'duplicate-attempt',
     };
+    if (docker && dockerSha && !ambiguousPairs.has(pair) && runtime.runtime === 'docker' && runtime.os === 'linux' &&
+        runtime.codeRevision === docker.commit && revisionBoundary?.before === docker.commit && revisionBoundary.after === docker.commit) {
+      fact.source = attemptSourceFact(envelope, pair, sourceBoundary, { imageSourceSha256: dockerSha, manifestSha256: docker.manifestSha256 });
+      if (fact.source.status === 'verified') fact.revision = attemptRevisionFact(runtime, revisionBoundary, docker.commit);
+    }
     if (candidate && !ambiguousPairs.has(pair)) native?.candidates.set(fact, candidate);
     return fact;
   });

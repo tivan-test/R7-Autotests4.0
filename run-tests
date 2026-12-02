@@ -3,18 +3,21 @@ set -eu
 cd "$(dirname "$0")"
 runtime=
 diagnostic=0
+engine_mode=1
 remaining=$#
 while [ "$remaining" -gt 0 ]; do
   argument=$1
   shift
   remaining=$((remaining - 1))
   case "$argument" in --list|--check-env) diagnostic=1 ;; esac
+  case "$argument" in --resume-publication|--resume-publication=*|--experimental-yandex|--engine-mode) engine_mode=0 ;; esac
   case "$argument" in
     --)
       # The remaining original arguments precede anything already rotated.
       set -- "$@" "$argument"
       while [ "$remaining" -gt 0 ]; do
         case "$1" in --list|--check-env) diagnostic=1 ;; esac
+        case "$1" in --resume-publication|--resume-publication=*|--experimental-yandex|--engine-mode) engine_mode=0 ;; esac
         set -- "$@" "$1"
         shift
         remaining=$((remaining - 1))
@@ -43,6 +46,12 @@ while [ "$remaining" -gt 0 ]; do
     *) set -- "$@" "$argument" ;;
   esac
 done
+
+# Engine selection applies only to new ordinary runs. Saved publications retain
+# the selection/provenance of their original execution.
+if [ "$engine_mode" -eq 1 ]; then
+  set -- --engine-mode "$@"
+fi
 
 if [ "$diagnostic" -eq 1 ]; then
   unset BASE_URL CORP_LOGIN_HOST JUXT_TOKEN JUXT_TOKEN_CODEX

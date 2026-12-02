@@ -11,6 +11,8 @@ import * as environment from '../runner/browser-environment';
 import type { BrowserAvailability, BrowserEvidence } from '../runner/browser-evidence';
 import type { YandexCompatibility } from '../runner/browsers';
 import { normalizeBrowsers } from '../runner/browsers';
+import { attemptBrowserIdentity } from '../runner/browser-evidence';
+import { nativePlaywrightEnv, type NativeLaunch } from '../runner/native-execution';
 import type { RunPlan } from '../runner/planning';
 import { artifactHashes, publishSaved } from '../runner/publish-run';
 import type { RunResult } from '../runner/run-result';
@@ -29,6 +31,46 @@ const compatible: YandexCompatibility = {
   status: 'compatible', os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64',
   browserVersion: '26.11.1.1112', playwrightVersion: '1.64.1', evidence: ['fixture accepted evidence'],
 };
+
+test('macOS Yandex uses its own bundle identity without pretending to be Chrome', () => {
+  expect(attemptBrowserIdentity('yandex', 'worker', 'darwin', 'arm64')).toEqual({
+    engine: 'chromium', product: 'Yandex Browser', image: 'Yandex', versionSource: 'bundle',
+  });
+  expect(environment.isYandexBrowserEvidence({ ...evidence, os: 'darwin', arch: 'arm64',
+    process: { pid: 123, executable: 'Yandex' } })).toBe(true);
+  expect(environment.isYandexBrowserEvidence({ ...evidence, os: 'darwin',
+    process: { pid: 123, executable: 'Google Chrome' } })).toBe(false);
+});
+
+test('native Playwright receives the Runner-verified Yandex binding without the unchecked source path', () => {
+  const control = mkdtempSync(join(tmpdir(), 'r7-native-yandex-env-'));
+  try {
+    const launch = { control, browserCache: '/browser-cache', launchRef: '/fixture/launch' } as NativeLaunch;
+    const env = nativePlaywrightEnv(launch, {
+      R7_YANDEX_VERIFIED_EXECUTABLE: '/Applications/Yandex.app/Contents/MacOS/Yandex',
+      R7_YANDEX_EXECUTABLE: '/unchecked/browser',
+    });
+    expect(env.R7_YANDEX_VERIFIED_EXECUTABLE).toBe('/Applications/Yandex.app/Contents/MacOS/Yandex');
+    expect(env.R7_YANDEX_EXECUTABLE).toBeUndefined();
+    expect(nativePlaywrightEnv(launch, {}).R7_YANDEX_VERIFIED_EXECUTABLE).toBeUndefined();
+  } finally { rmSync(control, { recursive: true, force: true }); }
+});
+
+test.skipIf(process.env.R7_TEST_YANDEX_MAC !== '1')('official installed macOS Yandex passes preflight and binds the live worker', async () => {
+  const executablePath = '/Applications/Yandex.app/Contents/MacOS/Yandex';
+  const probe = await environment.probeBrowser('yandex', { env: { R7_YANDEX_EXECUTABLE: executablePath } });
+  expect(probe).toMatchObject({ id: 'yandex', status: 'available', evidence: {
+    os: 'darwin', product: 'Yandex Browser', process: { executable: 'Yandex' },
+  } });
+  const server = await chromium.launchServer({ executablePath, headless: true });
+  const browser = await chromium.connect(server.wsEndpoint());
+  try {
+    const observed = await environment.observeAttemptBrowser({ id: 'yandex', engine: 'chromium',
+      executablePath, core: false, experimental: true }, 'worker', browser.version(), server.process());
+    expect(observed).toMatchObject({ actualBrowser: 'yandex', product: 'Yandex Browser',
+      image: 'Yandex', versionSource: 'bundle', browserPid: server.process().pid });
+  } finally { await browser.close(); await server.close(); }
+}, 60_000);
 
 test('compatibility allows only an exact five-field key with confirmed Yandex identity and evidence', () => {
   expect(typeof environment.checkYandexCompatibility).toBe('function');

@@ -1,6 +1,5 @@
 services:
   runner:
-    platform: linux/amd64
     build:
       context: .
       dockerfile: docker/runner/Dockerfile
@@ -24,7 +23,13 @@ services:
       R7_USER3_FULL_NAME: ${R7_USER3_FULL_NAME:-}
     init: true
     stop_grace_period: 45s
-    ipc: host
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    shm_size: 1gb
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777
     volumes:
       - ./private/auth:/app/private/auth
       - ./private/runs:/app/private/runs

@@ -957,7 +957,8 @@ def native_environment(control, browser_path, nonce):
         path = control / name
         path.mkdir(mode=0o700)
         paths[name] = str(path)
-    allowed = {"BASE_URL", "CORP_LOGIN_HOST", "JUXT_TOKEN", "JUXT_TOKEN_CODEX", "R7_NO_DOTENV"}
+    allowed = {"BASE_URL", "CORP_LOGIN_HOST", "JUXT_TOKEN", "JUXT_TOKEN_CODEX", "R7_NO_DOTENV",
+               "R7_YANDEX_EXECUTABLE"}
     allowed.update(f"R7_USER{role}_{field}" for role in (1, 2, 3) for field in ("LOGIN", "PASSWORD", "FULL_NAME"))
     return {
         **{key: os.environ[key] for key in allowed if key in os.environ},

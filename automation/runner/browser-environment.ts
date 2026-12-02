@@ -43,7 +43,7 @@ function normalizedVersion(version: string): string {
 
 export function isYandexBrowserEvidence(actual: BrowserEvidence): boolean {
   return actual.id === 'yandex' && actual.engine === 'chromium' && actual.product === 'Yandex Browser' &&
-    actual.channel === undefined && actual.process?.executable === 'yandex_browser' &&
+    actual.channel === undefined && actual.process?.executable === (actual.os === 'darwin' ? 'Yandex' : 'yandex_browser') &&
     Number.isSafeInteger(actual.process.pid) && actual.process.pid > 0 &&
     versionPattern.test(actual.browserVersion) && versionPattern.test(actual.engineVersion);
 }
@@ -104,16 +104,24 @@ const brands = {
     mac: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', bundleId: 'com.google.Chrome' },
   edge: { product: 'Microsoft Edge', linux: '/opt/microsoft/msedge/msedge', package: 'microsoft-edge-stable',
     mac: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', bundleId: 'com.microsoft.edgemac' },
-  yandex: { product: 'Yandex Browser', linux: '/opt/yandex/browser/yandex_browser', package: 'yandex-browser-stable' },
+  yandex: { product: 'Yandex Browser', linux: '/opt/yandex/browser/yandex_browser', package: 'yandex-browser-stable',
+    mac: '/Applications/Yandex.app/Contents/MacOS/Yandex', bundleId: 'ru.yandex.desktop.yandex-browser' },
 } as const;
+
+// Observed on the official Apple Silicon distribution linked by browser.yandex.ru.
+// A plist alone cannot establish that an arbitrary application was signed by Yandex.
+const yandexSignature = 'anchor apple generic and identifier "ru.yandex.desktop.yandex-browser" and certificate leaf[subject.OU] = "477EAT77S3"';
+const signatureArgs = (executable: string) => ['--verify', '--strict', '-R', '=' + yandexSignature, executable];
 
 function brandedIdentity(id: keyof typeof brands, executable: string): Identity {
   const brand = brands[id];
   const wrongBrand = () => new ProbeProblem('Исполняемый файл не подтвердил принадлежность выбранному браузеру.');
   if (process.platform === 'darwin') {
-    if (id === 'yandex') throw new ProbeProblem('Нужна подтверждённая проверка издателя Яндекс Браузера для macOS.');
     const macBrand = brands[id];
     if (executable !== macBrand.mac) throw wrongBrand();
+    if (id === 'yandex') execFileSync('/usr/bin/codesign', signatureArgs(executable), {
+      timeout: 5_000, stdio: 'ignore', env: { PATH: '/usr/bin:/bin' },
+    });
     const contents = dirname(dirname(executable));
     const info = join(contents, 'Info.plist');
     if (plist(info, 'CFBundleIdentifier') !== macBrand.bundleId ||
@@ -167,7 +175,10 @@ const brandInspectionOptions = { timeout: 650, maxBuffer: 4_096, killSignal: 'SI
 async function inspectActualBrand(id: keyof typeof brands, executable: string) {
   const brand = brands[id];
   let version: string;
-  if (process.platform === 'darwin' && id !== 'yandex') {
+  if (process.platform === 'darwin') {
+    if (executable !== brand.mac) return;
+    if (id === 'yandex') await inspectBrand('/usr/bin/codesign', signatureArgs(executable),
+      { ...brandInspectionOptions, timeout: 5_000 });
     const packageInfo = join(dirname(dirname(executable)), 'Info.plist');
     const fields = await Promise.all(['CFBundleIdentifier', 'CFBundleExecutable', 'CFBundleShortVersionString'].map(field =>
       inspectBrand('/usr/bin/plutil', ['-extract', field, 'raw', '-o', '-', packageInfo], brandInspectionOptions)));
@@ -209,7 +220,7 @@ export async function resolveManagedAttemptImage(registered: string, id: 'chromi
 async function attemptImage(profile: BrowserProfile, expected: NonNullable<ReturnType<typeof attemptBrowserIdentity>>) {
   const { id } = profile;
   if (id === 'chrome' || id === 'edge' || id === 'yandex') {
-    const image = process.platform === 'linux' ? brands[id].linux : id === 'yandex' ? undefined : brands[id].mac;
+    const image = process.platform === 'linux' ? brands[id].linux : process.platform === 'darwin' ? brands[id].mac : undefined;
     if (!image || await realpath(image) !== image || (id === 'yandex' && profile.executablePath !== image)) return;
     return { image };
   }

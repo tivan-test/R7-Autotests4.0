@@ -25,11 +25,20 @@ test('wrapper preserves argument boundaries and rejects invalid runtime before r
   const native = run(['--grep', 'SM (a); $word *', '--runtime', 'native', '--browsers', 'edge,chrome', '']);
   expect(native.exitCode).toBe(0);
   expect(native.stdout.toString().trimEnd().split('\n')).toEqual([
-    '<--no-env-file>', '<automation/runner/run.ts>', '<--grep>', '<SM (a); $word *>', '<--browsers>', '<edge,chrome>', '<>',
+    '<--no-env-file>', '<automation/runner/run.ts>', '<--engine-mode>', '<--grep>', '<SM (a); $word *>', '<--browsers>', '<edge,chrome>', '<>',
   ]);
   const docker = run(['--runtime=docker', '--list', '--browsers=all']);
   expect(docker.exitCode).toBe(0);
-  expect(docker.stdout.toString()).toContain('<runner>\n<--list>\n<--browsers=all>\n');
+  expect(docker.stdout.toString()).toContain('<runner>\n<--engine-mode>\n<--list>\n<--browsers=all>\n');
+  for (const runtime of ['native', 'docker']) {
+    for (const args of [['--resume-publication', 'private/runs/fixture'], ['--experimental-yandex', '--browsers=yandex']]) {
+      const historical = run(['--runtime=' + runtime, ...args]);
+      expect(historical.exitCode).toBe(0);
+      expect(historical.stdout.toString()).not.toContain('<--engine-mode>');
+    }
+    const explicit = run(['--runtime=' + runtime, '--engine-mode', '--browsers=all']);
+    expect(explicit.stdout.toString().match(/<--engine-mode>/g)).toHaveLength(1);
+  }
   for (const args of [['--runtime', 'other'], ['--runtime'], ['--runtime=native', '--runtime=docker']]) {
     const invalid = run(args);
     expect(invalid.exitCode).not.toBe(0);

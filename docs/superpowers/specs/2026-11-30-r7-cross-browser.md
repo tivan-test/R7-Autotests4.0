@@ -1,5 +1,32 @@
 # R7 4.0: кроссбраузерные web-pc автотесты
 
+## Уточнение пользователя — 02.12.2026: серверные проверки через движки
+
+Это актуальное решение заменяет прежнее требование запускать установленные
+брендовые приложения для обычного Runner. Существующий сценарий исполняется
+через Playwright: Chrome, Edge и Яндекс → Chromium; Firefox → сборка Playwright
+Firefox; Safari → WebKit. Названия колонок Juxt сохраняются. Такой результат
+означает согласованную проверку через движок, а не запуск приложений Chrome,
+Edge, Яндекс или Apple Safari. Отчёт обязан показывать выбранные названия и
+фактически исполненный движок, его версию и происхождение результата.
+
+`./run-tests --browsers all` выбирает все пять названий. Совпадающие движки
+исполняются один раз на сценарий: Chrome + Edge + Яндекс не требуют трёх
+одинаковых Chromium-прогонов. Список выбранных колонок сохраняется вместе с
+результатом. Старые диагностические результаты Chromium нельзя задним числом
+превратить в браузерные отметки.
+
+Только фактический подтверждённый pass ставит выбранные галочки; фактическое
+подтверждённое падение/flaky снимает их. Пропущенные, заблокированные и
+неисполненные пары сохраняют прежние отметки. Невыбранные колонки не меняются.
+Общий Chromium-результат относится ко всем выбранным колонкам этого движка.
+Новые бизнес-сценарии, ID и колонки для этого не создаются.
+
+Серверный Docker-образ включает необходимые движки. Установка отдельного
+Яндекс Браузера на рабочий Mac не нужна. Прежние branded-пилоты сохраняются
+как история исследования; они не являются допуском всего набора. Это
+уточнение имеет приоритет над прежними R2/R3/R7/R8 и примерами ниже.
+
 ## User amendment - 2026-12-01: browser columns and partial release
 
 For the explicitly authorized SM-0001..SM-0009 partial publication, use the existing Chrome, Edge, Firefox and Safari columns. Safari represents Playwright WebKit engine testing by user agreement, not execution of Apple Safari. Record actual WebKit provenance in evidence and row comments. Do not recreate the deleted WebKit/Chromium columns. This replaces earlier instructions requiring separate engine columns for this publication. Preserve manual fields/IDs/UUIDs/references; update only proven results and their exact source links. The old automated publisher still needs a separately reviewed mapping update before future automatic publication.

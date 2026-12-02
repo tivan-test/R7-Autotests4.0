@@ -1,3 +1,4 @@
+import type { DockerAttemptSource } from './docker-execution';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,7 +27,7 @@ export type NativeAttemptSource = {
   imageSourceSha256: string;
   launchRef: string;
 };
-export type AttemptSourceFact = UnknownAttemptSource | NativeAttemptSource;
+export type AttemptSourceFact = UnknownAttemptSource | NativeAttemptSource | DockerAttemptSource;
 export type StoredSourceFact = AttemptSourceFact | { status: 'verified'; expectedSha256: string; observedSha256: string };
 
 export function verifiedSourceSha256(source: StoredSourceFact | undefined): string | undefined {
@@ -75,18 +76,20 @@ export function phaseSourceDiskSha256(root: string, scope: PhaseSourceScope): st
 }
 
 export function attemptSourceFact(envelope: PhaseEnvelope, pair: PhasePair, boundary?: PhaseSourceBoundary,
-  native?: Pick<NativeAttemptSource, 'imageSourceSha256' | 'launchRef'>): AttemptSourceFact {
+  image?: Pick<NativeAttemptSource, 'imageSourceSha256' | 'launchRef'> | Pick<DockerAttemptSource, 'imageSourceSha256' | 'manifestSha256'>): AttemptSourceFact {
   const scope = boundary?.scope;
   if (!scope || scope.operationId !== envelope.operationId || scope.phase !== envelope.phase ||
       scope.id !== pair.id || scope.file !== pair.file || scope.project !== pair.project) {
     return { status: 'unknown', reason: 'source-unobserved' };
   }
   const { expectedSha256 } = scope;
-  const drifted = [boundary.beforeSha256, boundary.afterSha256, native?.imageSourceSha256]
+  const drifted = [boundary.beforeSha256, boundary.afterSha256, image?.imageSourceSha256]
     .some(sha => sha !== undefined && sha !== expectedSha256);
   if (drifted) return { status: 'unknown', expectedSha256, reason: 'source-drift' };
-  if (native && boundary.beforeSha256 === expectedSha256 && boundary.afterSha256 === expectedSha256) {
-    return { status: 'verified', basis: 'immutable-native-image', expectedSha256, ...native };
+  if (image && boundary.beforeSha256 === expectedSha256 && boundary.afterSha256 === expectedSha256) {
+    return 'manifestSha256' in image
+      ? { status: 'verified', basis: 'immutable-docker-image', expectedSha256, ...image }
+      : { status: 'verified', basis: 'immutable-native-image', expectedSha256, ...image };
   }
   // Disk snapshots alone cannot establish what a worker executed.
   return { status: 'unknown', expectedSha256, reason: 'source-loader-unavailable' };

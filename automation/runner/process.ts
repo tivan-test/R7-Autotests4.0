@@ -1,3 +1,6 @@
+import { rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dockerCliEnvironment } from './docker-execution';
 import { join } from 'node:path';
 import { ROOT } from './env';
 import { nativeBunFlags, nativePlaywrightEnv, type NativeLaunch } from './native-execution';
@@ -6,11 +9,13 @@ export async function runPlaywrightProcess(args: string[], env: Record<string,st
   options: { cwd?: string; graceMs?: number; timeoutMs?: number; launch?: NativeLaunch } = {}) {
   signal?.throwIfAborted();
   const { launch } = options;
+  const docker = !launch && ROOT === '/app' && process.env.R7_RUNNER_RUNTIME === 'docker'
+    ? dockerCliEnvironment(tmpdir(), env) : undefined;
   const command = launch
     ? [launch.bun, ...nativeBunFlags(launch.root), launch.cli, 'test', '--config=' + join(launch.root, 'playwright.config.ts'), ...args]
-    : [process.execPath, '--no-env-file', join(ROOT,'node_modules/@playwright/test/cli.js'),'test',...args];
+    : [process.execPath, ...(docker ? nativeBunFlags(ROOT) : ['--no-env-file']), join(ROOT,'node_modules/@playwright/test/cli.js'),'test',...args];
   const child = Bun.spawn(command, {
-    cwd: launch?.root ?? options.cwd ?? ROOT, env: launch ? nativePlaywrightEnv(launch, env) : env,
+    cwd: launch?.root ?? options.cwd ?? ROOT, env: launch ? nativePlaywrightEnv(launch, env) : docker?.env ?? env,
     stdout:'pipe', stderr:'pipe', detached:process.platform!=='win32',
   });
   let stopped = false, timedOut = false, forced = false;
@@ -48,6 +53,7 @@ export async function runPlaywrightProcess(args: string[], env: Record<string,st
   } finally {
     clearTimeout(escalation);clearTimeout(deadline);
     if (stopped) forceStop();
+    if (docker) rmSync(docker.scratch, { recursive: true, force: true });
     signal?.removeEventListener('abort',stop);
     if (!signal) {process.off('SIGINT',stop);process.off('SIGTERM',stop);}
   }

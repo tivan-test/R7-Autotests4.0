@@ -1,6 +1,7 @@
 import { webPcTests } from '../catalog/entries';
 import type { AccountNumber } from './accounts';
 import type { BrowserId } from './browsers';
+import { engineProjects, type EngineTargets } from './engine-targets';
 import {
   browserProjectIds, requiredAccountCount, selectProductIds, setupProjectName,
   type CatalogItem, type SelectionOptions,
@@ -8,7 +9,9 @@ import {
 
 export type ProductTest = CatalogItem & { projects: readonly string[]; file: string };
 export type RunPair = { id: string; project: BrowserId; file: string };
-export type RunOptions = SelectionOptions & { browsers: BrowserId[] };
+export type RunOptions = SelectionOptions & (
+  { browsers: BrowserId[]; engineTargets?: never } | { browsers?: never; engineTargets: EngineTargets }
+);
 export type RunPlan = {
   setupId: typeof setupId;
   setupFile: string;
@@ -16,6 +19,7 @@ export type RunPlan = {
   expectedProductIds: string[];
   expected: RunPair[];
   browsers: BrowserId[];
+  engineTargets?: EngineTargets;
   additionalAccounts: AccountNumber[];
   accountCounts: Record<string, AccountNumber>;
 };
@@ -60,7 +64,7 @@ export function verifyRequiredDiscovery(catalog: readonly ProductTest[]): void {
 export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions): RunPlan {
   if (!requiredSetup) throw new Error('В манифесте нет setup SM-0000.');
   const expectedProductIds = selectProductIds(catalog, options);
-  const browsers = [...new Set(options.browsers)];
+  const browsers = options.engineTargets ? engineProjects(options.engineTargets) : [...new Set(options.browsers)];
   if (!browsers.length) throw new Error('--browsers ожидает непустой список.');
   const additionalAccounts = new Set<AccountNumber>();
   const accountCounts: Record<string, AccountNumber> = Object.create(null);
@@ -84,6 +88,7 @@ export function makeRunPlan(catalog: readonly ProductTest[], options: RunOptions
     expectedProductIds,
     expected,
     browsers,
+    ...(options.engineTargets && { engineTargets: options.engineTargets }),
     accountCounts,
     additionalAccounts: [...additionalAccounts].sort(),
   };

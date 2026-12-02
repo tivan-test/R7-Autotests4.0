@@ -6,6 +6,8 @@ services:
       args:
         R7_BUILD_REVISION: ${R7_BUILD_REVISION:-}
     environment:
+      R7_DOCKER_DAEMON_ARCH: ${R7_DOCKER_DAEMON_ARCH:-}
+      R7_YANDEX_EXECUTABLE: ${R7_YANDEX_EXECUTABLE:-}
       TZ: Europe/Moscow
       JUXT_TOKEN_CODEX: ${JUXT_TOKEN_CODEX:-}
       BASE_URL: ${BASE_URL:-}
@@ -20,7 +22,18 @@ services:
       R7_USER3_PASSWORD: ${R7_USER3_PASSWORD:-}
       R7_USER3_FULL_NAME: ${R7_USER3_FULL_NAME:-}
     init: true
-    ipc: host
+    stop_grace_period: 45s
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    shm_size: 1gb
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777
     volumes:
       - ./private/auth:/app/private/auth
       - ./private/runs:/app/private/runs
+      - ${R7_EXPIRY_VOLUME:-r7-expiry}:/run/r7-expiry
+
+volumes:
+  r7-expiry:

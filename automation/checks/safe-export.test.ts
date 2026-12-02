@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { refreshSnapshot, readCurrentSnapshot, readSnapshotPair, writeSnapshotPair } from '../runner/backup';
 import { Juxt, type ReadTool } from '../runner/juxt';
-import type { Snapshot } from '../runner/safe-export';
+import { makeSnapshot, parseSnapshot, snapshotMarkdown, type Snapshot } from '../runner/safe-export';
 import { verifyWebPcSnapshot } from '../runner/web-pc-snapshot';
 import manifest from '../catalog/web-pc.json';
+import { campaignTests } from '../catalog/entries';
 
 const inputColumns: Snapshot['schema']['columns'] = [
   { id: 'id', name: 'ID', type: 'text' },
@@ -20,6 +21,7 @@ const inputColumns: Snapshot['schema']['columns'] = [
   { id: 'journal', name: 'Журнал', type: 'url' },
   { id: 'new', name: 'Новая колонка', type: 'text' },
   { id: 'feedback', name: 'Обратная связь от агента', type: 'multilineText' },
+  { id: 'manualKind', name: 'Вид', type: 'select' },
   { id: 'r7_coverage_smoke', name: 'Связанные автотесты · web-pc', type: 'reference', referenceMultiple: true, referenceDocumentId: 3282, referenceDisplayColumnId: 'id' },
 ];
 const registryColumns: Snapshot['schema']['columns'] = [
@@ -31,9 +33,10 @@ const registryColumns: Snapshot['schema']['columns'] = [
 const uuid = (n: number) => '11111111-1111-1111-1111-' + String(n).padStart(12, '0');
 const journal = 'https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3300';
 const time = '2026-11-24T12:00:00Z';
-const registry = manifest.tests.map(test => ({
+const registry = [...manifest.tests, ...campaignTests].map(test => ({
   id: test.registryRowId,
-  data: { id: test.id, kind: 'smoke', result: 'Работает', checked: time },
+  data: { id: test.id, kind: test.role === 'regress' ? 'regress' : 'smoke',
+    ...(manifest.tests.some(item => item.id === test.id) && { result: 'Работает', checked: time }) },
 }));
 const requiredInputRows = manifest.tests.filter(test => test.role === 'smoke').map(test => {
   const source = readFileSync(new URL('../../' + test.file, import.meta.url), 'utf8');
@@ -60,7 +63,8 @@ function fixture(problem?: 'page' | 'duplicate') {
     const rows = input && problem
       ? offset === 0 ? Array.from({ length: 100 }, (_, i) => ({ id: uuid(i), data }))
         : problem === 'duplicate' ? [{ id: uuid(0), data }] : (() => { throw Error('page failed'); })()
-      : input ? [{ id: uuid(0), data }, ...requiredInputRows] : registry;
+      : (input ? [{ id: uuid(0), data }, ...requiredInputRows, ...campaignTests.map(test => ({ id: test.sourceUuid, data: { select: 'В работе', manualKind: test.role } }))]
+          : registry).slice(Number(offset), Number(offset) + Number(limit));
     return { documentId, offset, limit, rows } as T;
   };
   return { client, offsets };
@@ -133,7 +137,7 @@ test('rereads both tables when stable pagination still observes a changed value'
       if (tool === 'datatable_get_schema') {
         if (args.documentId === 3288) inputSchemaReads++;
         else registrySchemaReads++;
-      } else if (args.documentId === 3288 && inputSchemaReads >= 2) {
+      } else if (args.documentId === 3288 && args.offset === 0 && inputSchemaReads >= 2) {
         const page = result as { rows: { data: typeof data }[] };
         page.rows[0].data = { ...data, new: 'обновлено' };
       }
@@ -164,6 +168,32 @@ test('unsupported column leaves the last complete snapshot selected', async () =
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('exports document cells with safe titles and rejects invalid or duplicate document IDs', () => {
+  const columns = [...registryColumns, { id: 'samples', name: 'Эталон', type: 'documents' }];
+  const link = { documentId: 3512, name: 'Тест | secret-marker', type: 'document' };
+  const row = { id: sm1Uuid, data: { samples: [link] } };
+  const snapshot = makeSnapshot(3282, columns, [row], time, ['secret-marker']);
+  expect(snapshot.rows[0].data.samples).toEqual([{ ...link, name: 'Тест | [REDACTED]' }]);
+  expect(snapshotMarkdown(snapshot)).toContain('Тест \\| \\[REDACTED\\] (3512)');
+  for (const samples of [[link, link], [{ ...link, documentId: 0 }], [{ ...link, type: 'folder' }]]) {
+    expect(() => makeSnapshot(3282, columns, [{ ...row, data: { samples } }], time)).toThrow(/ссылка на документ/);
+  }
+});
+
+test('document cells remain readable when redaction removes the entire title', () => {
+  const columns = [...registryColumns, { id: 'samples', name: 'Эталон', type: 'documents' }];
+  const samples = [
+    { documentId: 3512, name: 'image.png', type: 'document' },
+    { documentId: 3513, name: ' image.png ', type: 'document' },
+  ];
+  const snapshot = makeSnapshot(3282, columns, [{ id: sm1Uuid, data: { samples } }], time);
+  const parsed = parseSnapshot(JSON.parse(JSON.stringify(snapshot)), 3282);
+  expect(parsed.rows[0].data.samples).toEqual(samples.map(link => ({ ...link, name: '[REDACTED]' })));
+  const markdown = snapshotMarkdown(parsed);
+  expect(markdown).toContain('\\[REDACTED\\] (3512), \\[REDACTED\\] (3513)');
+  expect(markdown).not.toContain('image.png');
 });
 
 test('trusted import preserves original timestamps and rechecks the whole pair', async () => {
@@ -234,7 +264,7 @@ test('diagnostic secrets are removed from JSON and Markdown without changing the
     const diagnostic = `Шаг завершился\nAuthorization: Bearer ${secret}\nсверка сохранена`;
     client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) => {
       const result = await call<T>(tool, args);
-      if (tool === 'datatable_get_rows' && args.documentId === 3288) {
+      if (tool === 'datatable_get_rows' && args.documentId === 3288 && args.offset === 0) {
         const page = result as { rows: { data: typeof data }[] };
         page.rows[0].data = { ...data, new: diagnostic };
       }
@@ -338,6 +368,48 @@ test('failed pointer publication cleans only this attempt and preserves the prev
     }
     expect(await Promise.all(paths.map(path => readFile(path)))).toEqual(before);
     expect(await readdir(root)).toEqual(contents);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('C2 snapshot accepts additive browser-only results and preserves history', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-additive-snapshot-'));
+  try {
+    await refreshSnapshot(root, fixture().client, () => time);
+    const { input, webPc } = await readCurrentSnapshot(root);
+    const historic = { input: structuredClone(input), webPc: structuredClone(webPc) };
+    const [first, second] = campaignTests;
+    webPc.schema.columns.push(
+      { id: 'chrome', name: 'Chrome', type: 'boolean' },
+      { id: 'safari', name: 'Safari', type: 'boolean' },
+    );
+    const legacy = webPc.rows.find(row => row.id === sm1Uuid)!;
+    Object.assign(legacy.data, { chrome: true, safari: false });
+    await writeSnapshotPair(root, { input, webPc });
+    const archive = await readCurrentSnapshot(root);
+    webPc.schema.columns.push(
+      { id: 'webkit', name: 'WebKit', type: 'boolean' },
+      { id: 'chromium', name: 'Chromium', type: 'boolean' },
+    );
+    const one = webPc.rows.find(row => row.id === first.registryRowId)!;
+    const two = webPc.rows.find(row => row.id === second.registryRowId)!;
+    Object.assign(one.data, { chrome: true, webkit: false });
+    Object.assign(two.data, { chromium: false });
+    await writeSnapshotPair(root, { input, webPc });
+    const current = await readCurrentSnapshot(root);
+    expect(current.input).toEqual(historic.input);
+    expect(current.webPc.rows.find(row => row.id === sm1Uuid)).toEqual(archive.webPc.rows.find(row => row.id === sm1Uuid));
+    expect(current.webPc.rows.find(row => row.id === one.id)?.data).toMatchObject({ chrome: true, webkit: false });
+    expect(current.webPc.rows.find(row => row.id === two.id)?.data).toMatchObject({ chromium: false });
+    for (const column of [{ id: 'chrome', name: 'WebKit', type: 'boolean' }, { id: 'webkit', name: 'WebKit', type: 'text' }] as const) {
+      const bad = structuredClone(current);
+      bad.webPc.schema.columns[bad.webPc.schema.columns.findIndex(item => item.name === 'WebKit')] = column;
+      await expect(verifyWebPcSnapshot(bad)).rejects.toThrow();
+    }
+    const badLink = structuredClone(current);
+    badLink.input.rows[0].data.r7_coverage_smoke = [{ id: two.id, label: first.id }];
+    await expect(writeSnapshotPair(root, badLink)).rejects.toThrow(/ссылка/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

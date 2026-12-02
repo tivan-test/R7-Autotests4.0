@@ -1,10 +1,37 @@
 import type { AccountNumber } from './accounts';
+import { coreBrowserIds, legacyBrowserProjectIds, type BrowserId } from './browsers';
 
-export const browserNames = ['chromium', 'firefox', 'webkit', 'msedge'] as const;
+export { legacyBrowserProjectIds as browserNames };
+
+export const browserProjectIds = Object.freeze([...coreBrowserIds, 'yandex', 'chromium'] as const);
+export const setupProjectName = (browser: BrowserId) => `setup-${browser}` as const;
+
+export function browserIdForProject(project: string): BrowserId {
+  const browserId = browserProjectIds.find(id => id === project || setupProjectName(id) === project);
+  if (!browserId) throw Error('Неизвестный проект Playwright для подготовки сессии.');
+  return browserId;
+}
+
+export function isSetupProjectName(name: string): boolean {
+  return name === 'setup' || browserProjectIds.some(id => name === setupProjectName(id));
+}
+
+export function isKnownProjectName(name: string): boolean {
+  return isSetupProjectName(name) || browserProjectIds.some(id => name === id) ||
+    legacyBrowserProjectIds.some(id => name === id);
+}
 
 export type ProductKind = 'smoke' | 'regress';
 export type CatalogItem = { id: string; title: string; tags: readonly string[] };
 export type SelectionOptions = { only?: ProductKind; grep?: RegExp; ids?: string[] };
+
+export function normalizeOnly(values: readonly string[] = []): ProductKind | undefined {
+  if (values.length > 1) throw new Error('--only можно указать только один раз.');
+  const [only] = values;
+  if (only === undefined || only === 'all') return undefined;
+  if (only === 'smoke' || only === 'regress') return only;
+  throw new Error('--only принимает smoke, regress или all.');
+}
 
 export function selectProductIds(catalog: readonly CatalogItem[], options: SelectionOptions): string[] {
   const seen = new Set<string>();

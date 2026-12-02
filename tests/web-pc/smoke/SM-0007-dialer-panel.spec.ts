@@ -10,23 +10,24 @@ test('SM-0007 Панель набора номера', { tag: ['@smoke', '@accou
     await expect(dialer).toHaveCount(1);
     await expect(dialer).toBeVisible();
     await expect(dialer).not.toHaveClass(/header-dialer__button--disabled/);
+    // Техдолг: .dialer-wrapper; проверен: уникален и работает; CSS может измениться, нужен testid панели набора номера.
+    const panel = page.locator('.dialer-wrapper');
+    await expect(panel).toBeHidden();
     await dialer.click();
 
     // Ожидание 1: После шага 1 открыта панель с цифровыми кнопками и предложением ввести номер телефона.
-    // Техдолг: .dialer-wrapper; проверен: уникален и работает; CSS может измениться, нужен testid панели набора номера.
-    const panel = page.locator('.dialer-wrapper');
     await expect(panel).toHaveCount(1);
     await expect(panel).toBeVisible();
     await expect(panel.getByText('Введите номер телефона', { exact: true })).toBeVisible();
-    await expect(panel.getByText('1', { exact: true })).toBeVisible();
-    await expect(panel.getByText('2', { exact: true })).toBeVisible();
-    await expect(panel.getByText('3', { exact: true })).toBeVisible();
-    await expect(panel.getByText('4', { exact: true })).toBeVisible();
-    await expect(panel.getByText('5', { exact: true })).toBeVisible();
-    await expect(panel.getByText('6', { exact: true })).toBeVisible();
-    await expect(panel.getByText('7', { exact: true })).toBeVisible();
-    await expect(panel.getByText('8', { exact: true })).toBeVisible();
-    await expect(panel.getByText('9', { exact: true })).toBeVisible();
-    await expect(panel.getByText('0', { exact: true })).toBeVisible();
+    // Техдолг: li.js-dialer-button; проверен: уникален и работает; вместе с точной подписью цифры, нужен testid цифровой кнопки.
+    const buttons = panel.locator('li.js-dialer-button');
+    const digitButtons = Array.from('0123456789', digit =>
+      buttons.filter({ has: page.getByText(digit, { exact: true }) }));
+    for (const [digit, button] of digitButtons.entries()) {
+      await expect(button).toBeVisible();
+      await expect(button.getByText(String(digit), { exact: true })).toBeVisible();
+    }
+    const distinctButtons = digitButtons.reduce((matched, button) => matched.or(button));
+    await expect(distinctButtons).toHaveCount(10);
   });
 });

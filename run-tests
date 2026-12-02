@@ -1,7 +1,93 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-if [ -f private/.env.juxt ]; then
-  exec docker compose --env-file private/.env.r7 --env-file private/.env.juxt run --rm runner "$@"
+runtime=
+diagnostic=0
+engine_mode=1
+remaining=$#
+while [ "$remaining" -gt 0 ]; do
+  argument=$1
+  shift
+  remaining=$((remaining - 1))
+  case "$argument" in --list|--check-env) diagnostic=1 ;; esac
+  case "$argument" in --resume-publication|--resume-publication=*|--experimental-yandex|--engine-mode) engine_mode=0 ;; esac
+  case "$argument" in
+    --)
+      # The remaining original arguments precede anything already rotated.
+      set -- "$@" "$argument"
+      while [ "$remaining" -gt 0 ]; do
+        case "$1" in --list|--check-env) diagnostic=1 ;; esac
+        case "$1" in --resume-publication|--resume-publication=*|--experimental-yandex|--engine-mode) engine_mode=0 ;; esac
+        set -- "$@" "$1"
+        shift
+        remaining=$((remaining - 1))
+      done
+      break
+      ;;
+    --runtime|--runtime=*)
+      if [ -n "$runtime" ]; then
+        echo 'Опцию --runtime можно указать один раз.' >&2
+        exit 2
+      fi
+      if [ "$argument" = '--runtime' ]; then
+        if [ "$remaining" -gt 0 ]; then
+          runtime=$1
+          shift
+          remaining=$((remaining - 1))
+        fi
+      else
+        runtime=${argument#--runtime=}
+      fi
+      case "$runtime" in
+        native|docker) ;;
+        *) echo 'Опция --runtime ожидает native или docker.' >&2; exit 2 ;;
+      esac
+      ;;
+    *) set -- "$@" "$argument" ;;
+  esac
+done
+
+# Engine selection applies only to new ordinary runs. Saved publications retain
+# the selection/provenance of their original execution.
+if [ "$engine_mode" -eq 1 ]; then
+  set -- --engine-mode "$@"
 fi
-exec docker compose --env-file private/.env.r7 run --rm runner "$@"
+
+if [ "$diagnostic" -eq 1 ]; then
+  unset BASE_URL CORP_LOGIN_HOST JUXT_TOKEN JUXT_TOKEN_CODEX
+  unset R7_USER1_LOGIN R7_USER1_PASSWORD R7_USER1_FULL_NAME
+  unset R7_USER2_LOGIN R7_USER2_PASSWORD R7_USER2_FULL_NAME
+  unset R7_USER3_LOGIN R7_USER3_PASSWORD R7_USER3_FULL_NAME
+  export R7_NO_DOTENV=1
+fi
+if [ "${R7_NATIVE_CONTROL+x}${R7_NATIVE_NONCE+x}" ]; then
+  root=$(pwd -P)
+  if [ "$runtime" != native ] || [ ! -x "$root/runtime/bin/bun" ]; then
+    echo 'Проверенный native-запуск: отсутствует ожидаемый runtime.' >&2
+    exit 1
+  fi
+  export R7_RUNNER_RUNTIME=native
+  exec "$root/runtime/bin/bun" --no-install --no-env-file \
+    --config="$root/automation/native/bunfig.toml" "$root/automation/runner/run.ts" "$@"
+fi
+if [ "$runtime" = native ]; then
+  export R7_RUNNER_RUNTIME=native
+  exec bun --no-env-file automation/runner/run.ts "$@"
+fi
+
+R7_DOCKER_DAEMON_ARCH=$(docker info --format '{{.Architecture}}' 2>/dev/null) || R7_DOCKER_DAEMON_ARCH=
+export R7_DOCKER_DAEMON_ARCH
+set -- run --rm runner "$@"
+if [ "$diagnostic" -eq 1 ]; then
+  set -- --env-file /dev/null "$@"
+else
+  if [ -f private/.env.juxt ]; then
+    set -- --env-file private/.env.juxt "$@"
+  fi
+  if [ -f private/.env.r7 ]; then
+    set -- --env-file private/.env.r7 "$@"
+  elif [ ! -f private/.env.juxt ]; then
+    set -- --env-file /dev/null "$@"
+  fi
+fi
+exec docker compose "$@"

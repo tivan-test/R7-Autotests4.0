@@ -1,0 +1,147 @@
+[
+  {
+    "id": "SM-0039",
+    "role": "smoke",
+    "file": "tests/web-pc/smoke/SM-0039-applications-graphics.spec.ts",
+    "sourceSha256": "663c0069361597ed4eb1856954d71791bc62a5503f9ed7a87ff8e149d06a0cae",
+    "sourceUuid": "970530d3-d54a-4bba-abc7-d7222a685f65",
+    "registryRowId": "49779905-3662-4c9d-8e3d-fe7430ca116e",
+    "sourceHeaderUuid": "970530d3-d54a-4bba-abc7-d7222a685f65"
+  },
+  {
+    "id": "SM-0042",
+    "role": "smoke",
+    "file": "tests/web-pc/smoke/SM-0042-applications-pages.spec.ts",
+    "sourceSha256": "12dec8919a0caf33689bf7d9a55a1c9f05ea8c6c9fd26186624c02b621b2c7a9",
+    "sourceUuid": "f658ecd2-79ce-4872-9d86-818cec50e407",
+    "registryRowId": "f6cb29f0-911b-4aad-aab8-af75d64be2dd",
+    "sourceHeaderUuid": "f658ecd2-79ce-4872-9d86-818cec50e407"
+  },
+  {
+    "id": "SM-0043",
+    "role": "smoke",
+    "file": "tests/web-pc/smoke/SM-0043-applications-forms.spec.ts",
+    "sourceSha256": "eaa91342324855e084f600b49876e355ee21651cf37f5323d790af057255f3e4",
+    "sourceUuid": "89fe8908-dd0b-4cb1-bd27-297b33bcd8b1",
+    "registryRowId": "fb00ed7d-aa37-4140-8c0d-d6cfa4ca67ba",
+    "sourceHeaderUuid": "89fe8908-dd0b-4cb1-bd27-297b33bcd8b1"
+  },
+  {
+    "id": "SM-0090",
+    "role": "smoke",
+    "file": "tests/web-pc/smoke/SM-0090-return-to-monster.spec.ts",
+    "sourceSha256": "211c9040022152dfa9bce8ff2698c56a252fa4e248116dc3fea1c3f620a23539",
+    "sourceUuid": "d91fff09-ddcc-44ed-9f7d-03b25ea7ccf7",
+    "registryRowId": "73dd7f72-ccfa-4210-916b-0437741247b9",
+    "sourceHeaderUuid": "d91fff09-ddcc-44ed-9f7d-03b25ea7ccf7"
+  },
+  {
+    "id": "RG-0122",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0122-subscriber-opens-diagram.spec.ts",
+    "sourceSha256": "18102eae1567fecd483ff3d36b91980f895f54a215efd6c6a8154e6f32654e09",
+    "sourceUuid": "17d321c7-3dab-4e8e-bf1e-ff5e040aae22",
+    "registryRowId": "122d343e-cdb8-4418-aeac-16acf6aa4aad",
+    "sourceHeaderUuid": "17d321c7-3dab-4e8e-bf1e-ff5e040aae22"
+  },
+  {
+    "id": "RG-0126",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0126-subscriber-opens-spreadsheet.spec.ts",
+    "sourceSha256": "52c480f16d1bc5c1482f58250357cbd86b5d9f038feeb150d2e777b01b5761d8",
+    "sourceUuid": "a2849de3-2b82-4942-ab28-f62797aaf478",
+    "registryRowId": "2723a021-bd3b-4d54-ac48-af0a4541930a",
+    "sourceHeaderUuid": "a2849de3-2b82-4942-ab28-f62797aaf478"
+  },
+  {
+    "id": "RG-0131",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0131-shared-sheet-b2-persists-for-owner.spec.ts",
+    "sourceSha256": "fb3dac161d037bdb58d682cb0af21ad21bc6c4244acfeda21ee02a0aee997d08",
+    "sourceUuid": "6153469d-63ee-49d2-8adb-4182358a159c",
+    "registryRowId": "0804f93a-a792-4cc0-8131-b273bc996b26",
+    "sourceHeaderUuid": "6153469d-63ee-49d2-8adb-4182358a159c"
+  },
+  {
+    "id": "RG-0133",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0133-subscriber-opens-presentation.spec.ts",
+    "sourceSha256": "fc103be906d94d870ccbcdd51a4059078b5c52b3e7b48e12b9e6abb4c1b03197",
+    "sourceUuid": "af8ef833-5dc0-4084-b441-9089dca32888",
+    "registryRowId": "3e32138d-c6e3-49c4-9c22-5166bb9ea1db",
+    "sourceHeaderUuid": "af8ef833-5dc0-4084-b441-9089dca32888"
+  },
+  {
+    "id": "RG-0118",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0118-hide-muted-member.spec.ts",
+    "sourceSha256": "cca2e80e5b3942789a72a61bb681701daffa4a62b5d7bb6f3aa63ad69234c49a",
+    "sourceUuid": "3c53d1f8-2336-4bd4-9446-5f4f49317eb7",
+    "registryRowId": "a91193af-d42d-46ae-828c-8dea17c76b85",
+    "sourceHeaderUuid": "3c53d1f8-2336-4bd4-9446-5f4f49317eb7"
+  },
+  {
+    "id": "RG-0149",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0149-deselect-third-updates-count.spec.ts",
+    "sourceSha256": "6ebb664e57963ff671dfeb2da8617a0c921824530000bf55782d897b99018f20",
+    "sourceUuid": "8ea1a0b3-c496-452b-b9f1-3b9f986b0171",
+    "registryRowId": "91a2bffa-341d-4422-a810-a6630032516a",
+    "sourceHeaderUuid": "8ea1a0b3-c496-452b-b9f1-3b9f986b0171"
+  },
+  {
+    "id": "RG-0182",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0182-persist-one-day-link.spec.ts",
+    "sourceSha256": "09016ff8c4607b9b0fb3787378ddaedbc2268fe573b720037d39d78295f181c0",
+    "sourceUuid": "c3923a0e-e160-4842-8ae4-cd3ecd62dd7e",
+    "registryRowId": "a69aeead-f5ef-4835-baaa-fcfc6b1badd4",
+    "sourceHeaderUuid": "c3923a0e-e160-4842-8ae4-cd3ecd62dd7e"
+  },
+  {
+    "id": "RG-0241",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0241-subscriber-opens-word.spec.ts",
+    "sourceSha256": "bf4414dcc96b79a8e4baac54b3f4e57c2d3381c3edb5e43c27501b6923797cf6",
+    "sourceUuid": "b453237e-fc01-4617-a6b7-d5dceb906952",
+    "registryRowId": "b5d9c6be-4d96-4946-8e1b-f6c016a2bec5",
+    "sourceHeaderUuid": "b453237e-fc01-4617-a6b7-d5dceb906952"
+  },
+  {
+    "id": "RG-0242",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0242-word-paragraph-persists-for-owner.spec.ts",
+    "sourceSha256": "7008f655247af070fa8d2ceb1afaff897a3835ce3309d5e85141950263ff96f1",
+    "sourceUuid": "4907b3f3-4076-4371-8b75-01c6e2869acd",
+    "registryRowId": "7804f905-bf28-4752-a1b2-3da3449f3c83",
+    "sourceHeaderUuid": "4907b3f3-4076-4371-8b75-01c6e2869acd"
+  },
+  {
+    "id": "RG-0292",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0292-saved-slide-title-visible-to-owner.spec.ts",
+    "sourceSha256": "f91fb982c0c69f32c703db4558da3891c1deeab26ac2fb1b72d209252a731cc6",
+    "sourceUuid": "9c19dcc8-a522-44a0-8bd5-9c0fc2039c59",
+    "registryRowId": "c43929d2-12a7-44f2-a9af-2b4580a9ea4f",
+    "sourceHeaderUuid": "9c19dcc8-a522-44a0-8bd5-9c0fc2039c59"
+  },
+  {
+    "id": "RG-0294",
+    "role": "regress",
+    "file": "tests/web-pc/regress/RG-0294-rectangle-saved-in-diagram.spec.ts",
+    "sourceSha256": "376c87155fae94eb3141ead85dd9270a48c70aa53aab78f5273b66189879387a",
+    "sourceUuid": "73c81fb2-939e-4f3e-9ae8-f26d1c28418e",
+    "registryRowId": "4c7d1a8d-aa93-453e-b117-b6addd087ad6",
+    "sourceHeaderUuid": "73c81fb2-939e-4f3e-9ae8-f26d1c28418e"
+  },
+  {
+    "id": "SM-0074",
+    "role": "smoke",
+    "file": "tests/web-pc/smoke/SM-0074-subscriber-channel-preview.spec.ts",
+    "sourceSha256": "f300c89cacfdc8f77e89408b11d263bbc68cd61b3580761305717c92277052b4",
+    "sourceUuid": "901dddaf-3a81-498d-8e27-08db36bbe256",
+    "registryRowId": "7b00eff0-2088-4c88-a5b9-f9e6ad6bf6ef",
+    "sourceHeaderUuid": "901dddaf-3a81-498d-8e27-08db36bbe256",
+    "reason": "Удалён по решению пользователя: автотест не работает. Дальнейший разбор прекращён."
+  }
+]

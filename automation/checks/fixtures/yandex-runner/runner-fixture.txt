@@ -1,0 +1,158 @@
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { mock } from 'bun:test';
+import manifest from '../catalog/web-pc.json';
+import type { BrowserEvidence } from './browser-evidence';
+import type { BrowserId } from './browsers';
+
+const paths = { canonical: '/fixture/verified/yandex_browser', changed: '/fixture/repointed/browser' };
+const projectNames = ['chrome', 'edge', 'firefox', 'webkit', 'yandex', 'chromium'] as const;
+const mode = process.env.FIXTURE_MODE;
+const record = (name, fields = {}) => appendFileSync('events.jsonl', JSON.stringify({ name, ...fields }) + '\n');
+const prepared = new Map<string, number>();
+const setSession = (account, id, minutes = 60) => prepared.set(`${account}:${id}`, Date.now() / 1000 + minutes * 60);
+const linux = { os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64', playwrightVersion: '1.64.1' };
+
+if (mode === 'actual-version-drift') {
+  const runtime = { ...await import('./browser-evidence') };
+  mock.module('./browser-evidence', () => ({
+    ...runtime,
+    browserRuntime(env) { return { ...runtime.browserRuntime(env), ...linux }; },
+  }));
+}
+
+const originalEnv = { ...await import('./env') };
+mock.module('./env', () => {
+  return {
+    ...originalEnv,
+    loadNativeJuxtToken() {
+      const { RUN_RUNS } = originalEnv;
+      const selection = readdirSync(RUN_RUNS);
+      if (selection.length !== 1) throw Error('Fixture token access without a single saved run');
+      const directory = join(RUN_RUNS, selection[0]);
+      const result = readFileSync(join(directory, 'result.json'));
+      const report = readFileSync(join(directory, 'report.md'));
+      const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+      record('token', { operationId: JSON.parse(result.toString('utf8')).operationId, resultSha256: digest(result),
+        reportSha256: digest(report), locked: existsSync(join(dirname(RUN_RUNS), '.runner-active')) });
+      throw Error('Fixture token read');
+    },
+    loadRunnerEnv(accounts) { record('configure', { accounts }); return {}; },
+  };
+});
+
+const originalEvidence = { ...await import('./browser-evidence') };
+mock.module('./browser-evidence', () => ({
+  ...originalEvidence,
+  browserRuntime() {
+    return { ...originalEvidence.browserRuntime(), os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64' };
+  },
+}));
+
+mock.module('./accounts', () => ({
+  readPreparedState(account, id) {
+    return { cookies: [{ name: 'team-at', domain: 'stand.invalid', path: '/', expires: prepared.get(`${account}:${id}`) ?? 1 }] };
+  },
+  async verifyPreparedAccount(account, id, _signal, executable) {
+    record('verify', { account, id, executable });
+    return false; // forces a fresh login on returning to a previously prepared browser
+  },
+  async prepareAccounts(accounts, id, _signal, options) {
+    record('login-or-renew', { accounts, id, executable: options?.yandexExecutable });
+    for (const account of accounts) setSession(account, id);
+  },
+}));
+
+mock.module('./expiry', () => ({
+  async prepareExpiration(id, _signal, executable) { record('expiry', { id, executable }); return {}; },
+}));
+
+const attempt = (retry, status, errors = []) => ({
+  workerIndex: retry, retry, status, errors, duration: 3, annotations: [], attachments: [],
+  startTime: '2026-11-30T09:00:00Z',
+});
+function spec(entry, projects, results = []) {
+  const role = entry.role === 'setup' ? 'smoke' : entry.role;
+  const count = entry.id === 'RG-0179' ? 3 : 1;
+  return {
+    id: 'a'.repeat(20) + '-' + entry.id.slice(3).padStart(20, 'b'),
+    title: entry.id + ' Fixture', file: entry.file.replace('tests/web-pc/', ''), line: 1, column: 1,
+    tags: [role, 'accounts-' + count],
+    tests: projects.map(projectName => ({ projectName, expectedStatus: 'passed', annotations: [], results })),
+  };
+}
+mock.module('./process', () => ({
+  async runPlaywrightProcess(args, env) {
+    record('playwright', { args, executable: env.R7_YANDEX_VERIFIED_EXECUTABLE, rawInput: env.R7_YANDEX_EXECUTABLE });
+    const listed = args.includes('--list');
+    let specs;
+    let stderr = '';
+    if (args.includes('--project=*')) {
+      specs = manifest.tests.map(entry => spec(entry, entry.role === 'setup' ? projectNames.map(id => 'setup-' + id) : projectNames));
+    } else {
+      const selection = readFileSync(args.find(arg => arg.startsWith('--test-list=')).slice('--test-list='.length), 'utf8').trim();
+      specs = selection.split('\n').map(line => {
+        const [, project, file] = /^\[([^\]]+)\] › (.+)$/.exec(line);
+        const entry = manifest.tests.find(item => item.file === 'tests/web-pc/' + file);
+        const id = project.replace(/^setup-/, '');
+        if (!listed && project.startsWith('setup-')) setSession(1, id, id === 'yandex' ? 0 : 60);
+        const launchError = { message: 'Fixture launch diagnostic ' + [paths.canonical, '/fixture/alias/browser', paths.changed].join(' ') };
+        const results = listed ? [] : id === 'yandex' && !project.startsWith('setup-')
+          ? [attempt(0, 'failed', [launchError]), attempt(1, 'passed')] : [attempt(0, 'passed')];
+        if (!listed && id === 'yandex') stderr = launchError.message;
+        const selected = spec(entry, [project], results);
+        if (!listed && id === 'yandex' && mode === 'actual-version-drift') for (const result of results) {
+          const { workerIndex, retry } = result;
+          const pid = 123 + retry;
+          result.annotations.push({ type: 'r7-browser-attempt-v1', description: JSON.stringify({
+            key: { ...JSON.parse(env.R7_ATTEMPT_PHASE), project, testId: selected.id, workerIndex, retry },
+            caseId: entry.id, file: selected.file, observedAt: '2026-11-30T09:00:00.000Z', runtime: linux,
+            processes: [{ ordinal: 1, role: 'worker', status: 'verified', actualBrowser: 'yandex', engine: 'chromium',
+              product: 'Yandex Browser', image: 'yandex_browser', browserVersion: project.startsWith('setup-') ? '26.11.1.1112' : '26.11.1.1113',
+              engineVersion: '26.11.0.0', versionSource: 'package', browserPid: pid, launchPid: pid }],
+          }) });
+        }
+        return selected;
+      });
+      if (listed && !specs.some(item => item.title.startsWith('SM-0000 '))) {
+        const setup = manifest.tests.find(item => item.role === 'setup');
+        specs.unshift(spec(setup, args.filter(arg => arg.startsWith('--project=')).map(arg => 'setup-' + arg.slice(10))));
+      }
+    }
+    return { code: 0, signal: null, timedOut: false, stderr, stdout: JSON.stringify({
+      config: { metadata: {} },
+      errors: [], suites: [{ specs }],
+      stats: { startTime: '2026-11-30T09:00:00Z', duration: 3, expected: 1, unexpected: 0, flaky: 0, skipped: 0 },
+    }) };
+  },
+}));
+
+const { main } = await import('./run');
+try {
+  process.exitCode = await main(process.argv.slice(2), async (ids: readonly BrowserId[], options) => {
+    record('probe', { ids });
+    if (mode === 'interrupted') {
+      process.kill(process.pid, 'SIGTERM');
+      await Bun.sleep(30);
+      options.signal.throwIfAborted();
+    }
+    if (ids.includes('yandex') && mode !== 'unbound' && mode !== 'unavailable' && mode !== 'absent') {
+      options.onYandexExecutable?.(paths.canonical);
+      process.env.R7_YANDEX_EXECUTABLE = paths.changed;
+    }
+    return ids.filter(id => !(id === 'yandex' && mode === 'absent')).map(id => {
+      if (id === 'yandex' && mode === 'unavailable') return { id, status: 'blocked', reason: 'Fixture identity unavailable.' };
+      const evidence: BrowserEvidence = {
+        ...options.runtime, ...linux,
+        id, engine: 'chromium', product: id === 'yandex' ? 'Yandex Browser' : 'Google Chrome',
+        browserVersion: '26.11.1.1112', engineVersion: '26.11.0.0',
+        process: { pid: 123, executable: id === 'yandex' ? 'yandex_browser' : 'chrome' },
+      };
+      return { id, status: 'available', evidence };
+    });
+  });
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}

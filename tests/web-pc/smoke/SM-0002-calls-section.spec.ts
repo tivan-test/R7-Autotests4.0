@@ -9,7 +9,7 @@ test('SM-0002 Раздел «Звонки»', { tag: ['@smoke', '@accounts-1'] }
     await expect(chats).toHaveCount(1);
     await expect(chats).toHaveAttribute('data-route', '/chats');
     await chats.click();
-    await expect(page).toHaveURL(/\/chats(?:[/?#]|$)/);
+    await expect(page).toHaveURL(url => url.pathname === '/chats');
   });
 
   await test.step('2. Нажать «Звонки» в боковом меню.', async () => {
@@ -19,7 +19,7 @@ test('SM-0002 Раздел «Звонки»', { tag: ['@smoke', '@accounts-1'] }
     await calls.click();
 
     // Ожидание 1: После шага 2 открыт раздел «Звонки»; отображается предложение выбрать контакт для просмотра истории звонков.
-    await expect(page).toHaveURL(/\/calls(?:[/?#]|$)/);
+    await expect(page).toHaveURL(url => url.pathname === '/calls');
     const invitation = page.getByText('Выберите контакт для просмотра истории звонков', { exact: true });
     await expect(invitation).toHaveCount(1);
     await expect(invitation).toBeVisible();

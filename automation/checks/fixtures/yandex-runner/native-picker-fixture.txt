@@ -1,0 +1,38 @@
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { mock, spyOn } from 'bun:test';
+
+const project = process.env.FIXTURE_PROJECT;
+const childProcess = { ...await import('node:child_process') };
+let displays = 0;
+mock.module('node:child_process', () => ({
+  ...childProcess,
+  spawn() {
+    displays++;
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(),
+      stdin: { end: () => child.emit('close', 0) },
+    });
+    queueMicrotask(() => child.stdout.write(':90|fixture-xauth|fixture-dbus\n'));
+    return child;
+  },
+}));
+
+const { chromium } = await import(project + '/node_modules/@playwright/test');
+const launch = spyOn(chromium, 'launchServer').mockRejectedValue(Error('Fixture browser launch stopped'));
+const { withNativeFilePicker } = await import(project + '/tests/web-pc/fixtures/native-file-picker');
+const { withNativeAvatar } = await import(project + '/tests/web-pc/fixtures/group-details/native-avatar-picker');
+const { default: config } = await import(project + '/playwright.config');
+Object.defineProperty(process, 'platform', { value: 'linux' });
+const picker = { browserId: 'yandex', baseURL: 'https://stand.invalid' };
+const errors = [];
+for (const open of [withNativeFilePicker, withNativeAvatar]) {
+  try { await open(picker, () => { throw Error('Unexpected native body'); }); }
+  catch (error) { errors.push(error.message); }
+}
+console.log(JSON.stringify({
+  errors, displays,
+  executablePaths: launch.mock.calls.map(([options]) => options.executablePath),
+  selected: config.projects.filter(project => ['setup-yandex', 'yandex'].includes(project.name))
+    .map(project => project.use.launchOptions.executablePath),
+}));

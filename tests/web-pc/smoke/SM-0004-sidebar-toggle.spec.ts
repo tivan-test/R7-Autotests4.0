@@ -21,12 +21,12 @@ test('SM-0004 Боковое меню', { tag: ['@smoke', '@accounts-1'] }, asyn
       await toggle.click();
       // Ожидание 2: После шага 2 боковое меню отображается; видны пункты «Чаты», «Звонки», «Контакты».
       await expect(sidebar).toBeVisible();
-      await expect(page.getByTestId('sidebar-chats-title')).toBeVisible();
-      await expect(page.getByTestId('sidebar-chats-title')).toHaveText('Чаты');
-      await expect(page.getByTestId('sidebar-calls-title')).toBeVisible();
-      await expect(page.getByTestId('sidebar-calls-title')).toHaveText('Звонки');
-      await expect(page.getByTestId('sidebar-contacts-title')).toBeVisible();
-      await expect(page.getByTestId('sidebar-contacts-title')).toHaveText('Контакты');
+      await expect(sidebar.getByTestId('sidebar-chats-title')).toBeVisible();
+      await expect(sidebar.getByTestId('sidebar-chats-title')).toHaveText('Чаты');
+      await expect(sidebar.getByTestId('sidebar-calls-title')).toBeVisible();
+      await expect(sidebar.getByTestId('sidebar-calls-title')).toHaveText('Звонки');
+      await expect(sidebar.getByTestId('sidebar-contacts-title')).toBeVisible();
+      await expect(sidebar.getByTestId('sidebar-contacts-title')).toHaveText('Контакты');
     });
   } finally {
     if (!(await sidebar.isVisible())) await toggle.click();

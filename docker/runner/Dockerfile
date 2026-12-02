@@ -1,15 +1,19 @@
 FROM mcr.microsoft.com/playwright:v1.64.1-noble
 
 COPY --from=oven/bun:1.4.4 /usr/local/bin/bun /usr/local/bin/bun
+RUN install -d -m 0700 /run/r7-expiry /app/private/auth /app/private/runs
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun --no-env-file install --frozen-lockfile
-COPY playwright.config.ts ./
+COPY playwright.config.ts eslint.config.mjs tsconfig.json ./
 COPY tests ./tests
 COPY automation ./automation
+COPY docker ./docker
 
 ARG R7_BUILD_REVISION
-ENV R7_BUILD_REVISION=${R7_BUILD_REVISION}
+ARG R7_GIT_COMMIT
+ARG R7_GIT_TREE
+RUN printf '%s\n' "$R7_BUILD_REVISION" > /etc/r7-runner-build-revision && \
+    bun --no-install --no-env-file automation/runner/docker-image-manifest.ts
 
-COPY docker/runner/entrypoint.sh /usr/local/bin/r7-runner
-ENTRYPOINT ["/usr/local/bin/r7-runner"]
+ENTRYPOINT ["/app/docker/runner/entrypoint.sh"]

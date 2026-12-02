@@ -1,0 +1,102 @@
+import { mock, spyOn } from 'bun:test';
+
+const project = process.env.FIXTURE_PROJECT;
+const alias = '/fixture/alias/browser';
+const canonical = '/opt/yandex/browser/yandex_browser';
+const chrome = '/opt/google/chrome/chrome';
+const files = { ...await import('node:fs') };
+mock.module('node:fs', () => ({
+  ...files,
+  realpathSync(path) { return path === alias ? canonical : path; },
+  accessSync(path, mode) {
+    if (path !== canonical || mode !== files.constants.X_OK) throw Error('Fixture requires the canonical executable');
+  },
+}));
+
+const subprocess = { ...await import('node:child_process') };
+mock.module('node:child_process', () => ({
+  ...subprocess,
+  execFileSync(command, [option, ...args]) {
+    const packages = [
+      { executable: canonical, package: 'yandex-browser-stable', version: '26.11.1.1112-1' },
+      { executable: chrome, package: 'google-chrome-stable', version: '158.0.8127.88-1' },
+    ];
+    if (command === '/usr/bin/dpkg-query') {
+      const found = packages.find(browser =>
+        option === '-S' ? args[0] === browser.executable : option === '-W' && args.at(-1) === browser.package);
+      if (found) return option === '-S' ? found.package + ': ' + found.executable : found.version;
+    }
+    throw Error('Unexpected subprocess: ' + command);
+  },
+}));
+
+const { probeBrowser } = await import(project + '/automation/runner/browser-environment');
+Object.defineProperty(process, 'platform', { value: 'linux' });
+
+if (process.argv[2] !== 'adapter') {
+  const results = [];
+  for (const mode of ['closed', 'badProcess', 'closeFailed', 'aborted']) {
+    const controller = new AbortController();
+    const events = [];
+    try {
+      const result = await probeBrowser('yandex', {
+        runtime: {
+          runtime: 'docker', os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64', daemonArch: 'arm64',
+          emulation: true, playwrightVersion: '1.64.1', codeRevision: null,
+        },
+        env: { R7_YANDEX_EXECUTABLE: alias },
+        signal: controller.signal,
+        onYandexExecutable(executable) { events.push(['bound', executable]); },
+        async launch(engine, options) {
+          events.push(['launch', engine, options.executablePath, options.channel ?? null]);
+          return {
+            process: () => ({ pid: process.pid, spawnfile: mode === 'badProcess' ? '/bin/sh' : canonical, exitCode: null, signalCode: null }),
+            async version() { return '26.11.0.0'; },
+            async close() {
+              events.push(['close']);
+              if (mode === 'closeFailed') throw Error('Fixture close failed');
+              if (mode === 'aborted') controller.abort('Fixture aborted');
+            },
+          };
+        },
+      });
+      results.push({ result, events });
+    } catch (error) { results.push({ error, events }); }
+  }
+  console.log(JSON.stringify(results));
+}
+
+if (process.argv[2] === 'adapter') {
+  const { chromium } = await import(project + '/node_modules/@playwright/test');
+  const observations = [];
+  const runtime = {
+    runtime: 'docker', os: 'linux', osVersion: 'ubuntu 24.04', arch: 'x64', daemonArch: 'arm64',
+    emulation: true, playwrightVersion: '1.64.1', codeRevision: null,
+  };
+  const connect = spyOn(chromium, 'connect').mockResolvedValue({ version: () => '26.11.0.0' });
+  for (const [id, mode] of [['yandex', 'reject'], ['yandex', 'timeout'], ['chrome', 'reject']]) {
+    const events = [];
+    const launch = spyOn(chromium, 'launchServer').mockImplementation(async () => {
+      events.push('launch');
+      return {
+        process: () => ({ pid: process.pid, spawnfile: id === 'yandex' ? canonical : chrome, exitCode: null, signalCode: null }),
+        wsEndpoint: () => 'ws://localhost:1/synthetic',
+        async close() {
+          events.push('close ' + mode);
+          if (mode === 'timeout') await new Promise(() => {});
+          throw Error('Fixture failed normal close at /fixture/private/path');
+        },
+        async kill() { events.push('kill'); },
+      };
+    });
+    try {
+      const result = await probeBrowser(id, {
+        runtime, env: { R7_YANDEX_EXECUTABLE: alias },
+        onYandexExecutable() { events.push('bound'); },
+      });
+      observations.push({ id, mode, result, events });
+    } finally { launch.mockRestore(); }
+  }
+  connect.mockRestore();
+  console.log(JSON.stringify(observations));
+}

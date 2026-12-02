@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { parse } from 'dotenv';
 import type { AccountNumber } from './accounts';
+import { verifiedYandexExecutableKey } from './browsers';
 
 export const ROOT = resolve(import.meta.dir, '../..');
 export const RUN_RUNS = join(ROOT, 'private', 'runs', 'run');
@@ -23,8 +24,9 @@ export function baseUrl(value = process.env.BASE_URL || standDefaults.BASE_URL):
   return url.origin;
 }
 
-export function loadRunnerEnv(accounts: readonly AccountNumber[]): void {
-  const path = join(ROOT, 'private', '.env.r7');
+export function loadRunnerEnv(accounts: readonly AccountNumber[],
+  settingsDirectory = join(ROOT, 'private')): Record<string, string> {
+  const path = join(settingsDirectory, '.env.r7');
   const file = process.env.R7_NO_DOTENV !== '1' && existsSync(path) ? parse(readFileSync(path)) : {};
   for (const key of [...standKeys, ...accounts.flatMap(accountKeys)]) {
     const value = process.env[key] || file[key] || standDefaults[key];
@@ -35,6 +37,17 @@ export function loadRunnerEnv(accounts: readonly AccountNumber[]): void {
   for (const key of accounts.flatMap(accountKeys)) {
     if (!process.env[key]?.trim()) throw new Error(`Не задан ${key}.`);
   }
+  const child = testEnv(accounts);
+  if (accounts.includes(1) && !accounts.includes(2)) {
+    const name = (process.env.R7_USER2_FULL_NAME || file.R7_USER2_FULL_NAME)?.trim();
+    const aliasesCredential = credentialKeys.some(key => !key.endsWith('_FULL_NAME') &&
+      [process.env[key], file[key]].some(value => value?.trim() === name));
+    if (name && !aliasesCredential) {
+      process.env.R7_USER2_FULL_NAME = name; // Include the peer name in report redaction.
+      child.R7_USER2_FULL_NAME = name;
+    }
+  }
+  return child;
 }
 
 export function testEnv(accounts: readonly AccountNumber[]): Record<string, string> {
@@ -42,18 +55,30 @@ export function testEnv(accounts: readonly AccountNumber[]): Record<string, stri
   return { ...Object.fromEntries(keys.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]])), CI: '1', FORCE_COLOR: '0' };
 }
 
-export function redact(text: string): string {
+export function loadNativeJuxtToken(settingsDirectory = join(ROOT, 'private')): void {
+  if (process.env.R7_RUNNER_RUNTIME === 'docker' || process.env.R7_NO_DOTENV === '1' ||
+      process.env.JUXT_TOKEN_CODEX !== undefined || process.env.JUXT_TOKEN !== undefined) return;
+  const path = join(settingsDirectory, '.env.juxt');
+  if (!existsSync(path)) return;
+  const file = parse(readFileSync(path));
+  const token = file.JUXT_TOKEN_CODEX ?? file.JUXT_TOKEN;
+  if (token !== undefined) process.env.JUXT_TOKEN_CODEX = token;
+}
+
+export function redact(text: string, additionalValues: readonly string[] = []): string {
   const plain = stripVTControlCharacters(text);
-  const values = new Set(Object.entries(process.env).flatMap(([key, value]) =>
-    value && (credentialKeys.includes(key) || (value.length >= 4 && /(?:TOKEN|KEY|PASSWORD|SECRET)$/.test(key)))
-      ? [value, JSON.stringify(value).slice(1, -1)] : []));
+  const sensitive = Object.entries(process.env).flatMap(([key, value]) =>
+    value && (key === 'JUXT_TOKEN_CODEX' || key === 'R7_YANDEX_EXECUTABLE' || key === verifiedYandexExecutableKey || credentialKeys.includes(key) ||
+      (value.length >= 4 && /(?:TOKEN|KEY|PASSWORD|SECRET)$/.test(key))) ? [value] : []);
+  const values = new Set([...sensitive, ...additionalValues].flatMap(value =>
+    value ? [value, JSON.stringify(value).slice(1, -1)] : []));
   if (!values.size) return plain;
   const pattern = [...values].sort((a, b) => b.length - a.length)
     .map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
   return plain.replace(new RegExp(pattern, 'g'), '***');
 }
 
-export function redactTestTitle(title: string): string {
+export function redactTestTitle(title: string, additionalValues?: readonly string[]): string {
   const prefix = /^(?:SM|RG)-\d{4} /.exec(title)?.[0] ?? '';
-  return prefix + redact(title.slice(prefix.length));
+  return prefix + redact(title.slice(prefix.length), additionalValues);
 }

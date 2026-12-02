@@ -1,0 +1,9 @@
+{
+  "platform": "darwin",
+  "arch": "arm64",
+  "bun": {
+    "version": "1.4.4",
+    "sha256": "0a2237cdcfa0d16ef501d9acca9f0026309ef348bea7393a64e8d1e3609565cc"
+  },
+  "playwright": "1.64.1"
+}

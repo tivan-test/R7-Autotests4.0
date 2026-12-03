@@ -328,6 +328,60 @@ nativeTest('a file action shows the native dialog and Cancel closes it without s
   });
 }, 30_000);
 
+nativeTest('a delegated attachment handler owns its file activation, not neighboring root handlers', async () => {
+  await withNativeFilePicker({ browserId }, async (page, picker) => {
+    for (const mode of ['own', 'before', 'after', 'nested', 'reentrant', 'rerender'] as const) {
+      await page.setContent('<div id="root"><li data-testid="context-menu-item"><a><span>Attachment</span></a></li></div><output></output>');
+      await page.evaluate(mode => {
+        const root = document.querySelector('#root')!;
+        const anchor = document.querySelector('a')! as HTMLAnchorElement & Record<string, unknown>;
+        const slot = '__reactProps$nativeContract';
+        const choose = () => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          document.body.append(input);
+          input.addEventListener('cancel', event => { document.querySelector('output')!.textContent = String(event.isTrusted); });
+          input.click();
+        };
+        const fresh = Object.freeze({ onClick: () => {} });
+        const props = Object.freeze({ onClick: (event: { currentTarget: EventTarget; nativeEvent: Event }) => {
+          if (mode === 'own' || mode === 'rerender') choose();
+          if (mode === 'nested') root.dispatchEvent(new Event('unrelated'));
+          if (mode === 'reentrant') {
+            if (event.currentTarget === root) choose();
+            else (anchor[slot] as typeof props).onClick({ currentTarget: root, nativeEvent: event.nativeEvent });
+          }
+          if (mode === 'rerender') anchor[slot] = fresh;
+        } });
+        anchor[slot] = props;
+        Object.assign(anchor, { originalProps: props, freshProps: fresh });
+        // React delegates native events to a root and scopes synthetic.currentTarget around onClick.
+        if (mode === 'before') root.addEventListener('click', choose);
+        root.addEventListener('click', event => {
+          if (!event.isTrusted || !event.composedPath().includes(anchor)) return;
+          const current = anchor[slot] as { onClick(event: unknown): void };
+          current.onClick({ currentTarget: anchor, nativeEvent: event });
+        });
+        if (mode === 'after') root.addEventListener('click', choose);
+        root.addEventListener('unrelated', choose);
+      }, mode);
+      const trigger = page.getByText('Attachment', { exact: true });
+      const verify = () => picker.verifyAndCancel(trigger, () => {});
+      if (mode === 'own' || mode === 'rerender') {
+        await verify();
+        expect(await page.locator('output').innerText()).toBe('true');
+      } else {
+        await expect(verify()).rejects.toThrow('Не подтверждено точное поле выбора файла');
+      }
+      expect(await page.locator('a').evaluate((node, mode) => {
+        const anchor = node as unknown as Record<string, unknown>;
+        return anchor.__reactProps$nativeContract === anchor[mode === 'rerender' ? 'freshProps' : 'originalProps'] &&
+          Object.isFrozen(anchor.originalProps);
+      }, mode)).toBe(true);
+    }
+  });
+}, 60_000);
+
 nativeTest('an avatar file filter hides the text file while an unfiltered chooser offers it', async () => {
   await withNativeAvatar({ browserId, baseURL: 'http://127.0.0.1' }, async (page, picker) => {
     await page.setContent(`

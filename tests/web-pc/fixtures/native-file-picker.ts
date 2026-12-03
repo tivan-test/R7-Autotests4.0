@@ -320,10 +320,13 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
       };
       // Trusted default activation reaches capture for a file control or its associated label.
       let labelControl: HTMLElement | null = null;
+      let commandEvent: Event | undefined;
+      let delegatedEvent: Event | undefined;
       const capture = (event: Event) => {
         if (!event.isTrusted) return;
         const path = event.composedPath();
         if (path.includes(command)) {
+          commandEvent = event;
           const label = path.find((node): node is HTMLLabelElement => node instanceof HTMLLabelElement &&
             (command.contains(node) || node.contains(command)));
           labelControl = label?.control ?? null;
@@ -336,7 +339,8 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
       const fromCommand = () => {
         const cause = window.event;
         return cause?.isTrusted && cause.type === 'click' && cause.composedPath().includes(command) &&
-          (cause.currentTarget === command || (menuItem !== null && cause.currentTarget === menuItem));
+          (cause.currentTarget === command || (menuItem !== null && cause.currentTarget === menuItem) ||
+            (cause === commandEvent && cause === delegatedEvent));
       };
       function observedClick(this: HTMLInputElement) {
         if (this.type !== 'file') return click.call(this);
@@ -358,6 +362,37 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
       }
       const restore: (() => void)[] = [];
       try {
+        // R7's attachment menu delegates React events from an anchor inside the exact menu item.
+        // Observe that anchor's handler, not arbitrary callbacks on the delegation root/document.
+        const anchor = command.closest('a');
+        if (menuItem && anchor?.parentElement === menuItem) {
+          const slots = Object.getOwnPropertyNames(anchor).filter(key => key.startsWith('__reactProps$'));
+          const slot = slots.length === 1 ? slots[0] : undefined;
+          const descriptor = slot ? Object.getOwnPropertyDescriptor(anchor, slot) : undefined;
+          const props = descriptor && 'value' in descriptor ? descriptor.value : undefined;
+          const clickDescriptor = props && Object.getOwnPropertyDescriptor(props, 'onClick');
+          const handler = clickDescriptor?.value;
+          if (slot && descriptor?.writable && typeof handler === 'function') {
+            const onClick = function(this: unknown, ...args: unknown[]) {
+              const event = args[0] as { currentTarget?: EventTarget; nativeEvent?: Event } | undefined;
+              const previous = delegatedEvent;
+              delegatedEvent = event?.currentTarget === anchor && event.nativeEvent === commandEvent &&
+                commandEvent?.isTrusted && window.event === commandEvent ? commandEvent : undefined;
+              try { return Reflect.apply(handler, this, args); }
+              finally { delegatedEvent = previous; }
+            };
+            // React development props may be frozen; retain the original object and its descriptors.
+            const observedProps = Object.create(Object.getPrototypeOf(props), {
+              ...Object.getOwnPropertyDescriptors(props), onClick: { ...clickDescriptor, value: onClick },
+            });
+            if (!Object.isExtensible(props)) Object.preventExtensions(observedProps);
+            Object.defineProperty(anchor, slot, { ...descriptor, value: observedProps });
+            restore.push(() => {
+              if (Object.getOwnPropertyDescriptor(anchor, slot)?.value === observedProps)
+                Object.defineProperty(anchor, slot, descriptor);
+            });
+          }
+        }
         for (const [name, wrapper] of [['click', observedClick], ['showPicker', observedShowPicker]] as const) {
           if (typeof proto[name] !== 'function') continue;
           const descriptor = Object.getOwnPropertyDescriptor(proto, name);

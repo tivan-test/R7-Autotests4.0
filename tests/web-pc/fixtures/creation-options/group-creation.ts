@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { reloadCreatedGroup } from './reload-created-group';
+import { reloadCreatedGroup, createdGroupInfo } from './reload-created-group';
 import { withClosedWizard } from '../call-history/group-channel-form';
-import { groupTile, infoPanel, setOption } from '../conferences/group';
+import { groupTile, setOption } from '../conferences/group';
 import { participantName } from '../calls-and-stickers/call';
 import { withTestCleanup } from '../chat';
 
@@ -75,10 +75,10 @@ export async function withCreatedGroup(page: Page, testInfo: TestInfo, blank: bo
       const observed = (await title.innerText()).trim();
       if (name) expect(observed).toBe(name);
       else expect(observed).toMatch(/^Встреча_\d{2}\.\d{2}\.\d{4}_\d{2}:\d{2}$/);
-      let info = await infoPanel(page, observed);
+      let info = await createdGroupInfo(page, observed);
       await expect(info.getByText(marker, { exact: true })).toBeVisible();
       await expect(info.getByText('Вы создатель этой группы', { exact: true })).toBeVisible();
-      await info.getByTestId('action-button-open-room-members').click();
+      await info.getByTestId('action-button-open-room-members').click({ timeout: 10_000 });
       const names = page.getByTestId('info-panel-details').getByTestId('participant-title');
       const expected = [participantName(1), ...others].sort();
       await expect.poll(() => names.allInnerTexts().then(values => values.map(v => v.replace(/\(я\)/gi,'').trim()).sort())).toEqual(expected);

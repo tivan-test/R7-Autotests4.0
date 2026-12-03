@@ -15,3 +15,10 @@ export async function reloadCreatedGroup(page: Page, name: string, marker: strin
   await expect(panel.getByText('Вы создатель этой группы', { exact: true })).toBeVisible();
   return panel;
 }
+
+export async function createdGroupInfo(page: Page, name: string) {
+  const details = page.getByTestId('info-panel-details');
+  if (await details.isVisible()) await details.getByTestId('info-panel-details-close-btn').click({ timeout: 10_000 });
+  await expect(details).toBeHidden();
+  return infoPanel(page, name);
+}

@@ -167,7 +167,11 @@ export async function withAccountBrowser<T>(browserId: BrowserId, signal: AbortS
     R7_YANDEX_EXECUTABLE: browserId === 'yandex' ? requireYandexExecutable(yandexExecutable) : undefined,
   });
   const playwright = await import('@playwright/test');
-  const browser = await playwright[engine].launch({ headless: true, channel, executablePath });
+  // Runner owns interruption and must save completed attempts before exiting.
+  // Playwright's default SIGINT handler exits the parent process after closing browsers.
+  const browser = await playwright[engine].launch({
+    headless: true, channel, executablePath, handleSIGINT: false, handleSIGTERM: false,
+  });
   const interrupt = () => { void browser.close().catch(() => {}); };
   signal.addEventListener('abort', interrupt, { once: true });
   try {

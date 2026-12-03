@@ -327,6 +327,8 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
         const path = event.composedPath();
         if (path.includes(command)) {
           commandEvent = event;
+          // Hover may replace React props after watcher setup. Enroll the handler of this actual click.
+          try { observeDelegatedCommand(); } catch { ambiguous = true; }
           const label = path.find((node): node is HTMLLabelElement => node instanceof HTMLLabelElement &&
             (command.contains(node) || node.contains(command)));
           labelControl = label?.control ?? null;
@@ -361,7 +363,7 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
         return result;
       }
       const restore: (() => void)[] = [];
-      try {
+      function observeDelegatedCommand() {
         // R7's attachment menu delegates React events from an anchor inside the exact menu item.
         // Observe that anchor's handler, not arbitrary callbacks on the delegation root/document.
         const anchor = command.closest('a');
@@ -393,6 +395,8 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
             });
           }
         }
+      }
+      try {
         for (const [name, wrapper] of [['click', observedClick], ['showPicker', observedShowPicker]] as const) {
           if (typeof proto[name] !== 'function') continue;
           const descriptor = Object.getOwnPropertyDescriptor(proto, name);
@@ -403,7 +407,7 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
             else Reflect.deleteProperty(proto, name);
           });
         }
-      } catch (error) { restore.forEach(reset => reset()); throw error; }
+      } catch (error) { for (const reset of [...restore].reverse()) reset(); throw error; }
       document.addEventListener('click', capture, true);
       return {
         // Target and bubbling handlers may cancel a click after capture. Inspect the same event after dispatch.
@@ -414,7 +418,7 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
         stop: () => {
           document.removeEventListener('click', capture, true);
           for (const kind of ['cancel', 'input', 'change']) active?.removeEventListener(kind, record);
-          restore.forEach(reset => reset());
+          for (const reset of [...restore].reverse()) reset();
         },
       };
     }, expected ?? null);

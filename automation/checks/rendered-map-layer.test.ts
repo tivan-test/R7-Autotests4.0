@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { chromium, firefox, webkit } from '@playwright/test';
+import { chromium, firefox, webkit, expect as browserExpect } from '@playwright/test';
 import { renderedMapLayer } from '../../tests/web-pc/fixtures/chat-map/rendered-map-layer';
 
 for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit })) {
@@ -48,6 +48,22 @@ for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit }
         scope.querySelector('canvas')!.getContext('2d')!.clearRect(0, 0, 600, 600);
       });
       expect((await renderedMapLayer(page)).rendered, 'unrelated canvas').toBe(false);
+      await page.evaluate(() => {
+        const scope = document.querySelector<HTMLElement>('[role=application]')!;
+        scope.style.cssText = 'position:relative;z-index:1';
+        const outside = document.querySelector<HTMLCanvasElement>('body > canvas')!;
+        outside.style.cssText = 'position:absolute;left:0;top:0;z-index:0';
+      });
+      expect((await renderedMapLayer(page)).rendered, 'foreign drawing behind transparent map').toBe(false);
+      await page.evaluate(() => {
+        const scope = document.querySelector<HTMLElement>('[role=application]')!;
+        scope.append(document.querySelector<HTMLCanvasElement>('body > canvas')!);
+      });
+      expect((await renderedMapLayer(page)).rendered, 'map-owned composed layer').toBe(true);
+      await map.evaluate(scope => {
+        scope.querySelector('canvas[style]')!.remove();
+        (scope as HTMLElement).style.cssText = '';
+      });
       await draw('detailed');
       await map.evaluate(scope => (scope as HTMLElement).style.opacity = '0');
       expect((await renderedMapLayer(page)).rendered, 'hidden map').toBe(false);
@@ -55,6 +71,40 @@ for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit }
       expect((await renderedMapLayer(page)).rendered, 'outside viewport').toBe(false);
       await map.evaluate(scope => { (scope as HTMLElement).style.transform = ''; scope.after(scope.cloneNode(true)); });
       expect((await renderedMapLayer(page)).rendered, 'ambiguous map').toBe(false);
+    } finally { await browser.close(); }
+  }, 30_000);
+
+  if (engine !== 'firefox') test(`MAP-LAYER ${engine}: reads composed WebGL with a transient drawing buffer`, async () => {
+    const browser = await browserType.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 900, height: 900 }, deviceScaleFactor: 2 });
+      await page.setContent('<style>body{margin:0}canvas{display:block}</style>' +
+        '<div role="application" aria-label="Карта"><canvas width="600" height="600"></canvas></div>');
+      const started = await page.evaluate(() => {
+        const canvas = document.querySelector('canvas')!, gl = canvas.getContext('webgl', { preserveDrawingBuffer: false });
+        if (!gl) return false;
+        const shader = (type: number, source: string) => {
+          const value = gl.createShader(type)!; gl.shaderSource(value, source); gl.compileShader(value);
+          if (!gl.getShaderParameter(value, gl.COMPILE_STATUS)) throw Error('Native shader did not compile');
+          return value;
+        };
+        const program = gl.createProgram()!;
+        gl.attachShader(program, shader(gl.VERTEX_SHADER,
+          'attribute vec2 p; varying vec2 uv; void main(){ uv=p*.5+.5; gl_Position=vec4(p,0.,1.); }'));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
+          'precision mediump float; varying vec2 uv; void main(){ gl_FragColor=vec4(uv,.4,1.); }'));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error('Native program did not link');
+        gl.useProgram(program); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+        const position = gl.getAttribLocation(program, 'p'); gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0); gl.viewport(0, 0, 600, 600);
+        const draw = () => { gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); requestAnimationFrame(draw); };
+        requestAnimationFrame(draw);
+        return gl.getContextAttributes()?.preserveDrawingBuffer === false;
+      });
+      expect(started).toBe(true);
+      await browserExpect.poll(async () => (await renderedMapLayer(page)).rendered, { timeout: 5000 }).toBe(true);
     } finally { await browser.close(); }
   }, 30_000);
 }

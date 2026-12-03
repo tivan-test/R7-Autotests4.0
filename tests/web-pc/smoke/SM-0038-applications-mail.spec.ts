@@ -12,7 +12,7 @@ test('SM-0038 Открыть приложение «Почта» из меню �
     const [destination] = await Promise.all([page.waitForEvent('popup'), item.click()]);
     // Ожидание 1: После шага 1 в браузере открыта страница приложения «Почта».
     await expect(destination).toHaveURL(url => url.origin === 'https://cdmaildeb123446.volav.ru');
-    const compose = destination.getByText('Написать', { exact: true }).filter({ visible: true });
+    const compose = destination.getByRole('button').filter({ has: destination.getByText('Написать', { exact: true }).filter({ visible: true }), visible: true });
     await expect(compose).toBeVisible();
     await expect(destination).not.toHaveTitle(/ошибка|error|bad gateway|service unavailable/i);
     const pageError = destination.getByRole('heading', {

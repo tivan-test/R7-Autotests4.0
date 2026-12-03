@@ -155,7 +155,7 @@
       "id": "SM-0038",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0038-applications-mail.spec.ts",
-      "sourceSha256": "a658973db19a1de1b366c8c97dc62fc2df8bd541ced5c5e9271a8bb278c4930d",
+      "sourceSha256": "a6b5250330b03c8afe47409cd61e0a1917d5c538d67f52b3afac24bb4053117a",
       "sourceUuid": "f3013228-1e0a-4782-8c78-0bd0d1b22f54",
       "registryRowId": "380147d6-bdc8-46ad-bc02-2a66e9830837"
     },

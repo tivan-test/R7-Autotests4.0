@@ -1,7 +1,8 @@
 // Источник: Ввод ручных tests, строка 04110876-882f-4e1c-bc7f-03d8cf46873a
 // Редакция: 8fbf446b8de4d51114d4ce04a2e5c8d90914d19361c0441a8af94ef47831968c
 import { expect, test } from '@playwright/test';
-import { openPeerChat, withTestCleanup } from '../fixtures/chat';
+import { withTestCleanup } from '../fixtures/chat';
+import { openPeerChatAtLatest } from '../fixtures/chat-dialogs/latest-history';
 import { assertClosedMenus } from '../fixtures/attachment-ui';
 import { stickerPicker } from '../fixtures/message-composer/sticker-picker';
 import { readHistory } from '../fixtures/chat-dialogs/empty-draft';
@@ -9,10 +10,10 @@ import { blankHistory } from '../fixtures/personal-messages/private-text';
 
 test('RG-0143 Сохранить текст черновика после выхода из стикеров', {
   tag: ['@regress', '@accounts-1'],
-}, async ({ page }, testInfo) => {
-  const chat = await openPeerChat(page);
+}, async ({ page, baseURL }, testInfo) => {
+  if (!baseURL) throw Error('Не задан адрес тестового стенда.');
+  const { chat, before } = await openPeerChatAtLatest(page, new URL(baseURL).origin);
   await assertClosedMenus(chat);
-  const before = await readHistory(chat);
   const draft = 'TEST_Черновик';
   const picker = stickerPicker(chat);
   await withTestCleanup({ page, testInfo, cleanup: async () => {

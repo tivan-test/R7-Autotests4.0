@@ -1387,7 +1387,7 @@
       "id": "RG-0143",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0143-preserve-private-draft-after-leaving-stickers.spec.ts",
-      "sourceSha256": "57d327a4b7f9ed29f52512117f45796d5ab4fa4f6c885e2565a8c056bcda24b1",
+      "sourceSha256": "db0734f399863478fbbbf0c4bc9a9e7f9606ca3e35668ded34311e9483b16f80",
       "sourceUuid": "04110876-882f-4e1c-bc7f-03d8cf46873a",
       "registryRowId": "146b68d1-86d8-45bf-8dd8-86d3e9c4f6c8"
     },

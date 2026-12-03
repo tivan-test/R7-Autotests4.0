@@ -69,7 +69,7 @@ SM-0003, «Раздел „Контакты“». В исходной прове
 
 Дата и общий статус строки не заменяют результат каждого браузера. Смотрите попытки в отчёте. Если отчёт создан, но запись строки отложена или конфликтует с более свежими данными, Runner сообщает об этом; проверяйте число подтверждённых пар.
 
-Отчёты появляются в папке [Прогон автотестов](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3300). Для повторной отправки сохранённого результата без нового прогона используется `./run-tests --resume-publication UUID_ПРОГОНА`; нужен исходный образ прогона и токен. Подробности — в гайде [Разработчикам](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3286). Фактически подтверждённые сценарии перечислены в [описании принятого набора](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/cross-browser/engine-runner-acceptance.md).
+Отчёты появляются в папке [Прогон автотестов](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3300). Для повторной отправки сохранённого результата без нового прогона используется `./run-tests --resume-publication UUID_ПРОГОНА`; нужен исходный образ прогона и токен. Подробности — в гайде [Разработчикам](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3286). Фактически подтверждённые сценарии перечислены в [описании принятого набора](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/results/engine-runner-acceptance.md).
 
 ## Приёмка нового автотеста
 

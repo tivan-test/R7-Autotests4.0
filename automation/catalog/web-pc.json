@@ -2195,7 +2195,7 @@
       "id": "RG-0232",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0232-open-point-and-verify-landmark.spec.ts",
-      "sourceSha256": "f68cb37b3d0ad31dc29525d7c32beb04de4ddcb128ce1a89fe59ca0b2df594f4",
+      "sourceSha256": "f32e4e218b90f8684617d1df447ad7bdef1945eb32446edd18e17fed0b4fc00d",
       "sourceUuid": "ce0dadf7-49d0-493b-959a-cf0c69d90906",
       "registryRowId": "40b0e109-9d18-4804-b3f0-d940a5abd0ea"
     },

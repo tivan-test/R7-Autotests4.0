@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { withPublicPoint, sameLandmark } from '../fixtures/chat-map/public-map-point';
 import { withPair } from '../fixtures/calls-and-stickers/call';
 import { peerView } from '../fixtures/chat-map/new-private-message';
+import { mapApplication, renderedMapLayer } from '../fixtures/chat-map/rendered-map-layer';
 
 test('RG-0232 Открытие присланной точки у П2', {
   tag: ['@regress', '@accounts-2'],
@@ -67,10 +68,23 @@ test('RG-0232 Открытие присланной точки у П2', {
             (Number(degree) + Number(minute)/60 + Number(second.replace(',','.'))/3600) * (/[SW]/i.test(direction) ? -1 : 1);
           expect(Math.abs(decimal(coordinates[1],coordinates[2],coordinates[3],coordinates[4])-lat)).toBeLessThan(.00003);
           expect(Math.abs(decimal(coordinates[5],coordinates[6],coordinates[7],coordinates[8])-lon)).toBeLessThan(.00003);
-          await expect.poll(() => popup.evaluate(() => [...document.querySelectorAll('canvas')].some(layer => {
-            const bounds = layer.getBoundingClientRect();
-            return layer.checkVisibility({visibilityProperty:true,opacityProperty:true}) && bounds.width > 100 && bounds.height > 100;
-          }))).toBe(true);
+          let layer: Awaited<ReturnType<typeof renderedMapLayer>> | undefined;
+          try {
+            await expect.poll(async () => {
+              layer = await renderedMapLayer(popup);
+              return layer.rendered;
+            }, { message: 'У выбранного места отрисован картографический слой, а не пустой canvas.' }).toBe(true);
+          } finally {
+            try {
+              await testInfo.attach('RG-0232-map-layer', {
+                body: JSON.stringify(layer ?? { rendered: false, unavailable: true }), contentType: 'application/json',
+              });
+              const application = mapApplication(popup);
+              await testInfo.attach('RG-0232-map-before-close', {
+                body: await (await application.count() === 1 ? application.screenshot() : popup.screenshot()), contentType: 'image/png',
+              });
+            } catch { /* Preserve the original map assertion if evidence capture is unavailable. */ }
+          }
         });
       } finally {
         await popup.close();

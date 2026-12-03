@@ -14,13 +14,13 @@ test('RG-0184 Сохранить прежний адрес ссылки посл
     const original = await fullAddress(ui.url);
     await removeGroupExtension(panel);
     await withLocalEditor(page, async sink => {
-      await test.step('1. Скопировать ссылку из панели группы.', async () => {
+      const paste = await sink.copyFresh(() => test.step('1. Скопировать ссылку из панели группы.', async () => {
         await ui.address.click();
         await ui.action('copy-link').click();
-      });
+      }));
       await test.step('2. Сравнить полный адрес с записанным.', async () => {
         // Ожидание 1: После шага 2 ссылка на группу совпадает с адресом до удаления номера.
-        expect(await sink.paste() === original).toBe(true);
+        expect(await paste() === original).toBe(true);
       });
     });
   });

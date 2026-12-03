@@ -1,9 +1,247 @@
 import { expect, test } from 'bun:test';
+import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type Page } from '@playwright/test';
-import { beforeRoomDispatch, dispatchHistoricalMessage, prepareExpiryReceipt, searchRoom } from '../../tests/web-pc/fixtures/group-links/expiry-state';
+import { chromium, type Page, type Request, type Route } from '@playwright/test';
+import { engineProjects, normalizeEngineTargets } from '../runner/engine-targets';
+import { browserIdForProject } from '../runner/selection';
+import {
+  beforeRoomDelete, beforeRoomDispatch, completeExpiryCleanup, dispatchHistoricalMessage, prepareExpiryReceipt,
+  receiptPath, receiptPathForBrowser, searchRoom, withReceiptLock,
+} from '../../tests/web-pc/fixtures/group-links/expiry-state';
+
+test('expiry DELETE blocks a replacement room and a foreign origin before dispatch', async () => {
+  const stand = 'https://stand.invalid';
+  const roomId = 'original-room';
+  for (const url of [stand + '/api/v2/room/replacement-room', 'https://other.invalid/api/v2/room/' + roomId]) {
+    let phase = 'ready';
+    const request = syntheticRoomRequests();
+    const { blocked, arm } = await beforeRoomDelete(request.page, stand, roomId, () => { phase = 'cleaning'; });
+    arm();
+    await request.dispatch('DELETE', url);
+    expect(await blocked).toHaveProperty('message', 'Не подтверждён исходный идентификатор своей группы.');
+    expect(request.events).toEqual(['abort:blockedbyclient']);
+    expect(phase).toBe('ready');
+    await request.dispatch('DELETE', stand + '/api/v2/room/' + roomId);
+    expect(request.events).toEqual(['abort:blockedbyclient', 'abort:blockedbyclient']);
+    expect(phase).toBe('ready');
+  }
+});
+
+test('expiry DELETE dispatch follows confirmation and saving the cleaning receipt', async () => {
+  const stand = 'https://stand.invalid';
+  const roomId = 'room/id';
+  const url = stand + '/api/v2/room/room%2Fid';
+  const premature = syntheticRoomRequests();
+  const unarmed = await beforeRoomDelete(premature.page, stand, roomId, () => premature.events.push('save:cleaning'));
+  await premature.dispatch('DELETE', url);
+  expect(await unarmed.blocked).toBeInstanceOf(Error);
+  expect(premature.events).toEqual(['abort:blockedbyclient']);
+
+  const valid = syntheticRoomRequests();
+  const { arm, matches } = await beforeRoomDelete(valid.page, stand, roomId, () => valid.events.push('save:cleaning'));
+  await valid.dispatch('GET', url);
+  expect(matches(url)).toBe(true);
+  arm();
+  await valid.dispatch('DELETE', url);
+  expect(valid.events).toEqual(['dispatch:GET', 'save:cleaning', 'dispatch:DELETE']);
+
+  const writeFailed = syntheticRoomRequests();
+  const failed = await beforeRoomDelete(writeFailed.page, stand, roomId, () => { throw Error('write failed'); });
+  failed.arm();
+  await writeFailed.dispatch('DELETE', url);
+  expect(await failed.blocked).toHaveProperty('message', 'Не удалось сохранить квитанцию перед удалением своей группы.');
+  expect(writeFailed.events).toEqual(['abort:blockedbyclient']);
+});
+
+test.each([
+  ['POST', 'firefox', 'possible'],
+  ['DELETE', 'webkit', 'cleaning'],
+] as const)('expiry %s records in the registered engine scope from an external event', async (method, browserId, nextPhase) => {
+  const scope = new AsyncLocalStorage<string>();
+  const transport = new AsyncResource('synthetic Playwright transport');
+  const base = join(tmpdir(), 'w19.json');
+  const path = receiptPathForBrowser(base, browserId);
+  const saved = new Map([[base, 'chromium receipt'], [path, 'engine receipt']]);
+  const stand = 'https://stand.invalid';
+  const roomId = 'original-room';
+  const request = syntheticRoomRequests(transport);
+  const record = () => {
+    const activePath = scope.getStore() ?? base;
+    saved.set(activePath, nextPhase);
+    request.events.push('save:' + activePath);
+  };
+  try {
+    await scope.run(path, async () => {
+      if (method === 'POST') await beforeRoomDispatch(request.page, record);
+      else (await beforeRoomDelete(request.page, stand, roomId, record)).arm();
+    });
+    const endpoint = stand + '/api/v2/room';
+    await scope.run(base, async () => {
+      await request.dispatch(method, method === 'POST' ? endpoint : endpoint + '/' + roomId);
+      expect(scope.getStore()).toBe(base);
+    });
+    expect(transport.runInAsyncScope(() => scope.getStore())).toBeUndefined();
+    expect(request.events).toEqual(['save:' + path, 'dispatch:' + method]);
+    expect(saved.get(base)).toBe('chromium receipt');
+    expect(saved.get(path)).toBe(nextPhase);
+  } finally { transport.emitDestroy(); }
+});
+
+function syntheticRoomRequests(transport?: AsyncResource) {
+  const events: string[] = [];
+  let handler!: Parameters<Page['route']>[1];
+  let matches: ((url: URL) => boolean) | undefined;
+  const page: Pick<Page, 'route' | 'url'> = {
+    url: () => 'https://stand.invalid/chats',
+    async route(url, callback) {
+      matches = typeof url === 'function' ? url : undefined;
+      if (!matches) expect(url).toBe('**/*');
+      handler = callback;
+      const dispose = async () => {};
+      return { dispose, [Symbol.asyncDispose]: dispose };
+    },
+  };
+  return {
+    page, events,
+    async dispatch(method: 'GET' | 'POST' | 'DELETE', url: string) {
+      if (matches) expect(matches(new URL(url))).toBe(true);
+      const request = { method: () => method, url: () => url } as Request;
+      const route = {
+        request: () => request,
+        async abort(reason: string) { events.push('abort:' + reason); },
+        async fallback() { events.push('dispatch:' + method); },
+      } as Route;
+      if (transport) await transport.runInAsyncScope(handler, undefined, route, request);
+      else await handler(route, request);
+    },
+  };
+}
+
+test('expiry receipt paths share the legacy base only within Chromium', () => {
+  const dir = join(tmpdir(), 'r7-expiry-custom');
+  const base = join(dir, 'lease.state.json');
+  expect(receiptPathForBrowser(base)).toBe(base);
+  for (const profile of ['chromium', 'chrome', 'edge', 'yandex'] as const) {
+    expect(receiptPathForBrowser(base, profile)).toBe(base);
+  }
+  expect(receiptPathForBrowser(base, 'firefox')).toBe(join(dir, 'lease.state.firefox.json'));
+  expect(receiptPathForBrowser(base, 'webkit')).toBe(join(dir, 'lease.state.webkit.json'));
+  expect(receiptPathForBrowser(join(dir, 'lease'), 'webkit')).toBe(join(dir, 'lease.webkit'));
+});
+
+test.skipIf(process.platform !== 'linux')('each engine stages, consumes and cleans its own expiry receipt', async () => {
+  await withLegacyReadyReceipt(async ({ path, receipt }) => {
+    // The existing operation already belongs to the base path. Preparation
+    // must finish that operation in Chromium without copying it to siblings.
+    const deadline = receipt.deadline;
+    let now = deadline - 1;
+    const pending = { readyAfter: new Date(deadline + 60_000).toISOString() };
+    const projects = engineProjects(normalizeEngineTargets('all'));
+    expect(projects).toEqual(['chromium', 'firefox', 'webkit']);
+    const snapshots = new Map<string, string>();
+    const write = (value: string) => writeFileSync(receiptPath(), value, { mode: 0o600 });
+    const read = () => readFileSync(receiptPath(), 'utf8');
+    let staged = 0;
+    const ops = {
+      async lookup(name: string) {
+        const state = JSON.parse(read());
+        expect(state.name).toBe(name);
+        return state.roomId;
+      },
+      async stage() {
+        const state = JSON.parse(read());
+        expect(['reserved', 'ready']).toContain(state.phase);
+        staged++;
+        write(JSON.stringify({ ...state, phase: 'ready', deadline,
+          url: state.url ?? 'https://stand.invalid/invite/' + state.operationId,
+          roomId: state.roomId ?? 'room-' + state.operationId,
+          history: { text: 'TEST_История_' + state.operationId, confirmedAt: now } }));
+      },
+      async cleanup() {
+        const state = JSON.parse(read());
+        expect(state.phase).toBe('cleaning');
+        write(JSON.stringify({ ...state, phase: 'cleaned', url: undefined }));
+      },
+      async serverTime() { return now; },
+    };
+
+    await withReceiptLock(async () => {
+      expect(receiptPath()).toBe(path);
+      expect(await prepareExpiryReceipt(ops)).toEqual(pending);
+    });
+    const legacy = read();
+    for (const project of projects) {
+      await withReceiptLock(async () => {
+        const expected = receiptPathForBrowser(path, project);
+        expect(receiptPath()).toBe(expected);
+        expect(existsSync(expected + '.lock')).toBe(true);
+        expect(await prepareExpiryReceipt(ops)).toEqual(pending);
+        snapshots.set(project, read());
+      }, project);
+    }
+    expect(staged).toBe(3);
+    expect(snapshots.get('chromium')).toBe(legacy);
+    const operationIds = new Set([...snapshots.values()].map(value => JSON.parse(value).operationId));
+    expect(operationIds.size).toBe(3);
+    expect(JSON.parse(legacy).operationId).toBe(receipt.operationId);
+
+    now = deadline + 59_999;
+    await withReceiptLock(async () => expect(await prepareExpiryReceipt(ops)).toEqual(pending), 'firefox');
+    now++;
+    for (const [index, project] of projects.entries()) {
+      // Preparation and the worker resolve the same path under their own lock.
+      await withReceiptLock(async () => expect(await prepareExpiryReceipt(ops)).toEqual({}), project);
+      await withReceiptLock(async () => {
+        expect(read()).toBe(snapshots.get(project)!);
+        write(JSON.stringify({ ...JSON.parse(read()), phase: 'cleaning' }));
+        await ops.cleanup();
+        expect(JSON.parse(read())).toMatchObject({
+          operationId: JSON.parse(snapshots.get(project)!).operationId, phase: 'cleaned',
+        });
+      }, browserIdForProject(project));
+      for (const later of projects.slice(index + 1)) {
+        await withReceiptLock(async () => {
+          expect(read()).toBe(snapshots.get(later)!);
+          expect(await prepareExpiryReceipt(ops)).toEqual({});
+        }, later);
+      }
+    }
+    expect(staged).toBe(3);
+  });
+});
+
+test.skipIf(process.platform !== 'linux')('expiry lock scopes are asynchronous and contend only for the same engine', async () => {
+  await withLegacyReadyReceipt(async ({ path }) => {
+    const firefox = receiptPathForBrowser(path, 'firefox');
+    const webkit = receiptPathForBrowser(path, 'webkit');
+    await withReceiptLock(async () => {
+      const peerActive = Promise.withResolvers<void>();
+      const firstChecked = Promise.withResolvers<void>();
+      await Promise.all([
+        (async () => {
+          await peerActive.promise;
+          try { expect(receiptPath()).toBe(firefox); } finally { firstChecked.resolve(); }
+        })(),
+        withReceiptLock(async () => {
+          peerActive.resolve();
+          await firstChecked.promise;
+          expect(receiptPath()).toBe(webkit);
+        }, 'webkit').catch(error => { peerActive.resolve(); throw error; }),
+      ]);
+      expect(receiptPath()).toBe(firefox);
+      expect(existsSync(firefox + '.lock')).toBe(true);
+      expect(existsSync(webkit + '.lock')).toBe(true);
+      await expect(withReceiptLock(async () => { throw Error('Body should not run'); }, 'firefox'))
+        .rejects.toThrow('Квитанция уже используется');
+      await withReceiptLock(async () => expect(receiptPath()).toBe(path));
+      expect(receiptPath()).toBe(firefox);
+    }, 'firefox');
+    expect(receiptPath()).toBe(path);
+    await withReceiptLock(async () => expect(receiptPath()).toBe(firefox), 'firefox');
+  });
+});
 
 test('private expiry queue stages once, uses server time for eligibility and rotates only a cleaned operation',async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(),'r7-expiry-')));
@@ -21,7 +259,8 @@ test('private expiry queue stages once, uses server time for eligibility and rot
       const state = read();
       expect(['reserved','creating']).toContain(state.phase);
       stages++; staged.push(state.phase);
-      writeFileSync(path,JSON.stringify({...state,phase:'ready',deadline,url:'https://stand.invalid/invite/example',
+      found = 'confirmed-room';
+      writeFileSync(path,JSON.stringify({...state,phase:'ready',deadline,roomId:found,url:'https://stand.invalid/invite/example',
         history: { text: 'TEST_История_'+state.operationId, confirmedAt:deadline-1 }}));
     },
     async cleanup() {
@@ -122,7 +361,7 @@ test('an expired legacy link is cleaned before a fresh operation is staged with 
         expect(fresh.operationId).not.toBe(receipt.operationId);
         expect(fresh.url).toBeUndefined();
         expect(fresh.deadline).toBeUndefined();
-        writeFileSync(path,JSON.stringify({...fresh, phase:'ready', url:'https://stand.invalid/invite/fresh',
+        writeFileSync(path,JSON.stringify({...fresh, phase:'ready', roomId:'fresh-room', url:'https://stand.invalid/invite/fresh',
           deadline:newDeadline, history:{text:'TEST_История_'+fresh.operationId,confirmedAt:now}}));
       },
       async serverTime() { return now; },
@@ -179,6 +418,166 @@ test('a staging callback that leaves historical proof absent cannot make the res
       async stage() {},
       async serverTime() { return receipt.deadline - 30_000; },
     })).rejects.toThrow(/контрольн/u);
+  });
+});
+
+test.skipIf(process.platform !== 'linux')('legacy receipts without an original group ID stay unchanged', async () => {
+  await withLegacyReadyReceipt(async ({ path, receipt, marker }) => {
+    let operations = 0;
+    const ops = {
+      async lookup() { operations++; return 'replacement-room'; },
+      async stage() { operations++; },
+      async cleanup() { operations++; },
+      async serverTime() { return receipt.deadline + 60_000; },
+    };
+    for (const [phase, history] of [
+      ['ready', { text: marker, confirmedAt: receipt.deadline - 1 }],
+      ['ready', undefined],
+      ['cleaning', undefined],
+    ] as const) {
+      const saved = JSON.stringify({ ...receipt, roomId: undefined, phase, history });
+      writeFileSync(path, saved);
+      await expect(prepareExpiryReceipt(ops)).rejects.toThrow(/исходный идентификатор группы/u);
+      expect(readFileSync(path, 'utf8')).toBe(saved);
+    }
+    expect(operations).toBe(0);
+  });
+});
+
+test.skipIf(process.platform !== 'linux')('an elapsed receipt requires the same original group ID before execution', async () => {
+  await withLegacyReadyReceipt(async ({ path, receipt, marker }) => {
+    const saved = JSON.stringify({ ...receipt, history: { text: marker, confirmedAt: receipt.deadline - 1 } });
+    writeFileSync(path, saved);
+    for (const found of [null, 'replacement-room', 'confirmed-room']) {
+      const preparation = prepareExpiryReceipt({
+        async lookup() { return found; },
+        async stage() { throw Error('Unexpected stage'); },
+        async cleanup() { throw Error('Unexpected cleanup'); },
+        async serverTime() { return receipt.deadline + 60_000; },
+      });
+      if (found === 'confirmed-room') expect(await preparation).toEqual({});
+      else await expect(preparation).rejects.toThrow(/исходный идентификатор своей группы/u);
+      expect(readFileSync(path, 'utf8')).toBe(saved);
+    }
+  });
+});
+
+test.skipIf(process.platform !== 'linux')('external expiry POST records only the locked Firefox receipt', async () => {
+  const transport = new AsyncResource('synthetic Playwright transport');
+  try {
+    await withLegacyReadyReceipt(async ({ path: base, receipt }) => {
+      const chromiumBefore = readFileSync(base, 'utf8');
+      await withReceiptLock(async () => {
+        const path = receiptPath();
+        expect(path).toBe(receiptPathForBrowser(base, 'firefox'));
+        const operationId = '22345678-abcd-4111-8222-123456789abc';
+        const creating = {
+          ...receipt, operationId, name: 'TEST_W19_' + operationId, phase: 'creating', createDispatch: 'armed',
+        };
+        writeFileSync(path, JSON.stringify(creating), { mode: 0o600 });
+        const request = syntheticRoomRequests(transport);
+        const possible = { ...creating, createDispatch: 'possible' };
+        await beforeRoomDispatch(request.page, () => {
+          writeFileSync(receiptPath(), JSON.stringify(possible), { mode: 0o600 });
+          request.events.push('save:possible');
+        });
+        await request.dispatch('POST', 'https://stand.invalid/api/v2/room');
+        expect(request.events).toEqual(['save:possible', 'dispatch:POST']);
+        expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(possible);
+      }, 'firefox');
+      expect(readFileSync(base, 'utf8')).toBe(chromiumBefore);
+    });
+  } finally { transport.emitDestroy(); }
+});
+
+test.skipIf(process.platform !== 'linux')('expiry cleanup recovery waits for P3 after the original DELETE', async () => {
+  await withLegacyReadyReceipt(async ({ path: base, receipt: legacy }) => {
+    const transport = new AsyncResource('synthetic Playwright transport');
+    const chromiumBefore = readFileSync(base, 'utf8');
+    const path = receiptPathForBrowser(base, 'webkit');
+    const operationId = '32345678-abcd-4111-8222-123456789abc';
+    const originalRoom = 'webkit-room';
+    const receipt = { ...legacy, operationId, name: 'TEST_W19_' + operationId, roomId: originalRoom };
+    const marker = 'TEST_История_' + operationId;
+    const read = () => readFileSync(path, 'utf8');
+    const ready = JSON.stringify({ ...receipt, history: { text: marker, confirmedAt: receipt.deadline - 1 } });
+    writeFileSync(path, ready, { mode: 0o600 });
+    let ownerRoom: string | null = originalRoom;
+    let selectedByUi = 'replacement-room';
+    let thirdSearch: 'unknown' | 'present' | 'absent' = 'unknown';
+    let deletions = 0, stages = 0, thirdChecks = 0;
+    let finishedCleanup: string | undefined;
+    const cleanupOps = {
+      async searchOwner() { return ownerRoom; },
+      async searchPeer() { return null; },
+      async searchThird() {
+        thirdChecks++;
+        if (thirdSearch === 'unknown') throw Error('P3 search unavailable');
+        return thirdSearch === 'present' ? originalRoom : null;
+      },
+      async remove(roomId: string, record: () => void) {
+        const { page, events, dispatch } = syntheticRoomRequests(transport);
+        const stand = 'https://stand.invalid';
+        const { blocked, arm } = await beforeRoomDelete(page, stand, roomId, record);
+        arm();
+        await dispatch('DELETE', stand + '/api/v2/room/' + selectedByUi);
+        if (events.includes('abort:blockedbyclient')) throw await blocked;
+        expect(events).toEqual(['dispatch:DELETE']);
+        expect(JSON.parse(read())).toMatchObject({ phase: 'cleaning', operationId: receipt.operationId, roomId });
+        deletions++;
+        ownerRoom = null;
+      },
+    };
+    const cleanup = async () => {
+      await completeExpiryCleanup(JSON.parse(read()), cleanupOps);
+      finishedCleanup = read();
+    };
+
+    await expect(withReceiptLock(cleanup, 'webkit')).rejects.toThrow(/исходный идентификатор своей группы/u);
+    expect(read()).toBe(ready);
+    expect([deletions, thirdChecks]).toEqual([0, 0]);
+
+    selectedByUi = originalRoom;
+    await expect(withReceiptLock(cleanup, 'webkit')).rejects.toThrow('P3 search unavailable');
+    const cleaning = read();
+    expect(JSON.parse(cleaning)).toEqual({ ...JSON.parse(ready), phase: 'cleaning' });
+    expect(readFileSync(base, 'utf8')).toBe(chromiumBefore);
+    expect([deletions, thirdChecks]).toEqual([1, 1]);
+
+    const now = receipt.deadline + 60_000;
+    const nextDeadline = now + 120 * 60_000;
+    const prepareOps = {
+      async lookup() { throw Error('The pending fresh receipt needs no eligibility lookup'); },
+      cleanup,
+      async stage() {
+        stages++;
+        const fresh = JSON.parse(read());
+        expect(fresh).toMatchObject({ phase: 'reserved' });
+        expect(fresh.operationId).not.toBe(receipt.operationId);
+        writeFileSync(path, JSON.stringify({ ...fresh, phase: 'ready', roomId: 'fresh-room',
+          url: 'https://stand.invalid/invite/fresh', deadline: nextDeadline,
+          history: { text: 'TEST_История_' + fresh.operationId, confirmedAt: now } }));
+      },
+      async serverTime() { return now; },
+    };
+
+    const prepare = () => withReceiptLock(() => prepareExpiryReceipt(prepareOps), 'webkit');
+    await expect(prepare()).rejects.toThrow('P3 search unavailable');
+    expect(read()).toBe(cleaning);
+    expect([deletions, stages, thirdChecks]).toEqual([1, 0, 2]);
+
+    thirdSearch = 'present';
+    await expect(prepare()).rejects.toThrow(/по-прежнему найдена/u);
+    expect(read()).toBe(cleaning);
+    expect([deletions, stages, thirdChecks]).toEqual([1, 0, 3]);
+
+    thirdSearch = 'absent';
+    expect(await prepare()).toEqual({ readyAfter: new Date(nextDeadline + 60_000).toISOString() });
+    expect(finishedCleanup).toBeDefined();
+    expect(JSON.parse(finishedCleanup!)).toEqual({ ...JSON.parse(cleaning), phase: 'cleaned', url: undefined });
+    expect([deletions, stages, thirdChecks]).toEqual([1, 1, 4]);
+    expect(readFileSync(base, 'utf8')).toBe(chromiumBefore);
+    transport.emitDestroy();
   });
 });
 

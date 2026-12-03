@@ -17,9 +17,8 @@ test('RG-0123 Удалить вложенную таблицу, сохранив
     await f.prepareDraft();
     await expect.poll(socket.live).toBe(true);
     const initialSent=socket.sent();
-    await withSheetDraft(f.chat,testInfo,textSends,async ({arm,last}) => {
+    await withSheetDraft(f.chat,testInfo,textSends,async ({last}) => {
       await test.step('1. Нажать крестик на превью подготовленной таблицы.', async () => {
-        arm();
         await f.preview.getByRole('button').click();
       });
       await test.step('2. Проверить поле ввода и конец переписки.', async () => {

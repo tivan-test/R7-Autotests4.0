@@ -37,7 +37,7 @@ export async function withUnsentDiagram(page: Page, info: TestInfo, body: (file:
       } catch(error) { errors.push(error); }
       if (errors.length) throw new AggregateError(errors,errors.map(String).join(' | '));
     }},()=>body({...file,async assertUnsent(){
-      await loadedHistory(chat);
+      await file.assertUnsent();
       expect((await ids()).filter(row=>!before.includes(row.id) && ['file','r7-document'].includes(row.type ?? ''))).toEqual([]);
       expect(transport.count()).toBe(0);
     }}));

@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { withPair } from '../fixtures/calls-and-stickers/call';
 import { openPeerChat, withNewText, secondChat } from '../fixtures/personal-messages/private-text';
+import { readVisibleMessageTexts } from '../fixtures/channels/visible-message-payload';
 
 test('SM-0107 П2 видит отправленный текст в своей личной переписке', {
   tag: ['@smoke', '@accounts-2'],
@@ -15,7 +16,7 @@ test('SM-0107 П2 видит отправленный текст в своей �
         const sent = await f.send();
         // Ожидание 1: После шага 1 отправленный текст появился у П2 в истории.
         await expect(sent).toHaveClass(/\boutgoing__/);
-        await expect(sent.getByTestId('message-text')).toContainText(f.text);
+        await expect.poll(() => readVisibleMessageTexts(sent.getByTestId('message-text'))).toEqual([f.text]);
       });
     });
   });

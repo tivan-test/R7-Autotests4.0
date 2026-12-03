@@ -11,10 +11,12 @@ test('RG-0164 Скопировать добавочный номер из пан
     const ui = accessPanel(await f.openOwnerPanel());
     const digits = await extensionDigits(ui.digits);
     await withLocalEditor(page, async sink => {
-      await test.step('1. Открыть меню номера.', () => ui.number.click());
-      await test.step('2. Выбрать «Скопировать доб. Номер».', () => ui.action('COPY_EXT_NUMBER').click());
+      const paste = await sink.copyFresh(async () => {
+        await test.step('1. Открыть меню номера.', () => ui.number.click());
+        await test.step('2. Выбрать «Скопировать доб. Номер».', () => ui.action('COPY_EXT_NUMBER').click());
+      });
       await test.step('3. Вставить результат в редактор.', async () => {
-        const text = await sink.paste();
+        const text = await paste();
         // Ожидание 1: После шага 3 вставлен только добавочный номер. Все цифры совпадают с номером в панели.
         expect(text === digits).toBe(true);
         expect(text).toMatch(/^\d+$/);

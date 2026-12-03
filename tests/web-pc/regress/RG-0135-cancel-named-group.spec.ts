@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { withGroupForm } from '../fixtures/creation-options/group-creation';
 import { groupTile } from '../fixtures/conferences/group';
-import { loadedChats } from '../fixtures/group-details/revisions/e46747c0da96503e/double-create';
+import { loadedChats } from '../fixtures/chat-list/loaded-chats';
 
 test('RG-0135 Отменить заполненную форму без создания группы', {
   tag: ['@regress', '@accounts-1'],
@@ -17,9 +17,10 @@ test('RG-0135 Отменить заполненную форму без созд
       await expect(f.form).toBeHidden();
     });
     await test.step('2. Открыть «Чаты».', async () => {
-      await loadedChats(page);
+      const confirmGroupSearch = await loadedChats(page, name);
+      await confirmGroupSearch();
       // Ожидание 2: После шага 2 в списке чатов отсутствует группа с подготовленным названием.
-      await expect(groupTile(page,name)).toBeHidden();
+      await expect(groupTile(page,name)).toHaveCount(0);
     });
   });
 });

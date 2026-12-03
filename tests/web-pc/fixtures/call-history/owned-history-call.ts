@@ -137,6 +137,8 @@ export async function withHistoryCall(browser: Browser, page: Page, testInfo: Te
     const outgoing = callModal(page);
     const incoming = callModal(second);
     const ours = outgoing.modal.filter({ has: page.getByText(participantName(2), { exact: true }), hasText: /Исходящий/i });
+    // Техдолг: .js-finish-call; проверен: уникален и работает; завершение в исходящем CallModalPart.
+    const hangup = ours.locator('.js-finish-call').filter({ visible: true });
     await expect(outgoing.modal).toBeHidden();
     await expect(incoming.modal).toBeHidden();
     await expect(callView(page)).toBeHidden();
@@ -146,8 +148,8 @@ export async function withHistoryCall(browser: Browser, page: Page, testInfo: Te
     await withTestCleanup({ page, testInfo, cleanup: async () => {
       try {
         if (!started) return;
-        if (await outgoing.hangup.isVisible() && !(await outgoing.answer.isVisible())) {
-          await outgoing.hangup.click();
+        if (await hangup.isVisible() && !(await outgoing.answer.isVisible())) {
+          await hangup.click();
         } else if (await incoming.answer.isVisible() && await incoming.modal.getByText(participantName(1), { exact: true }).isVisible()) {
           await incoming.hangup.click();
         }
@@ -181,7 +183,7 @@ export async function withHistoryCall(browser: Browser, page: Page, testInfo: Te
       await expect(incoming.modal).toContainText(/Входящий/i);
       await expect(incoming.answer).toBeVisible();
       minutes.add(await browserMinute(observerPage));
-      await outgoing.hangup.click();
+      await hangup.click();
       await expect(ours).toBeHidden();
       await expect(incoming.modal).toBeHidden();
       const time = new RegExp('(?:^|[^0-9])(?:' + [...minutes].join('|') + ')(?:$|[^0-9])');

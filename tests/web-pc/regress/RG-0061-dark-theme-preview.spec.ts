@@ -29,7 +29,7 @@ test('RG-0061 Выбрать тёмную тему в предпросмотре
         const bubble = f.preview.locator('.message__babble').filter({ has: page.getByText('Ты уже выбрал новую тему?', { exact: true }) });
         await expect.poll(() => bubble.evaluate(el => {
           const [red, green, blue, alpha = 1] = getComputedStyle(el).backgroundColor.match(/[\d.]+/g)!.map(Number);
-          return alpha > 0 && (red + green + blue) / 3 < 110;
+          return alpha === 1 && (red + green + blue) / 3 < 110;
         })).toBe(true);
       });
     });

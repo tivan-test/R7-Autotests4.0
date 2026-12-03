@@ -6,11 +6,15 @@ import { groupTile, infoPanel, openGroup, setOption, thirdName } from '../confer
 import { choosePerson } from '../group-search/revisions/9c8d8b539f18f332/members';
 import { invitationDetails, fullAddress, accessPanel } from '../group-invitations/invited-group';
 
-export async function requests(owner: Page, group: string) {
+export async function requests(owner: Page, group: string, { expectedCount }: { expectedCount?: number } = {}) {
   await owner.goto('/chats');
   await openGroup(owner, group);
   const info = await infoPanel(owner, group);
-  await info.getByTestId('action-button-open-requests').click();
+  const button = info.getByTestId('chat-info-panel-room-management').getByTestId('action-button-open-requests');
+  if (expectedCount !== undefined) {
+    await expect(button.getByText(String(expectedCount), { exact: true })).toBeVisible();
+  }
+  await button.click();
   const details = owner.getByTestId('info-panel-details');
   await expect(details.getByTestId('info-panel-details-title')).toContainText('Заявки');
   const rows = details.getByTestId('access-request-item');

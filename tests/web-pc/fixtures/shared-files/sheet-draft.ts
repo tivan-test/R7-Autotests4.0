@@ -4,7 +4,7 @@ import { activeRoom, cleanConfirmedMessages, observeDraftMessages, removeDraftMe
 import { loadedHistory } from './loaded-history';
 
 export async function withSheetDraft(chat: PeerChat, info: TestInfo, sends: ReturnType<typeof observeDraftMessages>,
-  body: (target: {arm(): void; last?: string}) => Promise<void>) {
+  body: (target: {last?: string}) => Promise<void>) {
   const before = await loadedHistory(chat), room = await activeRoom(chat);
   const text = 'TEST_Черновик';
   await withTestCleanup({page:chat.page,testInfo:info,cleanup:async()=>{
@@ -22,7 +22,8 @@ export async function withSheetDraft(chat: PeerChat, info: TestInfo, sends: Retu
     });
     if(failures.length) throw new AggregateError(failures,failures.map(String).join(' | '));
   }}, async()=>{
+    sends.start(room);
     await chat.input.fill(text);
-    await body({arm:()=>sends.start(room),last:before.at(-1)});
+    await body({last:before.at(-1)});
   });
 }

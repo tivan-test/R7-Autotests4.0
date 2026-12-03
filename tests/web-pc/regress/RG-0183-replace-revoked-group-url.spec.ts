@@ -26,10 +26,12 @@ test('RG-0183 Выдать новую ссылку на группу взаме�
       const ui = accessPanel(await f.openOwnerPanel());
       const actual = await fullAddress(ui.url);
       await withLocalEditor(page, async local => {
-        await ui.address.click();
-        await ui.action('copy-link').click();
+        const paste = await local.copyFresh(async () => {
+          await ui.address.click();
+          await ui.action('copy-link').click();
+        });
         // Ожидание 1: После шага 3 выдан новый полный адрес, отличный от отозванного.
-        expect((await local.paste()) === actual).toBe(true);
+        expect((await paste()) === actual).toBe(true);
         expect(actual !== old).toBe(true);
       });
     });

@@ -6,6 +6,7 @@ import { withGroupForm } from '../fixtures/creation-options/group-creation';
 import { avatarForm } from '../fixtures/creation-options/wizard-avatar';
 import { withNativeAvatar } from '../fixtures/group-details/native-avatar-picker';
 import { originalAvatar } from '../fixtures/group-details/wizard-media';
+import { withNativeCleanup } from '../fixtures/native-file-picker';
 
 test('RG-0285 Проверить отказ в установке текстового файла как аватара', {
   tag: ['@regress', '@accounts-1'],
@@ -15,7 +16,10 @@ test('RG-0285 Проверить отказ в установке текстов
       const avatar=avatarForm(form.form);
       await originalAvatar(form.form);
       const event=await picker.observeFile(avatar.file);
-      try {
+      await withNativeCleanup({ testInfo, cleanup: [
+        ['Закрыть системный диалог перед выходом из мастера', picker.dismiss],
+        ...event.cleanup,
+      ] }, async () => {
         const available=await test.step('1. Нажать значок камеры и попробовать выбрать подготовленный файл обычным системным диалогом.',
           () => picker.inspect(avatar.button, avatar.file));
         await test.step('2. Если файл доступен для выбора, подтвердить выбор.',async () => {
@@ -34,7 +38,7 @@ test('RG-0285 Проверить отказ в установке текстов
           await originalAvatar(form.form);
           await expect(form.name).toBeEditable();
         });
-      } finally { try { await picker.dismiss(); } finally { await event.dispose(); } }
+      });
     });
   });
 });

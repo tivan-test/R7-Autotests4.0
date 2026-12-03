@@ -19,8 +19,12 @@ test('RG-0167 Проверить доступ П3 по отозванной сс
     await expect(f.peer.getByTestId('chat-main').getByTestId('chat-keyboard-input')).toBeVisible();
     await ui.address.click();
     await ui.action('delete-link').click();
-    const confirm = page.getByTestId('modal').filter({ hasText: /удалить.*ссылку/i });
-    if (await confirm.isVisible()) await confirm.getByRole('button', { name: /^(да|удалить)$/i }).click();
+    const confirm = page.getByTestId('modal').filter({
+      has: page.getByText('Вы действительно хотите удалить ссылку?', { exact: true }),
+      visible: true,
+    });
+    await expect.poll(async () => await confirm.isVisible() || (await ui.address.count()) === 0).toBe(true);
+    if (await confirm.isVisible()) await confirm.getByRole('button', { name: /^(да|удалить|ок|ok)$/i }).click();
     await expect(ui.address).toHaveCount(0);
     expect(await extensionDigits(ui.digits) === digits).toBe(true);
     const text = 'TEST_Проверка_' + crypto.randomUUID();

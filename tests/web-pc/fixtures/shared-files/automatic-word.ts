@@ -69,7 +69,11 @@ export async function withAutomaticWord(page: Page, info: TestInfo, body: (form:
           if (payload?.type !== 'TEXT_DOCUMENT' || payload.chatId !== room) return;
           const record: Capture = {number:records.length+1,stage:'заголовки HTTP',requested: typeof payload.name === 'string' ? payload.name : ''};
           records.push(record);
-          try { record.intent=diskFileIntent(info,record.requested || '(пустое имя в запросе)'); } catch(error) { validation.push(error); }
+          try {
+            record.intent = diskFileIntent(info, record.requested || '(пустое имя в запросе)');
+          } catch (error) {
+            validation.push(new Error('POST ' + record.number + ': не удалось записать исходную квитанцию: ' + String(error), { cause: error }));
+          }
           pending.push((async () => {
             const deadline=Date.now()+10_000;
             const response=await within(req.response(),deadline,'Тайм-аут заголовков ответа POST');
@@ -113,19 +117,26 @@ export async function withAutomaticWord(page: Page, info: TestInfo, body: (form:
     await withTestCleanup({page,testInfo:info,cleanup:async()=>{
       stopObserving();
       const responseDeadline=Date.now()+2200;
+      // The request set is fixed now. Bound reply collection while closing the dialog.
+      const replies = within(Promise.all(pending), responseDeadline, 'Истёк бюджет ожидания ответа в очистке')
+        .then(() => ({ settled: true as const }), error => ({ settled: false as const, error }))
+        .finally(() => { acceptingReplies = false; });
       const errors: unknown[]=[];
       const attempt=async(fn:()=>Promise<void>)=>{try{await fn();}catch(error){errors.push(error);}};
       await attempt(async()=>{
         if(await dialog.isVisible()) await dialog.getByRole('button',{name:/^закрыть$|^отменить$/i})
           .filter({visible:true}).click({timeout:2000});
       });
-      async function cleanKnown(record: Capture) {
-        const id=record.id!, actual=record.actual!;
+      const result = await replies;
+      if (!result.settled) errors.push(result.error);
+      const [record] = records;
+      if (result.settled && records.length === 1 && record.stage === 'получен' &&
+          record.id && record.actual && record.intent && record.actualReceipt) {
+        const { id, actual, intent, actualReceipt } = record;
         await attempt(async()=>{
           await returnToChat(chat);
           expect(await activeRoom(chat)).toBe(room);
           if (await preview.count()) {
-            if (records.length !== 1) throw Error('Неоднозначные запросы создания: вложение черновика сохранено для сверки.');
             const title = await readOwnPreviewTitle();
             if (ownPreviewTitle !== undefined) expect(title).toBe(ownPreviewTitle);
             await preview.getByRole('button').click();
@@ -140,29 +151,16 @@ export async function withAutomaticWord(page: Page, info: TestInfo, body: (form:
         });
         await attempt(async()=>{
           await removeConfirmedWord(disk,{id,filename:actual,mime:wordMime});
-          record.actualReceipt?.removed();record.intent?.removed();
+          actualReceipt.removed();
+          intent.removed();
         });
-      }
-      const confirmed = () => records.filter(record => record.id && record.actual);
-      async function waitForReplies() {
-        try { await within(Promise.all(pending),responseDeadline,'Истёк бюджет ожидания ответа в очистке'); }
-        catch { /* Incomplete responses are described individually below. */ }
-      }
-      if (!confirmed().length) await waitForReplies();
-      const candidates = confirmed();
-      const selected = candidates.length === 1 ? candidates[0] : undefined;
-      if (selected) await cleanKnown(selected);
-      if (records.some(record => !record.id || !record.actual)) await waitForReplies();
-      acceptingReplies = false;
-      // Later confirmations retain their receipts without expanding the selected deletion.
-      const retained = confirmed().filter(record => record !== selected);
-      if (retained.length) {
-        errors.push(Error('Неоднозначные ответы создания DOCX, сохранены для сверки: '+
-          JSON.stringify(retained.map(({number,requested,actual,id})=>({number,requested,actual,id})))));
-      }
-      for(const record of records) {
-        if(!record.id || !record.actual) errors.push(Error('Не подтверждён ответ POST '+record.number+' ('+record.stage+'): '+
-          JSON.stringify({requested:record.requested,actual:record.actual,id:record.id})));
+      } else if (records.length) {
+        const reason = records.length > 1 ? 'Неоднозначные запросы создания DOCX' : 'Создание DOCX не подтверждено полностью';
+        errors.push(Error(reason + ', удаление пропущено для сверки.'));
+        for (const { number, stage, requested, actual, id } of records) {
+          errors.push(Error('POST ' + number + ' (' + stage + '): ' +
+            JSON.stringify({ requested, actual, id })));
+        }
       }
       errors.push(...validation);
       if(errors.length)throw new AggregateError(errors,errors.map(String).join(' | '));

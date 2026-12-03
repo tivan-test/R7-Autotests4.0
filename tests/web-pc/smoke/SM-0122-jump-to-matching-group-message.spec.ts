@@ -28,7 +28,12 @@ test('SM-0122 Перейти к выбранному сообщению из п�
       // Ожидание 1: После шага 1 история открывается на выбранном сообщении, оно временно выделяется.
       await expect(target).toHaveClass(/highlighted__/);
       await expect(target).toBeInViewport();
-      await expect(target).not.toHaveClass(/highlighted__/, { timeout: 10000 });
+      const id = await target.evaluate(row => CSS.escape(row.id));
+      expect(id).not.toBe('');
+      // Техдолг: #VALUE; проверен: уникален и работает; MessageTemplateWrapper в истории группы.
+      const selected = target.and(page.locator(`#${id}`)).filter({ visible: true });
+      await expect(selected).toHaveClass(/^(?!.*highlighted__).*$/s, { timeout: 10000 });
+      await expect(selected).toBeInViewport();
     });
   });
 });

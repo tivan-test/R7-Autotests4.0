@@ -1,6 +1,6 @@
 // Источник: Ввод ручных tests, строка ef884441-2528-4284-a995-ff26ea8934b8
 import { expect, test } from '@playwright/test';
-import { enterNote, openFavorites, removeOwnNote, visibleOwnNote, withTestCleanup } from '../fixtures/favorites-and-menu';
+import { enterNote, matchingNoteIds, openFavorites, removeOwnNote, withTestCleanup } from '../fixtures/favorites-and-menu';
 
 test('SM-0030 Отправить заметку в «Избранное»', {
   tag: ['@smoke', '@accounts-1'],
@@ -20,8 +20,7 @@ test('SM-0030 Отправить заметку в «Избранное»', {
       sendAttempted = true;
       await page.getByTestId('chat-keyboard-input').press('Enter');
       // Ожидание 1: После шага 2 в истории «Избранного» отображается введённый текст.
-      const note = await visibleOwnNote(page, text);
-      await expect(note).toContainText(text, { useInnerText: true });
+      await expect.poll(() => matchingNoteIds(page, text)).toHaveLength(1);
     });
   });
 });

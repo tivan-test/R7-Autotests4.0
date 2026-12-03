@@ -6,18 +6,33 @@ import { assertSameChat, openPeerChat, withTestCleanup } from '../fixtures/chat'
 import { observeStickerCatalog } from '../fixtures/message-composer/sticker-catalog';
 import { closePanel, inspectNamedPacks, stickerPicker } from '../fixtures/message-composer/sticker-picker';
 
-async function lastMessageSignature(history: Locator) {
-  const last = await history.getByTestId('message').evaluateAll(messages => {
-    const bottomMessage = messages.reduce<Element | undefined>((bottom, message) =>
-      !bottom || message.getBoundingClientRect().bottom > bottom.getBoundingClientRect().bottom
-        ? message : bottom, undefined);
-    if (!bottomMessage) return null;
-    return {
-      id: bottomMessage.getAttribute('data-id'), text: bottomMessage.textContent,
+async function observeHistory(history: Locator) {
+  const { last, atUnreadAnchor } = await history.evaluateAll(([list]) => {
+    if (!list?.clientHeight || /\bloading__/.test(list.className)) return { last: null, atUnreadAnchor: false };
+    const messageRow = '[data-testid="message"][data-index]';
+    // В конце неполной страницы виртуальный список выводит gap после последнего сообщения.
+    const rows = [...list.querySelectorAll(`${messageRow}, [data-testid="message-gap"][data-index]`)];
+    const bottomRow = rows.at(-1);
+    const atBottom = list.scrollHeight - list.clientHeight - list.scrollTop <= 2;
+    const bottomMessage = atBottom && bottomRow?.matches(messageRow)
+      ? bottomRow.querySelector('[data-testid="message-bubble-wrapper"]') : null;
+
+    // Разделитель стоит сразу после якоря. Кнопка «вниз» продолжает к концу, когда нижняя граница якоря уже в области истории.
+    const separator = list.querySelector('[data-testid="message-new"][data-index]');
+    const anchor = separator?.previousElementSibling;
+    const viewportTop = list.getBoundingClientRect().top + list.clientTop;
+    const anchorBottom = anchor?.getBoundingClientRect().bottom;
+    const atUnreadAnchor = Boolean(anchor && anchor.matches(messageRow) && anchorBottom !== undefined &&
+      Number(anchor.getAttribute('data-index')) + 1 === Number(separator?.getAttribute('data-index')) &&
+      anchorBottom > viewportTop && anchorBottom <= viewportTop + list.clientHeight);
+    const last = bottomMessage?.id ? {
+      id: bottomMessage.id, text: bottomMessage.textContent,
       images: [...bottomMessage.getElementsByTagName('img')].map(image => image.getAttribute('src')),
-    };
+    } : null;
+    return { last, atUnreadAnchor };
   });
-  return last && createHash('sha256').update(JSON.stringify(last)).digest('hex');
+  const signature = last && { id: last.id, digest: createHash('sha256').update(JSON.stringify(last)).digest('hex') };
+  return { signature, atUnreadAnchor };
 }
 
 test('SM-0068 Перейти к набору PANDA', {
@@ -28,21 +43,35 @@ test('SM-0068 Перейти к набору PANDA', {
     const chat = await test.step('Предусловие. Открыть личный чат П1 с П2 и проверить пустой черновик.', () =>
       openPeerChat(page));
     const panel = stickerPicker(chat);
+    const scrollDown = page.getByTestId('chat-main').getByTestId('chat-scroll-down-button');
     await expect(panel.root).toBeHidden();
     await withTestCleanup({ page, testInfo, cleanup: async () => {
       if (await panel.root.isVisible()) await closePanel(chat, panel.root);
     } }, async () => {
       const { original, packs } = await test.step('Предусловие. Записать последнее сообщение и проверить исходный набор MONSTER.', async () => {
-        await expect.poll(() => lastMessageSignature(chat.history)).not.toBeNull();
-        const signature = await lastMessageSignature(chat.history);
-        expect(signature).not.toBeNull();
+        const history = () => observeHistory(chat.history);
+        await expect.poll(async () => Boolean((await history()).signature) || await scrollDown.isVisible()).toBe(true);
+        const before = await history();
+        if (!before.signature) {
+          await scrollDown.click();
+          let needsSecondClick = false;
+          await expect.poll(async () => {
+            const current = await history();
+            needsSecondClick = !current.signature && !before.atUnreadAnchor && current.atUnreadAnchor;
+            return Boolean(current.signature) || needsSecondClick;
+          }).toBe(true);
+          if (needsSecondClick && !(await history()).signature) await scrollDown.click();
+        }
+        await expect.poll(async () => (await history()).signature).not.toBeNull();
+        const { signature: original } = await history();
+        expect(original).not.toBeNull();
         await panel.openSmiles();
         await panel.stickers.click();
         await expect(panel.stickers).toHaveAttribute('data-state', 'active');
         const packs = await inspectNamedPacks(panel, catalog);
         await expect.poll(() => packs.shown('MONSTER')).toBe(true);
         await expect.poll(() => packs.selected('MONSTER')).toBe(true);
-        return { original: signature, packs };
+        return { original, packs };
       });
       await test.step('1. В нижней полосе наборов нажать миниатюру PANDA. Картинки в основной сетке оставить без выбора.', async () => {
         await packs.choose('PANDA');
@@ -50,7 +79,14 @@ test('SM-0068 Перейти к набору PANDA', {
         await expect(panel.stickers).toHaveAttribute('data-state', 'active');
         await expect.poll(() => packs.shown('PANDA')).toBe(true);
         await assertSameChat(chat);
-        await expect.poll(() => lastMessageSignature(chat.history)).toBe(original);
+        await expect.poll(async () => {
+          const [{ signature }, activeTab, emptyDraft] = await Promise.all([
+            observeHistory(chat.history),
+            panel.stickers.filter({ visible: true }).evaluateAll(([tab]) => tab?.getAttribute('data-state') === 'active'),
+            chat.input.filter({ visible: true }).evaluateAll(([input]) => input?.textContent?.trim() === ''),
+          ]);
+          return { signature, activeTab, emptyDraft };
+        }).toEqual({ signature: original, activeTab: true, emptyDraft: true });
       });
     });
   } finally { catalog.dispose(); }

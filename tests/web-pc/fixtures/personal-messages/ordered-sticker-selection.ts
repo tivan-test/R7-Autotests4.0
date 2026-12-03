@@ -9,10 +9,22 @@ export async function withOrderedStickers(page: Page,testInfo:TestInfo,
   const transport=observeOwnSends(page);
   const chat=await openPeerChat(page);
   const picker=stickerPicker(chat);
-  const sent:ReturnType<typeof confirmedMessage>[]=[];
+  const sent: { name: string; identity: ReturnType<typeof confirmedMessage> }[] = [];
   await withTestCleanup({page,testInfo,cleanup:async()=>{
-    if(await picker.root.isVisible()) await chat.input.click();
-    for(const identity of sent.reverse()) await identity.cleanup();
+    const failures: { operation: string; error: unknown }[] = [];
+    async function attempt(operation: string, action: () => Promise<void>) {
+      try { await action(); } catch (error) { failures.push({ operation, error }); }
+    }
+    await attempt('Закрыть панель стикеров', async () => {
+      if (await picker.root.isVisible()) await chat.input.click();
+    });
+    for (const { name, identity } of sent.reverse()) {
+      await attempt('Удалить стикер ' + name, () => identity.cleanup());
+    }
+    if (failures.length) throw new AggregateError(
+      failures.map(({ error }) => error),
+      failures.map(({ operation, error }) => operation + ': ' + String(error)).join(' | '),
+    );
   }},()=>body({async select(name) {
       await chat.input.click();
       await expect(picker.root).toBeHidden();
@@ -67,7 +79,7 @@ export async function withOrderedStickers(page: Page,testInfo:TestInfo,
       return {key,identity,async press() {
         const point=await sample();
         if(!point || point.src!==choice.src) throw Error('Картинка стикера сменилась перед нажатием.');
-        sent.push(identity);
+        sent.push({ name, identity });
         await identity.send(()=>page.mouse.click(point.x,point.y));
         const row=await identity.identify();
         await expect(row).toHaveAttribute('data-option','sticker');

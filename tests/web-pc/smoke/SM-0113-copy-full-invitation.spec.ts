@@ -14,8 +14,9 @@ test('SM-0113 Скопировать полный текст из окна пр�
     const expiry = (await conditions.expiry.innerText()).trim();
     const url = await fullAddress(f.invite.link);
     await withLocalEditor(page, async editor => {
-      await test.step('1. Нажать значок копирования возле заголовка «Приглашение».', () => f.invite.copy('Приглашение:').click());
-      const actual = await test.step('2. Вставить содержимое буфера в пустой локальный редактор.', () => editor.paste());
+      const paste = await editor.copyFresh(() =>
+        test.step('1. Нажать значок копирования возле заголовка «Приглашение».', () => f.invite.copy('Приглашение:').click()));
+      const actual = await test.step('2. Вставить содержимое буфера в пустой локальный редактор.', () => paste());
       await test.step('3. Сравнить вставленный текст с приглашением в окне.', async () => {
         // Ожидание 1: После шага 3 скопированы имя П1, тема с текущим названием, условие срока действия, полный адрес для вступления и инструкция с тем же добавочным номером.
         const expected = [participantName(1), f.name, expiry, phone];

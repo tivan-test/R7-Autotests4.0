@@ -23,11 +23,14 @@ test('SM-0112 Увидеть пометку «(Я)» у собственного
           // Ожидание 1: После шага 1 каждый видит ту же тройку, а отметка текущего пользователя «(Я)» стоит возле его собственного имени.
           const names = member.getByTestId('info-panel-details').getByTestId('participant-title');
           await expect(names).toHaveCount(3);
-          await expect.poll(async () => (await names.allInnerTexts()).map(n => n.replace(/\(я\)/gi, '').trim()).sort())
-            .toEqual([participantName(1), participantName(2), thirdName()].sort());
-          const self = names.filter({ hasText: /\(я\)/i });
-          await expect(self).toHaveCount(1);
-          await expect(self).toContainText(own);
+          const visibleNames = names.filter({ visible: true });
+          await expect.poll(async () => {
+            const titles = await visibleNames.allInnerTexts();
+            const normalized = titles.map(title => title.replace(/\(я\)/gi, '').trim());
+            const markerOwners = titles.flatMap((title, index) =>
+              Array.from(title.matchAll(/\(я\)/gi), () => normalized[index]));
+            return { roster: normalized.sort(), markerOwners };
+          }).toEqual({ roster: [participantName(1), participantName(2), thirdName()].sort(), markerOwners: [own] });
         }
       });
     });

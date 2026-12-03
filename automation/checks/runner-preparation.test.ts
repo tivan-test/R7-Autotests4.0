@@ -4,6 +4,7 @@ import { executePreparedPlan, preparationState } from '../runner/preparation';
 import { buildRunResult, parsePlaywrightReport } from '../runner/run-result';
 import { ensureSessionLifetime } from '../runner/session-lifetime';
 import type { BrowserId } from '../runner/browsers';
+import { engineProjects, normalizeEngineTargets } from '../runner/engine-targets';
 import { tmpdir } from 'node:os';
 
 const catalog = ['SM-0001', 'SM-0002', 'RG-0179'].map((id, i) => ({
@@ -150,25 +151,53 @@ test('role failure is browser scoped and product attempts retain plan order', as
   expect(state.preparation).toMatchObject([{ role:'П3', browserId:'firefox' }]);
 });
 
-test('each eligible expiry pair checks the shared receipt at execution time', async () => {
-  const profiles = ['firefox', 'webkit'] as const;
+test('all engines prepare expiry at execution time and consume their own ready operation', async () => {
+  const engineTargets = normalizeEngineTargets('all');
+  const profiles = engineProjects(engineTargets);
   const selected = makeRunPlan(catalog.map(entry => ({ ...entry, projects: profiles })), {
-    browsers: [...profiles], ids: ['RG-0179'],
+    engineTargets, ids: ['RG-0179'],
   });
   const commands: string[] = [];
-  let consumed = false;
-  const state = await executePreparedPlan(selected, {
+  const staged = new Set<BrowserId>();
+  const consumed = new Set<BrowserId>();
+  const readyAfter = '2030-01-01T00:00:00.000Z';
+  let now = Date.parse(readyAfter) - 1;
+  const run = () => executePreparedPlan(selected, {
     configure: () => ({}), setup: async () => true, login: async () => {},
     ensure: async () => {}, ready: () => true,
     async expiry(browserId) {
       commands.push('expiry:' + browserId);
-      return consumed ? { readyAfter: '2030-01-01T00:00:00.000Z' } : {};
+      expect(consumed.has(browserId)).toBe(false);
+      if (now < Date.parse(readyAfter)) {
+        staged.add(browserId);
+        return { readyAfter };
+      }
+      expect(staged.has(browserId)).toBe(true);
+      return {};
     },
-    async products([pair]) { commands.push('product:' + pair.project); consumed = true; },
+    async products([pair]) {
+      commands.push('product:' + pair.project);
+      expect(staged.delete(pair.project)).toBe(true);
+      consumed.add(pair.project);
+    },
   });
-  expect(commands).toEqual(['expiry:firefox', 'product:firefox', 'expiry:webkit']);
-  expect([...state.blocked.keys()]).toEqual(['RG-0179:webkit']);
-  expect(state.preparation).toMatchObject([{ browserId: 'webkit', role: 'RG-0179', readyAfter: '2030-01-01T00:00:00.000Z' }]);
+
+  const pending = await run();
+  expect(commands).toEqual(['expiry:chromium', 'expiry:firefox', 'expiry:webkit']);
+  expect([...pending.blocked.keys()]).toEqual(profiles.map(profile => 'RG-0179:' + profile));
+  expect(pending.preparation).toMatchObject(profiles.map(browserId => ({ browserId, role: 'RG-0179', readyAfter })));
+  expect(consumed.size).toBe(0);
+
+  commands.length = 0;
+  now++;
+  const ready = await run();
+  expect(commands).toEqual([
+    'expiry:chromium', 'product:chromium', 'expiry:firefox', 'product:firefox', 'expiry:webkit', 'product:webkit',
+  ]);
+  expect([...consumed]).toEqual(profiles);
+  expect(staged.size).toBe(0);
+  expect(ready.blocked.size).toBe(0);
+  expect(ready.preparation).toEqual([]);
 });
 
 test('a profile with sufficient cookie lifetime renews if a different profile revoked its live session', async () => {

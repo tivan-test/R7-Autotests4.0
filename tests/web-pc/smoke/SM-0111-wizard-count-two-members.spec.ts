@@ -22,7 +22,8 @@ test('SM-0111 Увидеть счётчик двух выбранных учас
       await wiz.next.click();
       await expect(wiz.title).toHaveText('Добавление участников');
       const count = wiz.form.getByTestId('add-participants-members-count-value');
-      await expect(wiz.form.getByTestId('chip-item')).toHaveCount(0);
+      const chips = wiz.form.getByTestId('chip-item');
+      await expect(chips).toHaveCount(0);
       async function choose(name: string) {
         await wiz.form.getByTestId('add-participants-search-input').fill(name);
         const row = wiz.form.getByTestId('contact-list-item').filter({ has: page.getByTestId('participant-title').getByText(name, { exact: true }) });
@@ -33,8 +34,13 @@ test('SM-0111 Увидеть счётчик двух выбранных учас
       await test.step('2. Найти «Третий Авто Тестович» и отметить его строку.', async () => {
         await choose(thirdName());
         // Ожидание 1: После шага 2 счётчик выбранных равен 2.
+        await expect(count).toBeVisible();
         await expect(count).toHaveText('2');
-        await expect(wiz.form.getByTestId('chip-item')).toHaveCount(2);
+        await expect(chips).toHaveCount(2);
+        const visibleChips = chips.filter({ visible: true });
+        await expect(visibleChips).toHaveCount(2);
+        await expect(visibleChips.getByText(participantName(2), { exact: true })).toBeVisible();
+        await expect(visibleChips.getByText(thirdName(), { exact: true })).toBeVisible();
       });
     });
   });

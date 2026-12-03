@@ -14,8 +14,10 @@ test('RG-0173 Проверить очередь и состав группы у 
     await f.selectRequest();
     await f.decide(false);
     await test.step('1. На П1 проверить заявки и состав группы.', async () => {
-      const rows = await requests(page, f.name);
+      const rows = await requests(page, f.name, { expectedCount: 0 });
       // Ожидание 1: После шага 1 в ожидающих заявках П3 отсутствует, в группе остались П1 и П2.
+      await expect(page.getByTestId('info-panel-details').getByTestId('access-requests-panel')
+        .getByTestId('empty-access-requests-list')).toBeVisible();
       await expect(rows.third).toHaveCount(0);
       await page.goto('/chats');
       const list = members(page);

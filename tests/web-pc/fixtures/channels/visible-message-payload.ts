@@ -1,4 +1,11 @@
 import { type Locator } from '@playwright/test';
+import { readVisibleTexts } from '../rendered-text';
+
+export function readVisibleMessageTexts(fragments: Locator) {
+  // MessageFragmentStatus adds these labels inside MessageFragmentText.
+  const metadata = '[data-testid="message-status-send-time"], [data-testid="message-status-changed"]';
+  return fragments.filter({ visible: true }).evaluateAll(readVisibleTexts, metadata);
+}
 
 // MessageFragmentText also renders message metadata. Match the sent text node and its visible range.
 export function visiblePayload(fragment: Locator, payload: string) {

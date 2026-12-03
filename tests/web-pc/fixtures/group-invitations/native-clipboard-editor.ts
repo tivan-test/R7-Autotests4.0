@@ -1,6 +1,19 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export async function withLocalEditor(page: Page, body: (f: {editor:Locator; paste():Promise<string>}) => Promise<void>) {
+type EditorState = {
+  value: string;
+  start: number;
+  end: number;
+  direction: HTMLTextAreaElement['selectionDirection'];
+};
+
+type LocalEditor = {
+  editor: Locator;
+  paste(): Promise<string>;
+  copyFresh(copy: () => Promise<void>): Promise<(options?: { atEnd?: boolean }) => Promise<string>>;
+};
+
+export async function withLocalEditor(page: Page, body: (f: LocalEditor) => Promise<void>) {
   const context = page.context();
   const origin = new URL(page.url()).origin;
   const chromium = context.browser()?.browserType().name() === 'chromium';
@@ -10,10 +23,86 @@ export async function withLocalEditor(page: Page, body: (f: {editor:Locator; pas
     const address = origin + '/test-local-editor-' + crypto.randomUUID();
     await local.route(address, route => route.fulfill({
       contentType: 'text/html; charset=utf-8',
-      body: '<!doctype html><meta charset="utf-8"><label>Локальный редактор<textarea></textarea></label>',
+      body: `<!doctype html><meta charset="utf-8"><label>Локальный редактор<textarea></textarea></label>
+        <script>
+          const editor = document.querySelector('textarea');
+          const blockLatePaste = event => {
+            if (event.isTrusted && editor.dataset.pasteBlocked !== undefined) event.preventDefault();
+          };
+          editor.addEventListener('paste', blockLatePaste);
+          editor.addEventListener('beforeinput', event => {
+            if (event.inputType === 'insertFromPaste') blockLatePaste(event);
+          });
+          editor.addEventListener('input', event => {
+            if (event.isTrusted && event.inputType === 'insertFromPaste') editor.dataset.pasted = '';
+          });
+        </script>`,
     }));
     await local.goto(address);
     const editor = local.getByRole('textbox',{name:'Локальный редактор'});
+    const snapshot = () => local.evaluate((): EditorState => {
+      const field = document.querySelector('textarea')!;
+      return { value: field.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection };
+    });
+    let abandonedPaste = false;
+    let nextOperation = 0;
+    const restore = (state: EditorState, operation?: number) => local.evaluate(({ base, operation, latest, abandon }) => {
+      const field = document.querySelector('textarea')!;
+      if (operation === undefined) {
+        field.dataset.closedPasteOperation = String(latest);
+        if (abandon) field.dataset.pasteBlocked = '';
+      } else if (operation <= Number(field.dataset.closedPasteOperation ?? '0')) {
+        // A reset already queued before cancellation must not touch the restored field.
+        return false;
+      }
+      field.value = base.value;
+      field.setSelectionRange(base.start, base.end, base.direction);
+      delete field.dataset.pasted;
+      return true;
+    }, { base: state, operation, latest: nextOperation, abandon: abandonedPaste });
+    const pastedValue = () => local.evaluate(() => {
+      const field = document.querySelector('textarea')!;
+      return field.dataset.pasted === undefined ? null : field.value;
+    });
+
+    function requirePasteAvailable() {
+      if (abandonedPaste) throw Error('Предыдущая клавиатурная вставка в локальном редакторе не завершилась');
+    }
+
+    async function receivePaste(base: EditorState, accepts: (value: string) => boolean, message: string, retry = false) {
+      const operation = ++nextOperation;
+      const attempt: { state: 'ready' | 'pending' | 'observed' } = { state: 'ready' };
+      let closed = false;
+      let result = '';
+      try {
+        await expect.poll(async () => {
+          if (closed) return false;
+          if (attempt.state === 'ready') {
+            const restored = await restore(base, operation);
+            if (closed || !restored) return false;
+            attempt.state = 'pending';
+            await local.keyboard.press('ControlOrMeta+v');
+          }
+          if (closed) return false;
+          const value = await pastedValue();
+          if (closed || value === null) return false;
+          attempt.state = 'observed';
+          if (!accepts(value)) {
+            if (retry) attempt.state = 'ready';
+            return false;
+          }
+          result = value;
+          return true;
+        }, { message }).toBe(true);
+        return result;
+      } finally {
+        // The polling deadline may expire with a keyboard command still in flight.
+        // In that case the caller restores and permanently disarms this editor.
+        closed = true;
+        if (attempt.state === 'pending') abandonedPaste = true;
+      }
+    }
+
     await expect(editor).toHaveValue('');
     await page.bringToFront();
     await body({editor, async paste() {
@@ -27,6 +116,42 @@ export async function withLocalEditor(page: Page, body: (f: {editor:Locator; pas
       await editor.press('ControlOrMeta+v');
       await expect.poll(() => editor.inputValue().then(text => text !== before)).toBe(true);
       return editor.inputValue();
+    }, async copyFresh(copy) {
+      requirePasteAvailable();
+      const sentinel = 'TEST_Буфер_' + crypto.randomUUID();
+      await local.bringToFront();
+      const before = await snapshot();
+      try {
+        await editor.fill(sentinel);
+        await local.keyboard.press('ControlOrMeta+a');
+        await local.keyboard.press('ControlOrMeta+c');
+        await receivePaste({ value: '', start: 0, end: 0, direction: 'none' }, value => value === sentinel,
+          'Проверочная строка действительно попала в буфер');
+      } finally {
+        await restore(before);
+      }
+      await page.bringToFront();
+      await copy();
+
+      return async ({ atEnd = false } = {}) => {
+        requirePasteAvailable();
+        await local.bringToFront();
+        await local.evaluate(() => { document.querySelector('textarea')!.focus(); });
+        if (atEnd) await local.keyboard.press('ControlOrMeta+End');
+        const base = await snapshot();
+        const prefix = base.value.slice(0, base.start);
+        const suffix = base.value.slice(base.end);
+        try {
+          return await receivePaste(base, value => {
+            if (!value.startsWith(prefix) || !value.endsWith(suffix)) return false;
+            const inserted = value.slice(prefix.length, value.length - suffix.length);
+            return inserted.length > 0 && !inserted.includes(sentinel);
+          }, 'После команды «Копировать» получен свежий текст из буфера', true);
+        } catch (error) {
+          await restore(base);
+          throw error;
+        }
+      };
     }});
   } finally { await local.close(); }
 }

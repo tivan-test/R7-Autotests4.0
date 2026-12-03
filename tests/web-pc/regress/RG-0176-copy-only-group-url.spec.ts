@@ -12,10 +12,12 @@ test('RG-0176 Скопировать адрес через это меню', {
     const ui = accessPanel(panel);
     const url = await fullAddress(ui.url);
     await withLocalEditor(page, async local => {
-      await ui.address.click();
-      await test.step('1. Выбрать «Скопировать ссылку».', () => ui.action('copy-link').click());
+      const paste = await local.copyFresh(async () => {
+        await ui.address.click();
+        await test.step('1. Выбрать «Скопировать ссылку».', () => ui.action('copy-link').click());
+      });
       await test.step('2. Вставить результат в первую строку редактора.', async () => {
-        const pasted = await local.paste();
+        const pasted = await paste();
         // Ожидание 1: После шага 2 в редактор вставлен только один полный адрес этой группы.
         expect(pasted === url).toBe(true);
       });

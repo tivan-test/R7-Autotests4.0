@@ -2,6 +2,7 @@
 // Редакция: 424944b2e564cc1a4d08d25f323b3643e607f832e9d9740575ac8f446acfe8f6
 import { expect, test } from '@playwright/test';
 import { openPeerChat, withTestCleanup } from '../fixtures/chat';
+import { assertClosedMenus } from '../fixtures/attachment-ui';
 import { attachmentTray } from '../fixtures/chat-dialogs/empty-draft';
 import { isGeneratedName } from '../fixtures/generated-name';
 import { collaborativeForm } from '../fixtures/shared-files/revisions/55cc9b5c2965f744/file';
@@ -10,6 +11,7 @@ test('RG-0119 Название схемы по кнопке «Заполнить
   tag: ['@regress', '@accounts-1'],
 }, async ({ page }, testInfo) => {
   const chat = await openPeerChat(page);
+  await assertClosedMenus(chat);
   const { dialog, field } = await collaborativeForm(chat, 'diagram');
   await withTestCleanup({ page, testInfo, cleanup: async () => {
     if (await dialog.isVisible()) await dialog.getByRole('button', { name: /^отменить$/i }).click();

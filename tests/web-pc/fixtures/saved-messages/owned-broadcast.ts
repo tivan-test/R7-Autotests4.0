@@ -4,7 +4,7 @@ import { withTestCleanup } from '../chat';
 import { channelWizard } from '../chat-dialogs/channel-wizard';
 import { groupTile, infoPanel, openGroup } from '../conferences/group';
 
-export async function withBroadcastList(page: Page, testInfo: TestInfo, body: (f: { list: ReturnType<Page['getByTestId']>;
+export async function withBroadcastList(page: Page, testInfo: TestInfo, body: (f: { name: string; list: ReturnType<Page['getByTestId']>;
   add: ReturnType<Page['getByTestId']>; form: ReturnType<Page['getByTestId']> }) => Promise<void>) {
   const name = 'TEST_Трансляция_' + crypto.randomUUID();
   const wizard = channelWizard(page);
@@ -55,11 +55,12 @@ export async function withBroadcastList(page: Page, testInfo: TestInfo, body: (f
     const info=await infoPanel(page,name);
     await expect(info.getByText('Вы создатель этой группы',{exact:true})).toBeVisible();
     await info.getByTestId('action-button-open-room-settings').click();
+    await expect(wizard.name).toHaveValue(name);
     await wizard.form.getByText('Трансляции', { exact: true }).click();
     const list = page.getByTestId('modal').filter({ has: page.getByTestId('modal-header').getByText('Трансляции', { exact: true }) });
     await expect(list).toBeVisible();
     await expect.poll(() => list.evaluate(el => el.querySelectorAll('[data-streaming-id]').length)).toBe(0);
     const form = page.getByTestId('modal').filter({ has: page.getByTestId('streams_name_input-input') });
-    await body({ list, add: list.getByTestId('add-streams-config'), form });
+    await body({ name, list, add: list.getByTestId('add-streams-config'), form });
   }); } finally {tracked.close();}
 }

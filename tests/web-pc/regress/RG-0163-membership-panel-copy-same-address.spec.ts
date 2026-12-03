@@ -19,16 +19,17 @@ test('RG-0163 Сравнить адрес и срок приглашения в 
       await test.step('1. В панели «Информация о группе» прокрутить вниз.', () => primary.address.scrollIntoViewIfNeeded());
       await test.step('2. Нажать «Участники группы».', () => info.getByTestId('action-button-open-room-members').click());
       const member = accessPanel(page.getByTestId('info-panel-details'));
-      await test.step('3. В разделе «Ссылка» раскрыть меню.', async () => {
-        expect(await fullAddress(member.url) === original).toBe(true);
-        await member.address.click();
+      const paste = await sink.copyFresh(async () => {
+        await test.step('3. В разделе «Ссылка» раскрыть меню.', async () => {
+          expect(await fullAddress(member.url) === original).toBe(true);
+          await member.address.click();
+        });
+        await test.step('4. Скопировать ссылку.', () => member.action('copy-link').click());
       });
-      await test.step('4. Скопировать ссылку.', () => member.action('copy-link').click());
       await test.step('5. Вставить её во вторую строку редактора.', async () => {
-        await sink.editor.press('ControlOrMeta+End');
-        await sink.paste();
+        const pasted = await paste({ atEnd: true });
         // Ожидание 1: После шага 5 оба полных адреса совпадают. В обеих панелях указан одинаковый срок действия.
-        await expect.poll(() => sink.editor.inputValue().then(value => value === original + '\n' + original)).toBe(true);
+        expect(pasted === original + '\n' + original).toBe(true);
         await expect(member.expiry).toHaveText(initialExpiry);
       });
     });

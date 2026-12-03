@@ -16,10 +16,12 @@ test('RG-0165 Скопировать приглашение из меню доб
     const digits = await extensionDigits(ui.digits);
     const url = await fullAddress(ui.url);
     await withLocalEditor(page, async sink => {
-      await ui.number.click();
-      await test.step('1. Выбрать «Скопировать приглашение».', () => ui.action('COPY_INVITATION').click());
+      const paste = await sink.copyFresh(async () => {
+        await ui.number.click();
+        await test.step('1. Выбрать «Скопировать приглашение».', () => ui.action('COPY_INVITATION').click());
+      });
       await test.step('2. Вставить содержимое в редактор.', async () => {
-        const text = await sink.paste();
+        const text = await paste();
         // Ожидание 1: После шага 2 вставлен полный текст приглашения в текущую группу. В нём указаны её название и добавочный номер из панели.
         expect([participantName(1), f.name, expiry, phone].every(part => text.includes(part))).toBe(true);
         expect((text.match(/https?:\/\/[^\s<>"]+/gu) ?? []).some(token => token === url)).toBe(true);

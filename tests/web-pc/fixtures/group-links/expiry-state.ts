@@ -1,9 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { expect, type Page, type Browser, type TestInfo } from '@playwright/test';
-import type { BrowserId } from '../../../../automation/runner/browsers';
+import { browserProfile, type BrowserId } from '../../../../automation/runner/browsers';
 import { browserIdForProject } from '../../../../automation/runner/selection';
 import { withTestCleanup } from '../chat';
 import { participantName, withPair } from '../calls-and-stickers/call';
@@ -22,9 +23,26 @@ interface Receipt { sourceUuid: string; operationId: string; phase: Phase; stand
   submitted?: number; createDispatch?: 'armed' | 'possible'; roomId?: string; url?: string; deadline?: number; label?: string; history?: HistoryMarker }
 
 const mountedReceipt = '/run/r7-expiry/w19.json';
+const receiptScope = new AsyncLocalStorage<string>();
+
+function baseReceiptPath() {
+  return process.env.R7_W19_EXPIRY_STATE ?? mountedReceipt;
+}
+
+export function receiptPathForBrowser(base: string, browserId?: BrowserId) {
+  const engine = browserId === undefined ? 'chromium' : browserProfile(browserId, {}).engine;
+  if (engine === 'chromium') return base;
+  const extension = extname(base);
+  return base.slice(0, base.length - extension.length) + '.' + engine + extension;
+}
+
 export function receiptPath() {
-  const path = process.env.R7_W19_EXPIRY_STATE ?? mountedReceipt;
-  if (!path || !isAbsolute(path) || resolve(path) !== path || !existsSync(dirname(path))) throw Error('Нужен абсолютный путь квитанции в смонтированном приватном каталоге.');
+  return checkedReceiptPath(receiptScope.getStore() ?? baseReceiptPath());
+}
+
+function checkedReceiptPath(base: string, browserId?: BrowserId) {
+  if (!base || !isAbsolute(base) || resolve(base) !== base || !existsSync(dirname(base))) throw Error('Нужен абсолютный путь квитанции в смонтированном приватном каталоге.');
+  const path = receiptPathForBrowser(base, browserId);
   const parent = realpathSync(dirname(path));
   let repo = realpathSync(import.meta.dirname);
   while (!existsSync(join(repo, 'automation/runner/accounts.ts'))) {
@@ -39,12 +57,13 @@ export function receiptPath() {
 }
 // Linux flock releases the per-receipt lease when stdin closes, including when a
 // worker exits. Independent containers coordinate through the same mounted volume.
-export async function withReceiptLock<T>(body: () => Promise<T>): Promise<T> {
-  const lock = spawn('flock', ['-n', receiptPath()+'.lock', 'sh', '-c', 'printf L && cat >/dev/null'], { stdio: ['pipe','pipe','ignore'] });
+export async function withReceiptLock<T>(body: () => Promise<T>, browserId?: BrowserId): Promise<T> {
+  const path = checkedReceiptPath(baseReceiptPath(), browserId);
+  const lock = spawn('flock', ['-n', path+'.lock', 'sh', '-c', 'printf L && cat >/dev/null'], { stdio: ['pipe','pipe','ignore'] });
   const finished = new Promise<void>((resolve, reject) => { lock.once('error', reject); lock.once('close', () => resolve()); });
   const acquired = await Promise.race([new Promise<boolean>(resolve => lock.stdout.once('data', () => resolve(true))), finished.then(() => false)]);
   if (!acquired) throw Error('Квитанция уже используется или системная блокировка недоступна.');
-  try { return await body(); }
+  try { return await receiptScope.run(path, body); }
   finally { lock.stdin.end(); await finished; }
 }
 function save(s: Receipt) {
@@ -72,11 +91,18 @@ function markerFor(s: Pick<Receipt, 'operationId'>) {
   return 'TEST_История_' + s.operationId;
 }
 
+function originalRoomId(s: Receipt) {
+  if (typeof s.roomId !== 'string' || !s.roomId.trim()) {
+    throw Error('В квитанции отсутствует исходный идентификатор группы. Требуется ручная сверка.');
+  }
+  return s.roomId;
+}
+
 function readyReceipt(state = read()) {
   if (state.phase !== 'ready' || !state.url || !Number.isSafeInteger(state.deadline) || state.deadline! <= 0) {
     throw Error('Нет подтверждённого адреса или срока приглашения.');
   }
-  return { ...state, url: state.url, deadline: state.deadline! };
+  return { ...state, roomId: originalRoomId(state), url: state.url, deadline: state.deadline! };
 }
 
 function requireUnexpired(now: number, deadline: number) {
@@ -128,12 +154,16 @@ export async function searchRoom(page: Page, name: string): Promise<string | nul
   return room._id;
 }
 
+async function searchRoomFromBoth(owner: Page, peer: Page, name: string) {
+  const [first, second] = await Promise.all([searchRoom(owner, name), searchRoom(peer, name)]);
+  if (first !== second) throw Error('Состав группы не подтверждён обоими участниками.');
+  return first;
+}
+
 export async function lookupFromBoth(browser: Browser, browserId: BrowserId, owner: Page, name: string) {
   let found: string | null = null;
   await withPair(browser,owner,async peer => {
-    const [first,second] = await Promise.all([searchRoom(owner,name), searchRoom(peer,name)]);
-    if (first !== second) throw Error('Состав группы не подтверждён обоими участниками.');
-    found = first;
+    found = await searchRoomFromBoth(owner, peer, name);
   }, browserId);
   return found;
 }
@@ -154,6 +184,7 @@ export async function prepareExpiryReceipt(ops: ExpiryOperations): Promise<{read
     expiredWithoutHistory = now >= deadline;
   }
   if (current.phase === 'cleaning' || expiredWithoutHistory) {
+    originalRoomId(current);
     await ops.cleanup();
     const cleaned = read();
     if (cleaned.phase !== 'cleaned' || cleaned.operationId !== current.operationId) {
@@ -200,7 +231,9 @@ export async function prepareExpiryReceipt(ops: ExpiryOperations): Promise<{read
   if (!state.history) throw Error('В квитанции отсутствует подтверждение контрольного сообщения в истории.');
   if (!Number.isFinite(now)) throw Error('Стенд не подтвердил текущее время.');
   const readyAt = state.deadline + 60_000;
-  return now >= readyAt ? {} : {readyAfter:new Date(readyAt).toISOString()};
+  if (now < readyAt) return {readyAfter:new Date(readyAt).toISOString()};
+  if (await ops.lookup(state.name) !== state.roomId) throw Error('Не подтверждён исходный идентификатор своей группы.');
+  return {};
 }
 
 export async function standTime(owner: Page) {
@@ -213,11 +246,13 @@ export async function standTime(owner: Page) {
   return now;
 }
 
-export async function beforeRoomDispatch(page: Page, record: () => void) {
+export async function beforeRoomDispatch(page: Pick<Page, 'route' | 'url'>, record: () => void) {
   const origin = new URL(page.url()).origin;
+  // Playwright may invoke this route from a transport outside the receipt scope.
+  const recordInReceiptScope = AsyncLocalStorage.bind(record);
   await page.route(url => url.origin === origin && /^\/api\/v2\/room\/?$/.test(url.pathname), async route => {
     if (route.request().method() === 'POST') {
-      try { record(); } catch { await route.abort(); return; }
+      try { recordInReceiptScope(); } catch { await route.abort(); return; }
     }
     // Preserve the original UI request, including method, headers and body.
     await route.fallback();
@@ -302,6 +337,9 @@ export async function stageExpiration(browser: Browser, browserId: BrowserId, fi
     await verifyPair(peer, s);
     if (s.phase === 'ready') {
       if (!s.history) {
+        if (await searchRoomFromBoth(first, peer, s.name) !== originalRoomId(s)) {
+          throw Error('Не подтверждён исходный идентификатор своей группы.');
+        }
         mark('confirm-history-before-expiry');
         await seedHistoricalMessage(first, peer, s);
       }
@@ -336,6 +374,12 @@ export async function stageExpiration(browser: Browser, browserId: BrowserId, fi
       const stored = (await settings.until.innerText()).trim().toLowerCase();
       if (!await identifyDeadline(stored)) throw Error('Время из настроек не соответствует времени команды создания ссылки.');
     }
+    mark('confirm-room-id');
+    const roomId = await searchRoomFromBoth(first, peer, s.name);
+    if (!roomId || (s.roomId !== undefined && s.roomId !== roomId)) {
+      throw Error('Не подтверждён исходный идентификатор своей группы.');
+    }
+    s.roomId = roomId;
     s.url = address; s.phase = 'ready'; save(s);
     mark('confirm-history-before-expiry');
     await seedHistoricalMessage(first, peer, s);
@@ -343,59 +387,132 @@ export async function stageExpiration(browser: Browser, browserId: BrowserId, fi
   return { sourceUuid, operationId: s.operationId, phase: s.phase, readyAfter: new Date(s.deadline!+60_000).toISOString() };
 }
 
-async function removeOwnerGroup(page: Page, peer: Page, s: Receipt, third?: Page) {
-  const recovery = await page.context().newPage();
+export async function beforeRoomDelete(page: Pick<Page, 'route'>, stand: string, roomId: string, record: () => void) {
+  const recordInReceiptScope = AsyncLocalStorage.bind(record);
+  const path = '/api/v2/room/' + encodeURIComponent(roomId);
+  const matches = (value: string) => {
+    const url = new URL(value);
+    return url.origin === stand && url.pathname === path;
+  };
+  let reportBlocked!: (error: Error) => void;
+  const blocked = new Promise<Error>(resolve => { reportBlocked = resolve; });
+  let armed = false;
+  let handled = false;
+  await page.route('**/*', async route => {
+    const request = route.request();
+    if (request.method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+
+    let failure: Error | undefined;
+    if (!armed || handled || !matches(request.url())) {
+      failure = Error('Не подтверждён исходный идентификатор своей группы.');
+    } else {
+      try { recordInReceiptScope(); }
+      catch { failure = Error('Не удалось сохранить квитанцию перед удалением своей группы.'); }
+    }
+    handled = true;
+    if (failure) {
+      try { await route.abort('blockedbyclient'); }
+      finally { reportBlocked(failure); }
+      return;
+    }
+    await route.fallback();
+  });
+  return { matches, blocked, arm() { armed = true; } };
+}
+
+type RoomCleanupOperations = {
+  searchOwner(): Promise<string | null>;
+  searchPeer(): Promise<string | null>;
+  searchThird(): Promise<string | null>;
+  remove(roomId: string, record: () => void): Promise<void>;
+};
+
+export async function completeExpiryCleanup(s: Receipt, ops: RoomCleanupOperations) {
+  const roomId = originalRoomId(s);
+  const found = await ops.searchOwner();
+  if (!found && s.phase !== 'cleaning') throw Error('Не подтверждена собственная группа перед удалением.');
+  if (found) {
+    if (roomId !== found) throw Error('Не подтверждён исходный идентификатор своей группы.');
+    await ops.remove(roomId, () => { s.phase = 'cleaning'; save(s); });
+  }
+  if (await ops.searchOwner() || await ops.searchPeer() || await ops.searchThird()) {
+    throw Error('После удаления группа по-прежнему найдена средством поиска.');
+  }
+  s.phase = 'cleaned'; delete s.url; save(s);
+}
+
+async function removeOwnerGroup(browser: Browser, page: Page, peer: Page, third: Page, s: Receipt) {
+  // Service workers can bypass page routing. Use the same signed-in owner in
+  // a fresh context that blocks them and closes with the cleanup attempt.
+  const context = await browser.newContext({
+    baseURL: s.stand, locale: 'ru-RU', serviceWorkers: 'block',
+    storageState: await page.context().storageState(),
+  });
   try {
-    const roomId = await searchRoom(recovery,s.name);
-    if (!roomId && s.phase !== 'cleaning') throw Error('Не подтверждена собственная группа перед удалением.');
-    if (roomId) {
-      if (s.roomId && s.roomId !== roomId) throw Error('Изменился идентификатор своей группы.');
-      const info = await ownerPanel(recovery, s);
-      await info.getByTestId('action-button-delete-room').click();
-      const confirm = recovery.getByTestId('modal').filter({ hasText: 'Вы действительно хотите удалить группу?' });
-      s.phase = 'cleaning'; s.roomId = roomId; save(s);
-      const origin = new URL(recovery.url()).origin;
-      const [deleted] = await Promise.all([recovery.waitForResponse(response => {
-        const url = new URL(response.url());
-        return response.request().method() === 'DELETE' && url.origin === origin && url.pathname === '/api/v2/room/'+encodeURIComponent(roomId);
-      },{timeout:15_000}), confirm.getByRole('button', { name: /^да$/i }).click()]);
-      if (!deleted.ok()) throw Error('Стенд не подтвердил удаление своей группы.');
-    }
-    for (const actor of [recovery, peer, ...(third ? [third] : [])]) {
-      if (await searchRoom(actor,s.name)) throw Error('После удаления группа по-прежнему найдена средством поиска.');
-    }
-    s.phase = 'cleaned'; delete s.url; save(s);
-  } finally { await recovery.close(); }
+    const recovery = await context.newPage();
+    await completeExpiryCleanup(s, {
+      searchOwner: () => searchRoom(recovery, s.name),
+      searchPeer: () => searchRoom(peer, s.name),
+      searchThird: () => searchRoom(third, s.name),
+      async remove(roomId, record) {
+        const info = await ownerPanel(recovery, s);
+        const { matches, blocked, arm } = await beforeRoomDelete(recovery, s.stand, roomId, record);
+        await Promise.race([
+          (async () => {
+            await info.getByTestId('action-button-delete-room').click();
+            const confirm = recovery.getByTestId('modal').filter({ hasText: 'Вы действительно хотите удалить группу?' })
+              .getByRole('button', { name: /^да$/i });
+            await expect(confirm).toBeVisible();
+            arm();
+            const [deleted] = await Promise.all([
+              recovery.waitForResponse(response => response.request().method() === 'DELETE' && matches(response.url()),
+                { timeout: 15_000 }),
+              confirm.click(),
+            ]);
+            if (!deleted.ok()) throw Error('Стенд не подтвердил удаление своей группы.');
+          })(),
+          blocked.then(error => { throw error; }),
+        ]);
+      },
+    });
+  } finally { await context.close(); }
 }
 
 export async function cleanupExpiration(browser: Browser, browserId: BrowserId, owner: Page) {
   const state = read();
   if (state.phase === 'cleaned') return;
   if (state.phase === 'reserved') { state.phase = 'cleaned'; save(state); return; }
-  await withPair(browser, owner, peer => removeOwnerGroup(owner, peer, state), browserId);
+  await withThree(browser, owner, (peer, third) => removeOwnerGroup(browser, owner, peer, third, state), browserId);
 }
 
 export async function withPreparedExpiration(browser: Browser, first: Page, testInfo: TestInfo,
   body: (f: { name: string; third: Page; deadline: number; url: string; controlText: string }) => Promise<void>) {
+  const browserId = browserIdForProject(testInfo.project.name);
   return withReceiptLock(async () => {
-  const s = readyReceipt();
-  if (!s.history) throw Error('В квитанции отсутствует подтверждение контрольного сообщения в истории.');
-  if (await standTime(first) < s.deadline+60_000) throw Error('Окно истечения ещё не наступило. Группа сохранена для назначенного прогона.');
-  const ready = { name: s.name, deadline: s.deadline, url: s.url, controlText: s.history.text };
-  await withThree(browser, first, async (peer, third) => {
-    let failed = false;
-    await withTestCleanup({ page: first, testInfo, cleanup: async () => {
-      if (!failed || testInfo.retry >= testInfo.project.retries) await removeOwnerGroup(first, peer, s, third);
-    } }, async () => {
-      try {
-        await ownerPanel(first, s);
-        await verifyPair(peer, s);
-        await verifyHistoricalMessage(first, peer, ready.name, ready.controlText);
-        await expect(groupTile(third, s.name)).toHaveCount(0);
-        await body({ ...ready, third });
-      }
-      catch (err) { failed = true; throw err; }
-    });
-  }, browserIdForProject(testInfo.project.name));
-  });
+    const s = readyReceipt();
+    if (!s.history) throw Error('В квитанции отсутствует подтверждение контрольного сообщения в истории.');
+    if (await standTime(first) < s.deadline+60_000) throw Error('Окно истечения ещё не наступило. Группа сохранена для назначенного прогона.');
+    const ready = { name: s.name, deadline: s.deadline, url: s.url, controlText: s.history.text };
+    await withThree(browser, first, async (peer, third) => {
+      let failed = false;
+      await withTestCleanup({ page: first, testInfo, cleanup: async () => {
+        if (!failed || testInfo.retry >= testInfo.project.retries) await removeOwnerGroup(browser, first, peer, third, s);
+      } }, async () => {
+        try {
+          if (await searchRoomFromBoth(first, peer, s.name) !== s.roomId) {
+            throw Error('Не подтверждён исходный идентификатор своей группы.');
+          }
+          await ownerPanel(first, s);
+          await verifyPair(peer, s);
+          await verifyHistoricalMessage(first, peer, ready.name, ready.controlText);
+          await expect(groupTile(third, s.name)).toHaveCount(0);
+          await body({ ...ready, third });
+        }
+        catch (err) { failed = true; throw err; }
+      });
+    }, browserId);
+  }, browserId);
 }

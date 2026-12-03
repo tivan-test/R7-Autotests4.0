@@ -10,8 +10,9 @@ test('SM-0114 Скопировать полный адрес из окна пр�
   await withInvitedGroup(browser, page, testInfo, { link: true, extension: true }, async f => {
     const url = await fullAddress(f.invite.link);
     await withLocalEditor(page, async editor => {
-      await test.step('1. Нажать второй значок копирования — напротив «Ссылка».', () => f.invite.copy('Ссылка:').click());
-      const actual = await test.step('2. Вставить содержимое буфера в пустой локальный редактор.', () => editor.paste());
+      const paste = await editor.copyFresh(() =>
+        test.step('1. Нажать второй значок копирования — напротив «Ссылка».', () => f.invite.copy('Ссылка:').click()));
+      const actual = await test.step('2. Вставить содержимое буфера в пустой локальный редактор.', () => paste());
       await test.step('3. Сравнить вставленный адрес с адресом в тексте приглашения.', async () => {
         // Ожидание 1: После шага 3 вставлен только полный адрес вступления в эту группу. Он совпадает с адресом в приглашении и не обрывается многоточием.
         expect(actual === url).toBe(true);

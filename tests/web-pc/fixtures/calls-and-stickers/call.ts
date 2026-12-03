@@ -91,12 +91,14 @@ export async function withPersonalCall(browser: Browser, page: Page, testInfo: T
 }
 
 function personalCall(page: Page, second: Page) {
-  const { modal, hangup } = callModal(page);
+  const { modal, answer } = callModal(page);
   const peer = callModal(second);
   const start = startButton(page);
   const outgoing = modal.filter({ hasText: /Исходящий/i }).filter({
     has: page.getByText(participantName(2), { exact: true }),
   });
+  // Техдолг: .js-finish-call; проверен: уникален и работает; завершение в исходящем CallModalPart.
+  const hangup = outgoing.locator('.js-finish-call').filter({ visible: true });
   let initiated = false;
   return {
     outgoing, peer, start, hangup,
@@ -115,9 +117,7 @@ function personalCall(page: Page, second: Page) {
     },
     async cleanup() {
       if (!initiated) return;
-      // Both contexts were idle before P1 called this peer. Only an outgoing
-      // request has a finish control without an answer control on P1.
-      if (await hangup.isVisible() && !await callModal(page).answer.isVisible()) {
+      if (await hangup.isVisible() && !await answer.isVisible()) {
         await hangup.click();
       } else if (await peer.answer.isVisible() && await peer.modal.getByText(participantName(1), { exact: true }).isVisible()) {
         await peer.hangup.click();

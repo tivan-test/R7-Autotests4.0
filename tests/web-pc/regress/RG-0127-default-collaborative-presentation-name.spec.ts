@@ -2,6 +2,7 @@
 // Редакция: ac6f3d6a2069477559d109f0d076ae2bfe039d3b02c3da22527fd68126f5c0b7
 import { expect, test } from '@playwright/test';
 import { openPeerChat, withTestCleanup } from '../fixtures/chat';
+import { assertClosedMenus } from '../fixtures/attachment-ui';
 import { attachmentTray } from '../fixtures/chat-dialogs/empty-draft';
 import { isGeneratedName } from '../fixtures/generated-name';
 import { collaborativeForm } from '../fixtures/collaborative-documents/collaborative-file';
@@ -10,6 +11,7 @@ test('RG-0127 Название презентации по кнопке «Зап
   tag: ['@regress', '@accounts-1'],
 }, async ({ page }, testInfo) => {
   const chat = await openPeerChat(page);
+  await assertClosedMenus(chat);
   const { dialog, field } = await collaborativeForm(chat, 'slides');
   await withTestCleanup({ page, testInfo, cleanup: async () => {
     if (await dialog.isVisible()) await dialog.getByRole('button', { name: /^отменить$/i }).click();

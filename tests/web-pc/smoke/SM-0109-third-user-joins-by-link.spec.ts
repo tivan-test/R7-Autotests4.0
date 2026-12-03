@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import { groupTile, openGroup } from '../fixtures/conferences/group';
 import { chatHeader } from '../fixtures/contact-cards/revisions/e97dad6b1b9231ec/contact';
 import { withInvitation } from '../fixtures/group-permissions/revisions/363307cce397a7b7/access-with-rendered-message';
+import { readVisibleMessageTexts } from '../fixtures/channels/visible-message-payload';
 
 test('SM-0109 Вступить в группу как П3', {
   tag: ['@smoke', '@accounts-3'],
@@ -18,7 +19,9 @@ test('SM-0109 Вступить в группу как П3', {
     await test.step('4. Сверить его название.', async () => {
       // Ожидание 1: После шага 4 у П3 открыт чат группы TEST_ с названием из приглашения.
       await expect(chatHeader(f.guest)).toHaveText(f.name);
-      await expect(f.guest.getByTestId('messages-list').getByTestId('message-text').filter({ hasText:f.text })).toBeVisible();
+      const contents = f.guest.getByTestId('chat-main').getByTestId('messages-list').getByTestId('message-text');
+      await expect.poll(async () => (await readVisibleMessageTexts(contents)).filter(text => text === f.text))
+        .toEqual([f.text]);
     });
   }, { verifyClipboard: true });
 });

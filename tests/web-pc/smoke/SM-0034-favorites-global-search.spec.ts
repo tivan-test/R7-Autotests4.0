@@ -1,6 +1,7 @@
 // Источник: Ввод ручных tests, строка 98f1a697-97a8-4992-bd5f-b78620a6ecf9
 import { expect, test } from '@playwright/test';
-import { enterNote, openFavorites, removeOwnNote, visibleOwnNote, withTestCleanup } from '../fixtures/favorites-and-menu';
+import { enterNote, matchingNoteIds, openFavorites, removeOwnNote, withTestCleanup } from '../fixtures/favorites-and-menu';
+import { readVisibleTexts } from '../fixtures/rendered-text';
 
 test('SM-0034 Найти заметку «Избранного» в общем поиске', {
   tag: ['@smoke', '@accounts-1'],
@@ -20,8 +21,7 @@ test('SM-0034 Найти заметку «Избранного» в общем �
       await enterNote(page, text);
       sendAttempted = true;
       await page.getByTestId('chat-keyboard-input').press('Enter');
-      const note = await visibleOwnNote(page, text);
-      await expect(note).toContainText(text, { useInnerText: true });
+      await expect.poll(() => matchingNoteIds(page, text)).toHaveLength(1);
       await expect(page.getByTestId('chat-message-search-input')).toBeHidden();
     });
     await test.step('1. Нажать поле «Поиск» в верхней панели.', async () => {
@@ -39,17 +39,19 @@ test('SM-0034 Найти заметку «Избранного» в общем �
       const title = messages.getByTestId('search-result-title');
       await expect(title).toHaveText('Сообщения');
       await expect(title).toBeVisible();
-      const matchingPreview = page.getByTestId('message-preview-search-item').filter({ hasText: text });
-      const row = messages.getByTestId('search-result-list')
-        .getByRole('listitem').filter({ has: matchingPreview });
-      await expect(row).toHaveCount(1);
-      const name = row.getByTestId('contact-header-name-search-item');
-      await expect(name).toHaveText('Избранное', { useInnerText: true });
-      await expect(name).toBeVisible();
-      const preview = row.getByTestId('message-preview-search-item');
-      await expect(preview).toHaveCount(1);
-      await expect(preview).toBeVisible();
-      await expect(preview).toContainText(text, { useInnerText: true });
+      const rows = messages.getByTestId('search-result-list').getByRole('listitem');
+      await expect.poll(async () => {
+        const results = await Promise.all((await rows.all()).map(async row => {
+          const [previews, names] = await Promise.all([
+            row.getByTestId('message-preview-search-item').evaluateAll(readVisibleTexts),
+            row.getByTestId('contact-header-name-search-item').evaluateAll(readVisibleTexts),
+          ]);
+          return previews.includes(text) ? { previews, names } : null;
+        }));
+        return results.filter(result => result !== null);
+      }, {
+        message: 'Одно видимое превью с полным текстом заметки и источником «Избранное»',
+      }).toEqual([{ previews: [text], names: ['Избранное'] }]);
     });
   });
 });

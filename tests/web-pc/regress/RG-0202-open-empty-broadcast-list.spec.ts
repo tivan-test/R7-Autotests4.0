@@ -3,19 +3,19 @@
 import { expect, test } from '@playwright/test';
 import { withBroadcastList } from '../fixtures/saved-messages/owned-broadcast';
 import { editor } from '../fixtures/group-files/settings';
-import { channelWizard } from '../fixtures/chat-dialogs/channel-wizard';
 
 test('RG-0202 Открыть пустой список конфигураций трансляции группы', {
   tag: ['@regress', '@accounts-1'],
 }, async ({ page }, testInfo) => {
   await withBroadcastList(page, testInfo, async f => {
     const active = page.getByTestId('chats-list').getByTestId('chat-item').and(page.locator('[data-state="active"]')).getByTestId('chat-name');
-    const name = (await active.innerText()).trim();
-    expect(name).toMatch(/^TEST_/);
+    await expect(active).toHaveText(f.name);
     await f.list.getByTestId('close-streams-list-btn').click();
+    await expect(f.list).toBeHidden();
     const settings = editor(page);
-    if (!await channelWizard(page).form.isVisible()) await settings.open(name);
+    if (!await settings.form.isVisible()) await settings.open(f.name);
     await test.step('1. Выбрать «Трансляции».', async () => {
+      await expect(settings.name).toHaveValue(f.name);
       await settings.tab('Трансляции').click();
       // Ожидание 1: После шага 1 показаны «Пока нет ни одной конфигурации трансляции» и «Добавить конфигурацию».
       await expect(f.list.getByText('Пока нет ни одной конфигурации трансляции', { exact: true })).toBeVisible();

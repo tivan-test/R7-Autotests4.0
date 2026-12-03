@@ -2,6 +2,7 @@
 // Редакция: 8fbf446b8de4d51114d4ce04a2e5c8d90914d19361c0441a8af94ef47831968c
 import { expect, test } from '@playwright/test';
 import { openPeerChat, withTestCleanup } from '../fixtures/chat';
+import { assertClosedMenus } from '../fixtures/attachment-ui';
 import { stickerPicker } from '../fixtures/message-composer/sticker-picker';
 import { readHistory } from '../fixtures/chat-dialogs/empty-draft';
 import { blankHistory } from '../fixtures/personal-messages/private-text';
@@ -10,6 +11,7 @@ test('RG-0143 Сохранить текст черновика после вых
   tag: ['@regress', '@accounts-1'],
 }, async ({ page }, testInfo) => {
   const chat = await openPeerChat(page);
+  await assertClosedMenus(chat);
   const before = await readHistory(chat);
   const draft = 'TEST_Черновик';
   const picker = stickerPicker(chat);

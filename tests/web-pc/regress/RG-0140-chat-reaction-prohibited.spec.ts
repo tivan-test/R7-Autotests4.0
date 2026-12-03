@@ -14,11 +14,8 @@ test('RG-0140 Проверить запрет новой реакции в ча�
       // Ожидание 1: После шага 2 новую реакцию на сообщение поставить нельзя.
       await expect(theirs.menu).toBeVisible();
       await expect(theirs.menu.getByText('Ответить', { exact: true })).toBeVisible();
-      await expect.poll(() => theirs.menu.evaluate(menu => {
-        const block = menu.previousElementSibling;
-        return [...block?.querySelectorAll('ul') ?? []].filter(list =>
-          [...list.classList].some(token => token.startsWith('reactions__')) && list.checkVisibility()).length;
-      })).toBe(0);
+      await expect(theirs.msg).toBeVisible();
+      await expect(theirs.palette).toBeHidden();
       await expect(theirs.menu.getByText(/добавить реакцию|поставить реакцию/i)).toBeHidden();
     });
   });

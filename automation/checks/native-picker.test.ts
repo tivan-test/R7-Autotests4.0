@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { chromium, firefox, webkit, expect as pwExpect, type BrowserServer, type Page, type TestInfo } from '@playwright/test';
+import { chromium, firefox, webkit, expect as pwExpect, type Browser, type BrowserServer, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { browserProfile, normalizeBrowsers } from '../runner/browsers';
@@ -7,14 +7,195 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { menuOptionIn } from '../../tests/web-pc/fixtures/attachment-ui';
-import { BEFORE_CLEANUP_SCREENSHOT } from '../runner/test-cleanup';
+import { BEFORE_CLEANUP_SCREENSHOT, CLEANUP_FAILURE } from '../runner/test-cleanup';
 import { gtkController } from '../../tests/web-pc/fixtures/group-details/gtk-avatar-controller';
-import { withNativeAvatar } from '../../tests/web-pc/fixtures/group-details/native-avatar-picker';
-import { nativePicker, withNativeFileBrowser, withNativeFilePicker } from '../../tests/web-pc/fixtures/native-file-picker';
+import { withNativeAvatar, withNativeAvatarPicker } from '../../tests/web-pc/fixtures/group-details/native-avatar-picker';
+import { nativePicker, withNativeCleanup, withNativeFileBrowser, withNativeFilePicker, withNativePage, withOpenedNativeDialog, type NativeAction } from '../../tests/web-pc/fixtures/native-file-picker';
 
 // Native contracts require the dedicated Linux GTK/Xvfb stack.
 const [browserId] = normalizeBrowsers(process.env.R7_NATIVE_PROFILE ?? 'chromium');
 const nativeTest = test.skipIf(process.env.R7_TEST_NATIVE_PICKER !== '1');
+
+type PickerOperation = 'watch' | 'expected' | 'release expected' | 'click' | 'visible' | 'attach cleanup' |
+  'frame' | 'screenshot' | 'attach screenshot' | 'dismiss' | 'stop' | 'dispose' | 'close context';
+
+function portablePicker(failures: Partial<Record<PickerOperation, unknown>> = {}) {
+  const calls: string[] = [];
+  const diagnostics: { message: string; only: boolean }[] = [];
+  const step = (operation: PickerOperation) => {
+    calls.push(operation);
+    if (Object.hasOwn(failures, operation)) throw failures[operation];
+  };
+  const page = {
+    async evaluate() { step('frame'); },
+    async screenshot() { step('screenshot'); return Buffer.from('fake PNG'); },
+  };
+  const watch = {
+    result: () => ({ activated: true, ambiguous: false, multiple: false }),
+    stop: () => step('stop'),
+  };
+  const trigger = {
+    async evaluateHandle() {
+      step('watch');
+      return {
+        async evaluate<T>(read: (value: typeof watch) => T) { return read(watch); },
+        async dispose() { step('dispose'); },
+      };
+    },
+    async click() { step('click'); },
+    page: () => page,
+  } as unknown as Locator;
+  const input = {
+    async elementHandle() {
+      step('expected');
+      return { async dispose() { step('release expected'); } };
+    },
+  } as unknown as Locator;
+  const browser = {
+    async newContext() {
+      return { async newPage() { return page; }, async close() { step('close context'); } };
+    },
+  } as unknown as Browser;
+  const native: NativeAction = async operation => {
+    if (operation !== 'visible' && operation !== 'dismiss') throw Error(`Unexpected operation: ${operation}`);
+    step(operation);
+    return 'Open File';
+  };
+  const testInfo: Pick<TestInfo, 'attachments' | 'attach'> = {
+    attachments: [],
+    async attach(name, options) {
+      if (name === BEFORE_CLEANUP_SCREENSHOT) {
+        step('attach screenshot');
+        this.attachments.push({ name, contentType: options!.contentType! });
+      } else {
+        expect(name).toBe(CLEANUP_FAILURE);
+        expect(options?.contentType).toBe('application/json');
+        step('attach cleanup');
+        diagnostics.push(JSON.parse(String(options?.body)));
+      }
+    },
+  };
+  return { calls, diagnostics, trigger, input, browser, native, testInfo };
+}
+
+test('preserves the body rejection across dialog cleanup and context close', async () => {
+  const bodyError = Error('original assertion');
+  const cleanupErrors = ['dismiss', 'stop', 'dispose', 'close context'] as const;
+  const fake = portablePicker(Object.fromEntries(cleanupErrors.map(name => [name, Error(name + ' failed')])));
+  await expect(withNativePage(fake.browser, { browserId, testInfo: fake.testInfo }, async () => {
+    await withOpenedNativeDialog(fake.native, fake.trigger, async () => { throw bodyError; }, fake.testInfo);
+  })).rejects.toBe(bodyError);
+  expect(fake.calls.filter(operation => operation !== 'attach cleanup')).toEqual([
+    'watch', 'click', 'visible', 'frame', 'screenshot', 'attach screenshot', ...cleanupErrors,
+  ]);
+  expect(fake.diagnostics).toEqual(cleanupErrors.map(name => ({ message: expect.stringContaining(name + ' failed'), only: false })));
+});
+
+test('fails on the first cleanup rejection after a successful inspection and still releases the handle', async () => {
+  const fake = portablePicker({ stop: undefined, dispose: Error('dispose failed') });
+  await expect(withOpenedNativeDialog(fake.native, fake.trigger, async () => true, fake.testInfo)).rejects.toBeUndefined();
+  expect(fake.calls.filter(operation => operation !== 'attach cleanup')).toEqual(['watch', 'click', 'visible', 'stop', 'dispose']);
+  expect(fake.diagnostics).toEqual([
+    { message: expect.stringContaining('undefined'), only: true },
+    { message: expect.stringContaining('dispose failed'), only: true },
+  ]);
+});
+
+test('returns the inspection result and leaves a successfully opened dialog for the caller', async () => {
+  const fake = portablePicker();
+  const chosen = {};
+  await expect(withOpenedNativeDialog(fake.native, fake.trigger, async () => chosen, fake.testInfo)).resolves.toBe(chosen);
+  expect(fake.calls).toEqual(['watch', 'click', 'visible', 'stop', 'dispose']);
+  expect(fake.diagnostics).toEqual([]);
+});
+
+test('preserves a falsy opening rejection when diagnostics fail and still performs cleanup', async () => {
+  const warning = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const fake = portablePicker({ visible: false, dismiss: Error('dismiss failed'), stop: Error('stop failed'),
+      'attach screenshot': Error('PNG attachment rejected'), 'attach cleanup': Error('JSON attachment rejected') });
+    const body = () => { fake.calls.push('unexpected body'); return Promise.resolve(); };
+    await expect(withOpenedNativeDialog(fake.native, fake.trigger, body, fake.testInfo)).rejects.toBe(false);
+    expect(fake.calls.filter(operation => operation !== 'attach cleanup')).toEqual([
+      'watch', 'click', 'visible', 'frame', 'screenshot', 'attach screenshot', 'dismiss', 'stop', 'dispose',
+    ]);
+    expect(fake.calls.filter(operation => operation === 'attach cleanup')).toHaveLength(2);
+    expect(warning).toHaveBeenCalledTimes(3);
+  } finally { warning.mockRestore(); }
+});
+
+test('preserves watcher setup rejection if releasing the expected input also fails', async () => {
+  const original = Error('watch setup failed');
+  const fake = portablePicker({ watch: original, 'release expected': Error('input release failed') });
+  const body = () => { fake.calls.push('unexpected body'); return Promise.resolve(); };
+  await expect(withOpenedNativeDialog(fake.native, { trigger: fake.trigger, input: fake.input }, body, fake.testInfo)).rejects.toBe(original);
+  expect(fake.calls).toEqual(['expected', 'watch', 'release expected', 'attach cleanup']);
+  expect(fake.diagnostics).toEqual([{ message: expect.stringContaining('input release failed'), only: false }]);
+});
+
+test('releases the installed watcher if input release fails before any click', async () => {
+  const original = Error('input release failed');
+  const fake = portablePicker({ 'release expected': original, stop: Error('stop failed') });
+  const body = () => { fake.calls.push('unexpected body'); return Promise.resolve(); };
+  await expect(withOpenedNativeDialog(fake.native, { trigger: fake.trigger, input: fake.input }, body, fake.testInfo)).rejects.toBe(original);
+  expect(fake.calls.filter(operation => operation !== 'attach cleanup')).toEqual(['expected', 'watch', 'release expected', 'stop', 'dispose']);
+  expect(fake.diagnostics).toEqual([
+    { message: expect.stringContaining('input release failed'), only: true },
+    { message: expect.stringContaining('stop failed'), only: false },
+  ]);
+});
+
+const avatarNames = { first: 'first', last: 'last' };
+
+test('avatar cleanup cannot dismiss a native dialog before inspection starts', async () => {
+  const fake = portablePicker();
+  const original = Error('initial avatar assertion failed');
+  await expect(withNativeAvatarPicker(fake.native, avatarNames, async () => {
+    throw original;
+  }, fake.testInfo)).rejects.toBe(original);
+  expect(fake.calls).toEqual([]);
+});
+
+test('both outer avatar cleanups leave existing dialogs alone if input release fails before clicking', async () => {
+  const original = Error('input release failed');
+  const fake = portablePicker({ 'release expected': original });
+  await expect(withNativeAvatarPicker(fake.native, avatarNames, async picker => {
+    await withNativeCleanup({ testInfo: fake.testInfo, cleanup: [['Dismiss before wizard navigation', picker.dismiss]] },
+      () => picker.inspect(fake.trigger, fake.input));
+  }, fake.testInfo)).rejects.toBe(original);
+  expect(fake.calls).toEqual(['expected', 'watch', 'release expected', 'attach cleanup', 'stop', 'dispose']);
+});
+
+test('avatar cleanup retries a failed dismissal after the click and stops after the dialog closes', async () => {
+  const original = Error('visibility check failed');
+  const fake = portablePicker({ visible: original, dismiss: Error('dismiss failed') });
+  let dismissAttempts = 0;
+  const native: NativeAction = async operation => {
+    if (operation === 'dismiss' && ++dismissAttempts > 1) return 'dismissed';
+    return fake.native(operation);
+  };
+  await expect(withNativeAvatarPicker(native, avatarNames, async picker => {
+    await withNativeCleanup({ testInfo: fake.testInfo, cleanup: [['Dismiss before wizard navigation', picker.dismiss]] },
+      () => picker.inspect(fake.trigger, fake.input));
+  }, fake.testInfo)).rejects.toBe(original);
+  expect(dismissAttempts).toBe(2);
+  expect(fake.diagnostics).toEqual([{ message: expect.stringContaining('dismiss failed'), only: false }]);
+});
+
+test.each([true, false])('failed attachment and warning preserve the rejection with body failure %s', async bodyFailed => {
+  const warning = spyOn(console, 'warn').mockImplementation(() => { throw Error('diagnostics console failed'); });
+  try {
+    const fake = portablePicker({ 'attach cleanup': Error('JSON attachment rejected') });
+    const run = withNativeCleanup({ testInfo: fake.testInfo, cleanup: [
+      ['First cleanup', () => { throw undefined; }],
+      ['Second cleanup', () => { throw Error('second cleanup failed'); }],
+    ] }, () => { if (bodyFailed) throw false; });
+    await expect(run).rejects.toBe(bodyFailed ? false : undefined);
+    expect(fake.calls).toEqual(['attach cleanup', 'attach cleanup']);
+    expect(warning).toHaveBeenCalledTimes(2);
+    expect(warning).toHaveBeenLastCalledWith(expect.stringContaining('second cleanup failed'));
+  } finally { warning.mockRestore(); }
+});
 
 nativeTest('an early setup failure attaches the native product page before closing it', async () => {
   const original = Error('Early setup failed');

@@ -12,10 +12,12 @@ test('RG-0177 Скопировать приглашение через это м
     const ui = accessPanel(panel);
     const url = await fullAddress(ui.url);
     await withLocalEditor(page, async local => {
-      await ui.address.click();
-      await test.step('1. Выбрать «Скопировать приглашение».', () => ui.action('copy-invitation').click());
+      const paste = await local.copyFresh(async () => {
+        await ui.address.click();
+        await test.step('1. Выбрать «Скопировать приглашение».', () => ui.action('copy-invitation').click());
+      });
       await test.step('2. Вставить результат в редактор.', async () => {
-        const pasted = await local.paste();
+        const pasted = await paste();
         // Ожидание 1: После шага 2 в тексте приглашения есть название группы и тот же полный адрес.
         expect(pasted).toContain(f.name);
         expect((pasted.match(/https?:\/\/[^\s<>"]+/gu) ?? []).some(token => token === url)).toBe(true);

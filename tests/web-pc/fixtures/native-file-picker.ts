@@ -1,4 +1,4 @@
-import { chromium, firefox, webkit, expect, type Browser, type BrowserServer, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { chromium, firefox, webkit, expect, type Browser, type BrowserServer, type ElementHandle, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -7,14 +7,62 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
-import { BEFORE_CLEANUP_SCREENSHOT } from '../../../automation/runner/test-cleanup';
+import { inspect, promisify } from 'node:util';
+import { BEFORE_CLEANUP_SCREENSHOT, CLEANUP_FAILURE } from '../../../automation/runner/test-cleanup';
 import { beginNativeBrowserObservation, bindNativeBrowser } from '../../../automation/runner/attempt-browser-evidence';
 import { browserProfile, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from '../../../automation/runner/browsers';
+import { redact } from '../../../automation/runner/env';
 import { gtkController } from './group-details/gtk-avatar-controller';
 
 const command = promisify(execFile);
 export type NativeAction = (name: 'visible' | 'folder' | 'first' | 'last' | 'open' | 'cancel' | 'dismiss') => Promise<string>;
+
+export type NativePickerOptions = {
+  source?: Page;
+  baseURL?: string;
+  browserId: BrowserId;
+  testInfo?: Pick<TestInfo, 'attach' | 'attachments'>;
+};
+
+type CleanupStep = readonly [label: string, run: (bodyFailed: boolean) => unknown];
+
+async function reportCleanupFailure(testInfo: NativePickerOptions['testInfo'],
+  label: string, error: unknown, only: boolean) {
+  let message = `${label}: не удалось прочитать сообщение`;
+  try {
+    const raw = error instanceof Error && error.message
+      ? error.message
+      : inspect(error, { depth: 1, customInspect: false, maxStringLength: 400 });
+    message = redact(`${label}: ${raw}`).slice(0, 2_000);
+    if (testInfo) {
+      await testInfo.attach(CLEANUP_FAILURE, { body: JSON.stringify({ message, only }), contentType: 'application/json' });
+      return;
+    }
+  } catch { /* The warning below also covers an attachment failure. */ }
+  try { console.warn(`Ошибка очистки (детали не прикреплены к результату Playwright): ${message}`); }
+  catch { /* A diagnostic sink must not change the failure or stop later reports. */ }
+}
+
+export async function withNativeCleanup<T>({ testInfo, cleanup }: {
+  testInfo?: NativePickerOptions['testInfo'];
+  cleanup: readonly CleanupStep[];
+}, body: () => T | Promise<T>): Promise<T> {
+  let bodyFailed = false;
+  try {
+    return await body();
+  } catch (error) {
+    bodyFailed = true;
+    throw error;
+  } finally {
+    const failures: { label: string; error: unknown }[] = [];
+    for (const [label, run] of cleanup) {
+      try { await run(bodyFailed); }
+      catch (error) { failures.push({ label, error }); }
+    }
+    for (const { label, error } of failures) await reportCleanupFailure(testInfo, label, error, !bodyFailed);
+    if (!bodyFailed && failures.length) throw failures[0].error;
+  }
+}
 
 async function bounded<T>(work: Promise<T>, millis: number, reason: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -26,7 +74,8 @@ async function bounded<T>(work: Promise<T>, millis: number, reason: string) {
 }
 
 export async function withNativeFileBrowser(browserId: BrowserId,
-  body: (browser: Browser, native: NativeAction, files: string) => Promise<void>, source?: Page) {
+  body: (browser: Browser, native: NativeAction, files: string) => Promise<void>, source?: Page,
+  testInfo?: NativePickerOptions['testInfo']) {
   const observation = beginNativeBrowserObservation();
   if (process.platform !== 'linux') throw Error(`Нативный выбор файла (${browserId}) требует Linux Runner с GTK/X11.`);
   const profile = browserProfile(browserId, {
@@ -50,11 +99,32 @@ export async function withNativeFileBrowser(browserId: BrowserId,
   void interrupted.catch(() => {}); // A pre-closed source can abort before the first awaited stage.
   const setupMillis = 30_000;
   const setupDeadline = setTimeout(() => abort.abort(Error('Истекло время подготовки нативного браузера.')), setupMillis);
-  source?.on('close', sourceClosed);
-  if (source?.isClosed()) sourceClosed();
   let serverBrowser: BrowserServer | undefined;
   let stop: (() => Promise<void>) | undefined;
-  try {
+  let aborted = false;
+  return withNativeCleanup({ testInfo, cleanup: [
+    ['Снять наблюдение за исходной страницей', () => {
+      clearTimeout(setupDeadline);
+      try { source?.off('close', sourceClosed); }
+      finally { aborted = abort.signal.aborted; }
+    }],
+    // On abort, release Xvfb/DBus even when a launch or connection has not returned.
+    ['Остановить Xvfb/DBus', () => aborted ? stop?.() : undefined],
+    ['Завершить нативный браузер', async () => {
+      if (!serverBrowser) return;
+      if (aborted) await serverBrowser.kill();
+      else {
+        try { await bounded(serverBrowser.close(), 5_000, 'Browser shutdown'); }
+        catch { await serverBrowser.kill(); }
+      }
+    }],
+    ['Остановить Xvfb/DBus', () => !aborted ? stop?.() : undefined],
+    ['Удалить временное окружение нативного браузера', () => rm(dir, { recursive: true, force: true })],
+  ] }, run);
+
+  async function run() {
+    source?.on('close', sourceClosed);
+    if (source?.isClosed()) sourceClosed();
     abort.signal.throwIfAborted();
     const gtkConfig = join(env.XDG_CONFIG_HOME, 'gtk-3.0');
     await Promise.all([mkdir(env.HOME), mkdir(files), mkdir(gtkConfig, { recursive: true })]);
@@ -89,9 +159,10 @@ export async function withNativeFileBrowser(browserId: BrowserId,
       throw Error('Private Xvfb process group did not exit.');
     };
     const lines = createInterface({ input: server.stdout });
-    const line = await bounded(Promise.race([once(lines, 'line').then(([value]) => value), interrupted, closed.then(() => {
-      throw Error('Не удалось открыть отдельный Xvfb.');
-    })]), 8000, 'Private Xvfb setup timed out.').finally(() => lines.close());
+    const line = await withNativeCleanup({ testInfo, cleanup: [['Закрыть поток готовности Xvfb', () => lines.close()]] }, () =>
+      bounded(Promise.race([once(lines, 'line').then(([value]) => value), interrupted, closed.then(() => {
+        throw Error('Не удалось открыть отдельный Xvfb.');
+      })]), 8000, 'Private Xvfb setup timed out.'));
     abort.signal.throwIfAborted();
     const [display, auth, bus] = String(line).split('|');
     if (!/^:\d+$/.test(display) || !auth || !bus) throw Error('Не получено изолированное окружение GTK.');
@@ -103,8 +174,10 @@ export async function withNativeFileBrowser(browserId: BrowserId,
     }).then(async server => {
       // launchServer has no AbortSignal. A handle delivered after cancellation still belongs to this attempt.
       if (abort.signal.aborted) {
-        try { await server.kill(); } finally { await rm(dir, { recursive: true, force: true }); }
-        throw abort.signal.reason;
+        return withNativeCleanup({ testInfo, cleanup: [
+          ['Завершить браузер, запустившийся после отмены', () => server.kill()],
+          ['Удалить временное окружение позднего браузера', () => rm(dir, { recursive: true, force: true })],
+        ] }, () => { throw abort.signal.reason; });
       }
       serverBrowser = server;
       return server;
@@ -129,35 +202,15 @@ export async function withNativeFileBrowser(browserId: BrowserId,
     };
     abort.signal.throwIfAborted();
     await Promise.race([body(browser, native, files), interrupted]);
-  } finally {
-    clearTimeout(setupDeadline);
-    source?.off('close', sourceClosed);
-    try {
-      if (abort.signal.aborted) {
-        // Release Xvfb/DBus even when a launch or connection has not returned.
-        try { await stop?.(); } finally { await serverBrowser?.kill(); }
-      } else {
-        try {
-          if (serverBrowser) {
-            try { await bounded(serverBrowser.close(), 5_000, 'Browser shutdown'); }
-            catch { await serverBrowser.kill(); }
-          }
-        } finally { await stop?.(); }
-      }
-    } finally { await rm(dir, { recursive: true, force: true }); }
   }
 }
 
-export type NativePickerOptions = {
-  source?: Page;
-  baseURL?: string;
-  browserId: BrowserId;
-  testInfo?: Pick<TestInfo, 'attach' | 'attachments'>;
-};
-
-async function captureBeforeCleanup(page: Page, testInfo?: NativePickerOptions['testInfo']) {
-  if (!testInfo || testInfo.attachments.some(({ name }) => name === BEFORE_CLEANUP_SCREENSHOT)) return;
+async function captureBeforeCleanup(getPage: () => Page | undefined, testInfo?: NativePickerOptions['testInfo']) {
+  if (!testInfo) return;
   try {
+    if (testInfo.attachments.some(({ name }) => name === BEFORE_CLEANUP_SCREENSHOT)) return;
+    const page = getPage();
+    if (!page) return;
     // A fresh headed page can have no capture surface until the first frame has been painted.
     await bounded(page.evaluate(() => new Promise<void>(resolve => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
@@ -173,27 +226,26 @@ export async function withNativePage(browser: Browser, { source, baseURL, testIn
   body: (page: Page) => Promise<void>) {
   const context = await browser.newContext({ storageState: await source?.context().storageState(), baseURL, locale: 'ru-RU' });
   let page: Page | undefined;
-  try {
+  await withNativeCleanup({ testInfo, cleanup: [
+    ['Снять страницу перед закрытием контекста', failed => failed && captureBeforeCleanup(() => page, testInfo)],
+    ['Закрыть контекст нативной страницы', () => context.close()],
+  ] }, async () => {
     page = await context.newPage();
     await body(page);
-  } catch (error) {
-    if (page) await captureBeforeCleanup(page, testInfo);
-    throw error;
-  } finally { await context.close(); }
+  });
 }
 
 export async function withNativeFilePicker(options: NativePickerOptions,
   body: (page: Page, picker: ReturnType<typeof nativePicker>) => Promise<void>) {
   await withNativeFileBrowser(options.browserId, (browser, native) =>
-    withNativePage(browser, options, page => body(page, nativePicker(native, options.testInfo))), options.source);
+    withNativePage(browser, options, page => body(page, nativePicker(native, options.testInfo))), options.source, options.testInfo);
 }
 
 type Trigger = Locator | { trigger: Locator; input: Locator };
 
-async function watchActivation(trigger: Locator, input?: Locator) {
-  const expected = await input?.elementHandle();
-  try {
-    return await trigger.evaluateHandle((command, expected) => {
+function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement | SVGElement>) {
+  return trigger.evaluateHandle(
+    (command, expected) => {
       // menuOptionIn locates the exact text inside one actionable attachment menu item.
       const menuItem = command.closest('[data-testid="context-menu-item"]');
       const proto = HTMLInputElement.prototype;
@@ -282,29 +334,40 @@ async function watchActivation(trigger: Locator, input?: Locator) {
         },
       };
     }, expected ?? null);
-  } finally { await expected?.dispose(); }
 }
 
 type NativeDialog = { role: 'GtkFileChooserDialog'; title: string; multiple: boolean };
 type ActivationWatch = Awaited<ReturnType<typeof watchActivation>>;
 
 export async function withOpenedNativeDialog<T>(native: NativeAction, action: Trigger,
-  body: (dialog: NativeDialog, observed: ActivationWatch) => Promise<T>, testInfo?: NativePickerOptions['testInfo']) {
+  body: (dialog: NativeDialog, observed: ActivationWatch) => Promise<T>, testInfo?: NativePickerOptions['testInfo'],
+  onClickStart?: () => void) {
   const trigger = 'trigger' in action ? action.trigger : action;
-  const observed = await watchActivation(trigger, 'trigger' in action ? action.input : undefined);
-  try {
+  const input = 'trigger' in action ? action.input : undefined;
+  let observed: ActivationWatch | undefined;
+  let clickStarted = false;
+  return withNativeCleanup({ testInfo, cleanup: [
+    ['Снять страницу перед закрытием диалога', failed => failed && clickStarted && captureBeforeCleanup(() => trigger.page(), testInfo)],
+    ['Закрыть системный диалог', failed => failed && clickStarted && native('dismiss')],
+    ['Остановить наблюдение за полем выбора файла', () => observed?.evaluate(watch => watch.stop())],
+    ['Освободить наблюдатель поля выбора файла', () => observed?.dispose()],
+  ] }, async () => {
+    const expected = await input?.elementHandle();
+    const watch = await withNativeCleanup({ testInfo, cleanup: [
+      ['Освободить ссылку на ожидаемое поле выбора файла', () => expected?.dispose()],
+    ] }, async () => {
+      observed = await watchActivation(trigger, expected);
+      return observed;
+    });
+    // A click can reject after it has already opened the dialog.
+    onClickStart?.();
+    clickStarted = true;
     await trigger.click();
     const title = await native('visible');
-    const state = await observed.evaluate(watch => watch.result());
+    const state = await watch.evaluate(observer => observer.result());
     if (!state.activated || state.ambiguous) throw Error('Не подтверждено точное поле выбора файла.');
-    return await body({ role: 'GtkFileChooserDialog', title, multiple: state.multiple === true }, observed);
-  } catch (error) {
-    await captureBeforeCleanup(trigger.page(), testInfo);
-    await native('dismiss');
-    throw error;
-  } finally {
-    try { await observed.evaluate(watch => watch.stop()); } finally { await observed.dispose(); }
-  }
+    return body({ role: 'GtkFileChooserDialog', title, multiple: state.multiple === true }, watch);
+  });
 }
 
 export function nativePicker(native: NativeAction, testInfo?: NativePickerOptions['testInfo']) {

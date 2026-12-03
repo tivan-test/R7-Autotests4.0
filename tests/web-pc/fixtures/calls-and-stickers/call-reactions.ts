@@ -48,7 +48,7 @@ export async function observeCallReactionAttempt(senderCall: Locator, recipientC
       await senderCall.page().mouse.click(control.x, control.y);
       if (control.keyboard) {
         await action.press('Enter');
-        await senderCall.page().keyboard.press('Space');
+        await action.press('Space');
       }
     }
     // The watchers record even a panel or reaction that disappears during this observation.

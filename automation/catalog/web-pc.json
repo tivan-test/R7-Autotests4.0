@@ -1099,7 +1099,7 @@
       "id": "SM-0099",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0099-add-third-member.spec.ts",
-      "sourceSha256": "6ece6b70facbc3e28571e87b1d75346e1d1b5de56cbd50cdbea7759a96443d50",
+      "sourceSha256": "973aade798e2ae7e2d68d5383cb9cff7848d6a39cd0ccef3ae440290904db00b",
       "sourceUuid": "a9739273-ce5b-4bc3-9def-8b38be7eb4fb",
       "registryRowId": "af720ca3-1da8-48a3-86a1-a6b8ba739f44"
     },

@@ -119,17 +119,51 @@ export async function prepareMedia(f: Meeting) {
   await f.first.setGrid(true);
   const tileId = await f.first.visiblePeerTileId();
   await expect.poll(() => f.first.tileVisible(tileId)).toBe(true);
-  await expect.poll(() => remoteVideo(f.first.grid, tileId), {
-    message: 'П1 получил активное видео П2 до отключения устройств',
-  }).toBe(true);
+  const samples: { elapsedMs: number; state: RemoteVideoState }[] = [];
+  const started = Date.now();
+  try {
+    await expect.poll(() => remoteVideo(f.first.grid, tileId, state => {
+      if (samples.length < 20) samples.push({ elapsedMs: Date.now() - started, state });
+    }), { message: 'П1 получил активное видео П2 до отключения устройств' }).toBe(true);
+  } catch (error) {
+    try { await test.info().attach('remote-video-state', {
+      contentType: 'application/json', body: JSON.stringify({ samples }),
+    }); } catch { /* Preserve the original product failure if evidence cannot be saved. */ }
+    throw error;
+  }
   return tileId;
 }
 
-export function remoteVideo(grid: Call['grid'], id: string) {
-  return grid.evaluate((grid, id) => {
+type RemoteVideoState = {
+  tileMatched: boolean;
+  videos: { primary: boolean; width: number; height: number; readyState: number; paused: boolean;
+    visible: boolean; currentTime: number; totalVideoFrames: number | null; droppedVideoFrames: number | null;
+    state: string; tracks: { live: boolean; enabled: boolean; muted: boolean }[] }[];
+} | { unavailable: true };
+
+export async function remoteVideo(grid: Call['grid'], id: string, observe?: (state: RemoteVideoState) => void) {
+  const result = await grid.evaluate((grid, { id, collect }): { active: boolean; diagnostic?: RemoteVideoState } => {
     const tile = document.getElementById(id);
-    if (!tile || !grid.contains(tile)) return false;
-    return [...tile.querySelectorAll('video')].some(video => video.id.endsWith('-video') && video.videoWidth > 0 &&
+    const tileMatched = !!tile && grid.contains(tile);
+    const videos = tileMatched ? [...tile!.querySelectorAll('video')] : [];
+    const active = videos.some(video => video.id.endsWith('-video') && video.videoWidth > 0 &&
       video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !video.paused && video.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-  }, id);
+    if (!collect) return { active };
+    try {
+      return { active, diagnostic: { tileMatched, videos: videos.map(video => {
+        const quality = video.getVideoPlaybackQuality?.();
+        return { primary: video.id.endsWith('-video'), width: video.videoWidth, height: video.videoHeight,
+          readyState: video.readyState, paused: video.paused,
+          visible: video.checkVisibility({ visibilityProperty: true, opacityProperty: true }), currentTime: video.currentTime,
+          totalVideoFrames: quality?.totalVideoFrames ?? null, droppedVideoFrames: quality?.droppedVideoFrames ?? null,
+          state: ['play', 'stop'].includes(video.dataset.state ?? '') ? video.dataset.state! : 'other',
+          tracks: video.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks().map(track => ({
+            live: track.readyState === 'live', enabled: track.enabled, muted: track.muted,
+          })) : [],
+        };
+      }) } };
+    } catch { return { active, diagnostic: { unavailable: true } }; }
+  }, { id, collect: !!observe });
+  if (result.diagnostic) observe?.(result.diagnostic);
+  return result.active;
 }

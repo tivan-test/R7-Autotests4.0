@@ -299,7 +299,7 @@
       "id": "SM-0059",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0059-attachment-map.spec.ts",
-      "sourceSha256": "277297ae1bd6298942d8536e13bf92336a4328f6368c036d41ed350cd60c57d7",
+      "sourceSha256": "b815a3fa7a8664d1a5bddc1b9a35955d422be4c03bd919af20daad754954c88e",
       "sourceUuid": "9429dded-7a35-466f-96ac-f5d3f31ac640",
       "registryRowId": "649cbe39-11eb-4afb-adf4-1bd5b5a9b705"
     },
@@ -395,7 +395,7 @@
       "id": "SM-0071",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0071-cancel-map.spec.ts",
-      "sourceSha256": "d3c200519cb3853d1806276500f41d68864c1d952a37972dca5caaa5baa0e348",
+      "sourceSha256": "d27fd132d78239d2a5dd89e271f0f09518c144f493123588968eaf70a154769b",
       "sourceUuid": "5ea33566-e7d8-4166-bb32-011c250d0e7c",
       "registryRowId": "43a324c1-c7b8-4a9e-b144-88318495dfbc"
     },

@@ -26,6 +26,8 @@ test('SM-0059 Открыть карту из меню скрепки', {
 }, async ({ page }, testInfo) => {
   const chat = await test.step('Предусловие. Открыть личный чат П1 с П2 и проверить пустое поле.', () =>
     openPeerChat(page));
+  await page.context().setGeolocation({ latitude: 55.751244, longitude: 37.618423 });
+  await page.context().grantPermissions(['geolocation'], { origin: new URL(page.url()).origin });
   const modal = page.getByTestId('modal').filter({ has: page.getByTestId('cancel-location-button') }).filter({ has: page.getByTestId('send-location-button') });
   const map = modal.getByTestId('location-select-map');
   const cancel = modal.getByRole('button', { name: /^отменить$/i });

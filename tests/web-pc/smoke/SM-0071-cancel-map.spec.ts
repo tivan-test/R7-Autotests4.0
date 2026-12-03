@@ -32,6 +32,8 @@ test('SM-0071 Отменить выбор точки без перемещени
   const { chat, before: original } = await openPeerChatAtLatest(page, new URL(baseURL).origin);
   await expect.poll(socket.live).toBe(true);
   const initialSent=socket.sent();
+  await page.context().setGeolocation({ latitude: 55.751244, longitude: 37.618423 });
+  await page.context().grantPermissions(['geolocation'], { origin: new URL(page.url()).origin });
   expect(original.length, 'Последнее сообщение известно до открытия карты').toBeGreaterThan(0);
   const modal = page.getByTestId('modal').filter({ has: page.getByTestId('cancel-location-button') }).filter({ has: page.getByTestId('send-location-button') });
   const map = modal.getByTestId('location-select-map');

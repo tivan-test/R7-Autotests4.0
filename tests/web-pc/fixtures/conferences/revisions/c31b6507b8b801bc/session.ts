@@ -136,26 +136,90 @@ export async function prepareMedia(f: Meeting) {
     }); } catch { /* Preserve the original product failure if evidence cannot be saved. */ }
     throw error;
   }
+  const confirmedFrames = [...samples].reverse().find(sample => sample.state.frameProof);
+  if (confirmedFrames) {
+    try { await test.info().attach('remote-video-frames', {
+      contentType: 'application/json', body: JSON.stringify(confirmedFrames),
+    }); } catch { /* Optional evidence cannot change the confirmed product assertion. */ }
+  }
   return tileId;
 }
 
-type RemoteVideoState = {
+type FrameProof = { firstFrames: number; lastFrames: number; firstMediaTime: number; lastMediaTime: number };
+type RemoteVideoState = ({
   tileMatched: boolean;
   videos: { primary: boolean; width: number; height: number; readyState: number; paused: boolean;
     visible: boolean; currentTime: number; totalVideoFrames: number | null; droppedVideoFrames: number | null;
     state: string; tracks: { live: boolean; enabled: boolean; muted: boolean }[] }[];
-} | { unavailable: true };
+} | { unavailable: true }) & { frameProof?: FrameProof; frameError?: string };
 
 export async function remoteVideo(grid: Call['grid'], id: string, observe?: (state: RemoteVideoState) => void) {
-  const result = await grid.evaluate((grid, { id, collect }): { active: boolean; diagnostic?: RemoteVideoState } => {
+  const result = await grid.evaluate(async (grid, { id, collect }): Promise<{
+    active: boolean; diagnostic?: RemoteVideoState; error?: string;
+  }> => {
     const tile = document.getElementById(id);
     const tileMatched = !!tile && grid.contains(tile);
     const videos = tileMatched ? [...tile!.querySelectorAll('video')] : [];
-    const active = videos.some(video => video.id.endsWith('-video') && video.videoWidth > 0 &&
+    let active = videos.some(video => video.id.endsWith('-video') && video.videoWidth > 0 &&
       video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !video.paused && video.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-    if (!collect) return { active };
+    let frameProof: FrameProof | undefined, frameError: string | undefined;
+    if (!active) {
+      const video = videos.find(video => video.id.endsWith('-video') && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+        !video.paused && video.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+      if (video) {
+        // WebKit can paint a late-added RTC camera track while both reported dimensions stay zero.
+        // Require two fresh native presentation callbacks; a frozen visible frame is not proof of camera-off.
+        const outcome = await new Promise<{ active: boolean; proof?: FrameProof; error?: string }>(resolve => {
+          let callback: number | undefined, done = false;
+          const finish = (value: { active: boolean; proof?: FrameProof; error?: string }) => {
+            if (done) return;
+            done = true;
+            window.clearTimeout(timer);
+            try { if (callback !== undefined) video.cancelVideoFrameCallback(callback); }
+            catch { /* The observation is already finished; preserve its result. */ }
+            resolve(value);
+          };
+          const timer = window.setTimeout(() => finish({ active: false, error: 'Visible video did not present two fresh frames' }), 1000);
+          const stream = video.srcObject;
+          if (!(stream instanceof MediaStream)) {
+            finish({ active: false, error: 'Visible video stream could not be verified' }); return;
+          }
+          const tracks = stream.getVideoTracks();
+          const track = tracks[0];
+          if (typeof video.requestVideoFrameCallback !== 'function' || tracks.length !== 1 ||
+            track.readyState !== 'live' || !track.enabled || track.muted) {
+            finish({ active: false, error: 'Visible video stream could not be verified' });
+            return;
+          }
+          let first: { frames: number; time: number } | undefined;
+          const frame = (_now: number, metadata: VideoFrameCallbackMetadata) => {
+            try {
+              if (!video.isConnected || document.getElementById(id) !== tile || !video.id.endsWith('-video') ||
+                !grid.contains(tile) || !tile!.contains(video) || video.paused ||
+                video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+                !video.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+                finish({ active: false, error: 'Observed video changed; rescan the current tile' }); return;
+              }
+              if (video.srcObject !== stream || stream.getVideoTracks().length !== 1 || stream.getVideoTracks()[0] !== track ||
+                track.readyState !== 'live' || !track.enabled || track.muted) {
+                finish({ active: false, error: 'Visible video stream changed during frame observation' }); return;
+              }
+              if (first && metadata.presentedFrames > first.frames && metadata.mediaTime > first.time) {
+                finish({ active: true, proof: { firstFrames: first.frames, lastFrames: metadata.presentedFrames,
+                  firstMediaTime: first.time, lastMediaTime: metadata.mediaTime } }); return;
+              }
+              first ??= { frames: metadata.presentedFrames, time: metadata.mediaTime };
+              callback = video.requestVideoFrameCallback(frame);
+            } catch { finish({ active: false, error: 'Native video frame observation unavailable' }); }
+          };
+          callback = video.requestVideoFrameCallback(frame);
+        });
+        active = outcome.active; frameProof = outcome.proof; frameError = outcome.error;
+      }
+    }
+    if (!collect) return { active, error: frameError };
     try {
-      return { active, diagnostic: { tileMatched, videos: videos.map(video => {
+      return { active, error: frameError, diagnostic: { tileMatched, frameProof, frameError, videos: videos.map(video => {
         const quality = video.getVideoPlaybackQuality?.();
         return { primary: video.id.endsWith('-video'), width: video.videoWidth, height: video.videoHeight,
           readyState: video.readyState, paused: video.paused,
@@ -167,8 +231,11 @@ export async function remoteVideo(grid: Call['grid'], id: string, observe?: (sta
           })) : [],
         };
       }) } };
-    } catch { return { active, diagnostic: { unavailable: true } }; }
+    } catch { return { active, error: frameError, diagnostic: { unavailable: true, frameProof, frameError } }; }
   }, { id, collect: !!observe });
   if (result.diagnostic) observe?.(result.diagnostic);
+  // expect.poll retries an indeterminate value, but an exception would end the original wait early.
+  // Neither .toBe(true) nor .toBe(false) may accept missing frame evidence.
+  if (result.error) return undefined;
   return result.active;
 }

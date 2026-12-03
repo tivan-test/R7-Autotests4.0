@@ -298,6 +298,7 @@ export async function connectGroup(first: Page, second: Page, name: string) {
     await Promise.all([first, second].map(async (actor, index) => {
       for (const [tab, page] of actor.context().pages().entries()) {
         try {
+          // Техдолг: #callingview; проверен: уникален и работает; нужен testid панели звонка для диагностики до очистки.
           const panels = await page.locator('#callingview').evaluateAll((nodes, group) => nodes.map(node => ({
             visible: node.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
             groupTextPresent: node.textContent?.includes(group) ?? false,

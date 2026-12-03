@@ -17,6 +17,7 @@ import { referenceLinks } from '../runner/safe-export';
 import { observedAttemptKey, type BrowserResultV2, type RunResultV2 } from '../runner/saved-run-result';
 import { setupProjectName } from '../runner/selection';
 import { assertCampaignEnabled } from './creation-pause';
+import { prepareAgentReportName, savedAgentReportName, type AgentReportNaming } from './report-name';
 import { authors, CampaignJuxt, field, fields } from './juxt';
 import { bindCatalog, fullSha, hash, inspectFile, json, publishedFile, pushSavedSha, readCampaignSavedResult, readEvidence, remoteRef, type RunEvidence } from './evidence';
 import { reserveTestId } from './reservations';
@@ -38,7 +39,7 @@ type Item = { sourceUuid: string; initialRevision?: string; sourceRevision: stri
 type ReviewRow = {sourceUuid: string; sourceRevision: string; fileSha256?: string; disposition: 'automated'|'product-failure'|'blocked'};
 type Review = { campaignId: string; waveId: number; model: string; testedSha: string | null; specification: string; quality: string; rows: ReviewRow[] };
 type Push = Op & {sha:string; ref:typeof remoteRef; reviewDigest?:string; remoteTip?:string; reason?:string};
-type Wave = { waveId: number; pushes?:Push[]; rows: Item[]; runs: RunEvidence[]; closeRequested?: boolean; currentClose?: true; review?: string; reviewDigest?: string;
+type Wave = AgentReportNaming & { waveId: number; pushes?:Push[]; rows: Item[]; runs: RunEvidence[]; closeRequested?: boolean; currentClose?: true; review?: string; reviewDigest?: string;
   solVerdict?: Review; remoteRef: string; testedSha?: string; proof?: string; proofs?: Record<string,string>; proofReviews?: Record<string,string>; agent?: Op; agentBody?: string; agentDocId?: number; reason?: string };
 type Ledger = { version: 1; campaignId: string; baselineSha256: string; waves: Wave[];
   gitAccess?: {at:string; cause:string; denied:boolean}; access?: { service: 'Juxt'; at: string; cause: string; denied: boolean } };
@@ -215,7 +216,7 @@ export async function coordinate(ctx: Context, req: Request) {
     if (req.action === 'open' && !wave) {
       const plan = queue.waves[(req.wave ?? 0)-1];
       if (!plan) throw Error('Нет такой волны.');
-      wave = { waveId:plan.waveId, remoteRef, runs:[], rows:plan.sourceUuids.map(uuid=>({ sourceUuid:uuid,
+      wave = { waveId:plan.waveId, startedAt:new Date().toISOString(), remoteRef, runs:[], rows:plan.sourceUuids.map(uuid=>({ sourceUuid:uuid,
         sourceRevision:baseline.sources.find(s=>s.sourceUuid===uuid)!.sourceRevision, open:operation() })) };
       ledger.waves.push(wave); save();
     }
@@ -463,12 +464,14 @@ async function adoptRevision(c: Work,w: Wave,r: Item,revision: string) {
   if (r.kind && requested!=='auto' && requested!==r.kind) throw Error('Изменён вид теста, требуется сверка сохранённого резерва.');
   (r.history ??=[]).push({sourceRevision:r.sourceRevision,registryUuid:r.registryUuid,testId:r.testId,testedSha:r.testedSha,
     status:r.status,open:{...r.open},claim:r.claim,registration:r.registration,terminal:r.terminal,runDocId:r.runDocId,agentDocId:w.agentDocId,
-    agentOperation:w.agent?.id,review:w.solVerdict,previousFields:r.registeredFields,previousGit:r.gitUrl});
+    agentOperation:w.agent?.id,agentName:w.agentName,review:w.solVerdict,previousFields:r.registeredFields,previousGit:r.gitUrl});
   r.initialRevision ??= r.sourceRevision; r.sourceRevision=revision; r.claim=operation(); r.claimFrom=status || undefined;
   r.terminal=undefined; r.registration=undefined; r.fileSha256=undefined; r.priorRuns=w.runs.map(x=>x.operationId);
   r.agentDocId=undefined; r.runDocId=undefined; r.operationId=undefined; r.testedSha=undefined; r.recheckRevision=undefined; r.compensation=undefined;
   w.closeRequested=false; w.currentClose=undefined; w.solVerdict=undefined; w.review=undefined; w.reviewDigest=undefined; w.testedSha=undefined;
+  if (w.agentDocId) w.startedAt=new Date().toISOString();
   w.agentDocId=undefined; w.agent=undefined; w.agentBody=undefined; w.reason=undefined;
+  w.agentName=undefined; w.agentFinishedAt=undefined;
   c.save();
 }
 async function advanceSource(c: Work, w: Wave, r: Item, action: Request['action']) {
@@ -1044,7 +1047,7 @@ async function closeWave(c: Work,w: Wave,problems: string[]) {
     }
     catch(error) { defer(r,error); }
   }
-  const name='Автоматизация · '+c.ctx.campaignId+' · волна '+w.waveId;
+  let name=savedAgentReportName(c.ctx.campaignId,w);
   w.agent ??= operation(); c.save();
   const rowLine=(r:Item,outcome:string)=>'- '+r.sourceUuid+' · '+r.sourceRevision.slice(0,16)+' · '+(r.file ?? 'без файла')+' · '+outcome+
     (r.gitUrl?' · '+r.gitUrl:'');
@@ -1069,6 +1072,11 @@ async function closeWave(c: Work,w: Wave,problems: string[]) {
       }
       catch(error) { decisions.delete(r.sourceUuid); defer(r,error); }
     }
+    // Record the actual completed preparation once, before the document can be created.
+    // A sent (including lost-response) operation never receives a new title on retry.
+    if (!decisions.size || decisions.size+conflicts.size!==w.rows.length) throw Error('Для итогового журнала требуются исходы всех UUID волны.');
+    prepareAgentReportName(w,new Date().toISOString());
+    name=savedAgentReportName(c.ctx.campaignId,w);
     body=reportBody();
     w.agentBody=body; w.agent.sent=true; c.save();
     try { w.agentDocId=await client.createAgent(name,body); c.save(); }
@@ -1123,7 +1131,7 @@ async function auditWave(c: Work,w: Wave) {
         throw Error('Итог расходится с доказательствами '+row.sourceUuid);
     }
   }
-  if (w.agentDocId && (!w.agent || !w.agentBody || await client.findAgent('Автоматизация · '+c.ctx.campaignId+' · волна '+w.waveId,w.agent.id,w.agentBody)!==w.agentDocId)) throw Error('Расходится документ агента волны '+w.waveId);
+  if (w.agentDocId && (!w.agent || !w.agentBody || await client.findAgent(savedAgentReportName(c.ctx.campaignId,w),w.agent.id,w.agentBody)!==w.agentDocId)) throw Error('Расходится документ агента волны '+w.waveId);
   for (const run of w.runs) {
     const info=execution(c.ctx.root,w,run);
     const { result,dir }=info;

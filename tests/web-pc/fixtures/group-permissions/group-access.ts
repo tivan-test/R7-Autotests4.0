@@ -11,6 +11,9 @@ export async function withThree(browser: Browser, owner: Page, body: (second: Pa
   await withPair(browser, owner, async second => {
     const ctx = await participant(browser, 3, { browserId });
     try {
+      // Match the other roles: a missing guest action must leave time for owned-group cleanup.
+      ctx.setDefaultTimeout(10_000);
+      ctx.setDefaultNavigationTimeout(20_000);
       const third = await ctx.newPage();
       await third.goto('/contacts');
       await third.getByTestId('header-profile-avatar').click();

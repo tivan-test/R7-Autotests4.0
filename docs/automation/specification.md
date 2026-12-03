@@ -1,5 +1,7 @@
 # R7 4.0: кроссбраузерные web-pc автотесты
 
+> Согласованная спецификация перенесена сюда 03.12.2026 из `docs/superpowers/specs/` без изменения требований. Уточнение от 02.12.2026 ниже имеет приоритет над прежними правилами и примерами. Разделы 1–11 сохраняют исходный проект от 30.11.2026; они не описывают текущее покрытие. Действующие команды: [START](../../START.md). Подтверждённое выполнение: [принятая выборка](results/engine-runner-acceptance.md).
+
 ## Уточнение пользователя — 02.12.2026: серверные проверки через движки
 
 Это актуальное решение заменяет прежнее требование запускать установленные
@@ -40,7 +42,7 @@ Only the 36 confirmed product pairs from operation 08e48a4d-ad46-4804-bc1c-c5e74
 
 **Согласованное решение:** TypeScript + Playwright; общие сценарии для Chrome, Edge, Firefox и WebKit; отдельное исследование Яндекс Браузера; Selenium только при последующем подтверждении необходимости настоящего Safari. Предыдущий черновик `outputs/r7-cross-browser-design.md` с обязательным смешанным стеком заменён этим документом.
 
-План: [2026-11-30-r7-cross-browser.md](../plans/2026-11-30-r7-cross-browser.md). Состояние и передача работы: [2026-11-30-r7-cross-browser-handoff.md](../progress/2026-11-30-r7-cross-browser-handoff.md).
+План: [2026-11-30-r7-cross-browser.md](https://github.com/tivan-test/R7-Autotests4.0/blob/2b19ae4218ed616a934268f5343e10e775e89848/docs/superpowers/plans/2026-11-30-r7-cross-browser.md). Состояние и передача работы: [2026-11-30-r7-cross-browser-handoff.md](https://github.com/tivan-test/R7-Autotests4.0/blob/2b19ae4218ed616a934268f5343e10e775e89848/docs/superpowers/progress/2026-11-30-r7-cross-browser-handoff.md).
 
 ## 1. Что требуется получить
 
@@ -63,7 +65,7 @@ Only the 36 confirmed product pairs from operation 08e48a4d-ad46-4804-bc1c-c5e74
 
 ## 2. Проверенный исходный контекст
 
-Исходники прочитаны через авторизованный Chrome из [tivan-test/R7-Autotests4.0](https://github.com/tivan-test/R7-Autotests4.0/tree/coverage/web-pc-campaign). Ветка: `coverage/web-pc-campaign`. Наблюдавшийся HEAD: `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247`. Это основание документа, а не требование откатить более новую ветку. Перед реализацией сравнить актуальный HEAD и изменения.
+Исходники прочитаны через авторизованный Chrome из [tivan-test/R7-Autotests4.0](https://github.com/tivan-test/R7-Autotests4.0/tree/8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247). Ветка: `coverage/web-pc-campaign`. Наблюдавшийся HEAD: `8f5d0f6c3a1b123e6b0fbd14973b845ea20bc247`. Это основание документа, а не требование откатить более новую ветку. Перед реализацией сравнить актуальный HEAD и изменения.
 
 При подготовке этой спецификации пакет документов находился отдельно от checkout. Документы перенесены в рабочий checkout; его абсолютный путь, текущая ветка и состояние записаны в handoff. Приведённые ниже наблюдения описывают исходную редакцию, а не текущую реализацию.
 

@@ -1099,7 +1099,7 @@
       "id": "SM-0099",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0099-add-third-member.spec.ts",
-      "sourceSha256": "973aade798e2ae7e2d68d5383cb9cff7848d6a39cd0ccef3ae440290904db00b",
+      "sourceSha256": "ff3aaab122e00721ec80985c76080262a709b3329f4181e7316737a4e963e3d7",
       "sourceUuid": "a9739273-ce5b-4bc3-9def-8b38be7eb4fb",
       "registryRowId": "af720ca3-1da8-48a3-86a1-a6b8ba739f44"
     },
@@ -1707,7 +1707,7 @@
       "id": "RG-0179",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0179-expired-invite-rejects-third.spec.ts",
-      "sourceSha256": "a763de989de91766b79f54b900badab2e795785236276daf4fedf68fcc451a21",
+      "sourceSha256": "3327f70eca5556d2d41b819f6b6eea5e905f3dc8b545c62d348b6bf506bb50f4",
       "sourceUuid": "64612c63-6e2f-4b10-8223-67c952e117df",
       "registryRowId": "29ea8d07-1d91-40b2-a324-484c237de1aa"
     },

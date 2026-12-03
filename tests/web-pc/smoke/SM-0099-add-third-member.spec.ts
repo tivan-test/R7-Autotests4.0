@@ -39,5 +39,5 @@ test('SM-0099 Открыть группу у добавленного П3', {
         body: await third.screenshot(), contentType: 'image/png',
       });
     });
-  });
+  }, { requireExtensionNumberControl: true });
 });

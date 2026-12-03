@@ -2,7 +2,7 @@ import { expect, type Page, type Browser, type TestInfo, type Locator } from '@p
 import { withTestCleanup } from '../../../chat';
 import { channelWizard } from '../../../chat-dialogs/channel-wizard';
 import { participantName } from '../../../calls-and-stickers/call';
-import { groupTile, infoPanel, openGroup, ownedGroup, setOption, thirdName } from '../../../conferences/group';
+import { groupTile, infoPanel, openGroup, ownedGroup, setOption, thirdName, type GroupOptions } from '../../../conferences/group';
 import { messageSearch } from '../../../group-notifications/group-management';
 import { sendGroupText } from '../../../group-notifications/revisions/8f876a6d38188441/rendered-group-search';
 import { withThree } from '../../../group-permissions/group-access';
@@ -71,10 +71,11 @@ export async function addMembers(page: Page, name: string) {
 }
 
 export async function threeInGroup(browser: Browser, page: Page, testInfo: TestInfo, inviteThird: boolean,
-  body: (second: Page, third: Page, name: string) => Promise<void>) {
+  body: (second: Page, third: Page, name: string) => Promise<void>,
+  options: Pick<GroupOptions, 'requireExtensionNumberControl'> = {}) {
   await withThree(browser, page, async (second, third) => {
     expect(new Set([participantName(1), participantName(2), thirdName()]).size).toBe(3);
-    const group = ownedGroup(page, inviteThird ? { hands: false } : {});
+    const group = ownedGroup(page, { ...options, ...(inviteThird ? { hands: false } : {}) });
     await withTestCleanup({ page, testInfo, cleanup: () => group.remove() }, async () => {
       await group.create();
       await group.confirmMembers(second);

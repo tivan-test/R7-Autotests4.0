@@ -1,6 +1,7 @@
 import { expect, type Page, type Locator } from '@playwright/test';
 import { channelWizard } from '../chat-dialogs/channel-wizard';
 import { participantName } from '../calls-and-stickers/call';
+import { requireExtensionNumberOff } from './required-extension-number';
 
 export function groupTile(page: Page, name: string) {
   return page.getByTestId('chats-list').getByTestId('chat-item').filter({
@@ -30,6 +31,7 @@ export interface GroupOptions {
   hide?: boolean;
   hands?: boolean;
   meetingInfo?: boolean;
+  requireExtensionNumberControl?: boolean;
 }
 export function thirdName() {
   const name = process.env.R7_USER3_FULL_NAME?.trim();
@@ -64,6 +66,10 @@ export function ownedGroup(page: Page, options: GroupOptions) {
       await expect(option.getByRole('radio')).toBeChecked();
       if (options.hands === undefined && options.hide !== undefined) await setOption(wizard.form, 'Скрыть участников без видео и аудио', options.hide);
       for (const label of ['Внешняя ссылка', 'Добавочный номер']) {
+        if (label === 'Добавочный номер' && options.requireExtensionNumberControl) {
+          await requireExtensionNumberOff(wizard.form);
+          continue;
+        }
         const setting = wizard.form.getByLabel(label, { exact: true });
         // Добавочный номер доступен не во всех конфигурациях; этой группе он не нужен.
         if (label === 'Добавочный номер' && await setting.count() === 0) continue;
@@ -122,7 +128,10 @@ export function ownedGroup(page: Page, options: GroupOptions) {
       await openGroup(second, name);
     },
     async remove() {
-      if (!creationAttempted) return;
+      if (!creationAttempted) {
+        if (options.requireExtensionNumberControl) await channelWizard(page).closeDraft();
+        return;
+      }
       const recovery = await page.context().newPage();
       recovery.setDefaultTimeout(8_000);
       recovery.setDefaultNavigationTimeout(15_000);

@@ -21,6 +21,7 @@ import { capturePhaseSource, phaseSourceDiskSha256 } from './attempt-source-evid
 import { allSpecs, buildRunResult, materializeInlinePngs, parsePlaywrightReport, saveAttachment, saveRunResult, writeAtomic, type PhaseTestAssociation } from './run-result';
 import { isVersion2, observedAttemptKey, observedEngineLabel } from './saved-run-result';
 import { engineProjects, engineSelectionLabel, normalizeEngineTargets } from './engine-targets';
+import { runReportName } from './report-name';
 import { normalizeBrowsers, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from './browsers';
 import {
   checkYandexCompatibility, isYandexBrowserEvidence, probeBrowsers, type ProbeOptions,
@@ -551,7 +552,7 @@ function archiveBinding(archive: PublishableArchive) {
 
 function printTestOutcome(result: PublishableArchive['result']) {
   const outcome = { passed: 'пройден', failed: 'с ошибками', incomplete: 'неполный' }[result.outcome];
-  console.log(`Прогон ${result.startedAt}. Исход — ${outcome}, код выхода тестов — ${result.exitCode}.`);
+  console.log(`Прогон ${runReportName(result.startedAt, result.finishedAt)}. Исход — ${outcome}, код выхода тестов — ${result.exitCode}.`);
 }
 
 async function publish(dir: string, archive: PublishableArchive, client: RunJuxt) {

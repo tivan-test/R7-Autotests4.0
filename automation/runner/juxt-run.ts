@@ -151,12 +151,13 @@ export class RunJuxt extends Juxt {
     return mapped;
   }
 
-  async findReport(name: string, operationId: string, expectedBodies?: readonly string[], initialImported?:string | readonly string[]): Promise<number | undefined> {
+  async findReport(name: string, operationId: string, expectedBodies?: readonly string[], initialImported?:string | readonly string[], previousName?: string): Promise<number | undefined> {
     const { nodes } = await this.requestTool<{ nodes: { parentId: number; type: string; id: number; name: string }[] }>(
       'doc_tree', { project: PROJECT, rootDocumentId: runsFolder, maxDepth: 1, types: ['document'] });
     const matches: number[] = [];
     for (const node of nodes) {
-      if (node.parentId !== runsFolder || node.type !== 'document' || node.name !== name) continue;
+      if (node.parentId !== runsFolder || node.type !== 'document' ||
+          (node.name !== name && (previousName === undefined || node.name !== previousName))) continue;
       const { markdown } = await this.requestTool<{ markdown: string }>('doc_get_content', { documentId: node.id });
       if (!markdown.split(/\r?\n/).some(line => line.trim() === 'Operation ID: ' + operationId)) continue;
       if (expectedBodies && !expectedBodies.some(body=>matchesJournal(markdown,body)) && !matchesImported(markdown,initialImported)) throw Error('Изменилось содержимое журнала Runner '+operationId);

@@ -7,6 +7,7 @@ import type { JSONReport, JSONReportSpec, JSONReportSuite, JSONReportTest, JSONR
 import { readCurrentSnapshot } from './backup';
 import { engineSelectionLabel, type EngineTargets } from './engine-targets';
 import { redact, redactTestTitle } from './env';
+import { runReportName } from './report-name';
 import type { FirstFailure } from './failure-reporter';
 import { browserProjectIds, isKnownProjectName, isSetupProjectName, setupProjectName } from './selection';
 import type { PreparationFact } from './preparation';
@@ -416,7 +417,7 @@ function reportMarkdown(result: RunResult | RunResultV2): string {
   const passed = planned.filter(({ test }) => test.passed).length;
   const failed = planned.filter(({ test }) => test.status === 'failed' || test.status === 'timedOut').length;
   const lines = [
-    '# Локальный прогон web-pc', '',
+    '# ' + runReportName(result.startedAt, result.finishedAt), '',
     ...(result.experimental ? ['**Экспериментальный прогон Яндекс Браузера. Публикация в Juxt недоступна.**', ''] : []),
     ...(isVersion2(result) ? pairSummary(result).map(summary => `**${summary}**`)
       : [`**Всего проверок с подготовкой — ${planned.length}. Прошли — ${passed}. Упали — ${failed}. Остальные — ${planned.length - passed - failed}.**`]),
@@ -491,7 +492,7 @@ export function saveRunResult(runDir: string, result: RunResult | RunResultV2): 
   writeAtomic(join(runDir, 'report.html'), `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Прогон web-pc · ${result.startedAt.slice(0, 10)}</title>
+<title>${runReportName(result.startedAt, result.finishedAt)}</title>
 <style>body{max-width:64rem;margin:2rem auto;padding:0 1rem;font:16px/1.5 system-ui,sans-serif;color:#202124;overflow-wrap:anywhere}h2{margin-top:2rem;border-top:1px solid #ccc;padding-top:1rem}img{display:block;max-width:100%;height:auto}</style>
 </head><body><main>${content}</main></body></html>\n`);
 }

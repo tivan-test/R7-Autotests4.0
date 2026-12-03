@@ -18,6 +18,7 @@ import { type HistoricalBrowser, journalUrl, type RunJuxt, type HistoricalRunUpd
   type RegistryRow, type RegistrySchema, type RegistryValues } from './juxt-run';
 import { journalDocument, initialDiffReadback } from './journal-document';
 import { writeAtomic, type Attempt, type RunResult } from './run-result';
+import { runReportName } from './report-name';
 import { acquireRunLock } from './run-lock';
 import { browserNames, isSetupProjectName } from './selection';
 import { engineColumns, engineSelectionLabel } from './engine-targets';
@@ -235,7 +236,8 @@ export function findCompletedRunReport(client: Pick<RunJuxt, 'findReport'>, dir:
   // The historical importer already decoded the text. Compare its output separately.
   const imported = !isVersion2(result) && !images.size && !cleanupCompatibilityBodies(result, images).length
     ? legacyImportedBodies(result) : undefined;
-  return client.findReport(nameOf(result.startedAt), result.operationId, reportBodies(result, images, true), imported);
+  return client.findReport(runReportName(result.startedAt, result.finishedAt), result.operationId,
+    reportBodies(result, images, true), imported, nameOf(result.startedAt));
 }
 type PublicationReader = Pick<RunJuxt, 'findReport' | 'checkRegistry' | 'inspectResult'>;
 type Publisher = Pick<RunJuxt, 'findReport' | 'createReport' | 'completeReportImages'> &
@@ -992,10 +994,10 @@ async function publishArchive(dir: string, archive: ReturnType<typeof readPublis
     const content = JSON.stringify(publication,null,2)+'\n';
     if (!existsSync(path) || readArtifact(dir, 'publication.json').toString('utf8') !== content) writeAtomic(path, content);
   };
-  const name = nameOf(result.startedAt);
+  const name = runReportName(result.startedAt, result.finishedAt);
   const bodies = expectedReportBodies(dir, result);
   const initialImported = historical ? legacyImportedBodies(result, !!cleanupCompatibilityBodies(result, new Map()).length) : [];
-  let doc = await client.findReport(name, result.operationId,bodies,initialImported);
+  let doc = await client.findReport(name, result.operationId,bodies,initialImported,nameOf(result.startedAt));
   if (publication.docId && doc !== publication.docId) throw Error('Сохранённый документ Juxt не подтверждён.');
   if (!doc) {
     checkArchive();
@@ -1011,7 +1013,7 @@ async function publishArchive(dir: string, archive: ReturnType<typeof readPublis
       if (error instanceof JuxtAccessDenied) unlinkSync(claim);
       throw error;
     }
-    doc = await client.findReport(name, result.operationId,bodies,initialImported);
+    doc = await client.findReport(name, result.operationId,bodies,initialImported,nameOf(result.startedAt));
     if (doc !== created) throw Error('Созданный документ не подтверждён повторным чтением.');
     if (historical) publication.historicalJournal = true;
   }

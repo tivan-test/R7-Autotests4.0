@@ -120,6 +120,47 @@ function fixture() {
 
 const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/cWQAAAAASUVORK5CYII=';
 
+test('new local and Juxt reports use the actual completed period, including failed runs', async () => {
+  const f = fixture();
+  try {
+    const result = JSON.parse(readFileSync(join(f.dir, 'result.json'), 'utf8')) as RunResult;
+    result.finishedAt = '2026-11-25T11:12:34.000Z';
+    saveRunResult(f.dir, result);
+    expect(readFileSync(join(f.dir, 'report.md'), 'utf8').split('\n')[0]).toBe('# 25.11.2026 13:11-14:12');
+    expect(readFileSync(join(f.dir, 'report.html'), 'utf8')).toContain('<title>25.11.2026 13:11-14:12</title>');
+    await publishSaved(f.dir, f.client);
+    expect(f.client.docs.map(doc => doc.name)).toEqual(['25.11.2026 13:11-14:12']);
+    await publishSaved(f.dir, f.client);
+    expect(f.client.docs).toHaveLength(1);
+  } finally { f.cleanup(); }
+});
+
+test('resuming a previously named journal leaves its name and content unchanged', async () => {
+  const f = fixture();
+  try {
+    const result = JSON.parse(readFileSync(join(f.dir, 'result.json'), 'utf8')) as RunResult;
+    const doc = { id: 11, name: '25.11.2026 13:11', parentId: 3300, type: 'document', markdown: journalBody(result) };
+    f.client.docs.push(doc);
+    const saved = structuredClone(doc);
+    await publishSaved(f.dir, f.client);
+    await publishSaved(f.dir, f.client);
+    expect(f.client.docs).toEqual([saved]);
+    expect(f.client.imageWrites).toBe(0);
+  } finally { f.cleanup(); }
+});
+
+test('one operation under both old and new names is ambiguous, not an excuse to create another document', async () => {
+  const f = fixture();
+  try {
+    const result = JSON.parse(readFileSync(join(f.dir, 'result.json'), 'utf8')) as RunResult;
+    for (const [i, name] of ['25.11.2026 13:11', '25.11.2026 13:11-13:11'].entries())
+      f.client.docs.push({ id: 11 + i, name, parentId: 3300, type: 'document', markdown: journalBody(result) });
+    await expect(publishSaved(f.dir, f.client)).rejects.toThrow('несколько отчётов операции');
+    expect(f.client.docs).toHaveLength(2);
+    expect(f.client.imageWrites).toBe(0);
+  } finally { f.cleanup(); }
+});
+
 test('published attempts retain redacted cleanup failures beside the primary failure', () => {
   const f = fixture();
   const old = process.env.R7_USER1_PASSWORD;

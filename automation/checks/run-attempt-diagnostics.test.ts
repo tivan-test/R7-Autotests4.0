@@ -10,6 +10,7 @@ import type { PhaseAttemptFact } from '../runner/phase-attempt-evidence';
 import { allSpecs, buildRunResult, parsePlaywrightReport, type PhaseTestAssociation } from '../runner/run-result';
 import { historicalCompletedRows, journalBody } from '../runner/publish-run';
 import { readSavedResult } from '../runner/saved-run-result';
+import { runReportName } from '../runner/report-name';
 
 const revision = '1234567890abcdef1234567890abcdef12345678';
 const project = join(import.meta.dir, '../..');
@@ -144,7 +145,7 @@ test('selected Runner operations retain setup, every attempt and their private d
             testInfo: info,
             page: { screenshot: async () => { throw Error('fixture has no browser'); } },
             cleanup: () => { throw Error('fixture cleanup failure'); },
-          }, () => test.step('2. Авторский шаг', () => { throw Error('echo SM'); }));
+          }, () => test.step('3. Авторский шаг', () => { throw Error('echo SM'); }));
         }
       ` : '';
       const header = role === 'setup' ? '' : readFileSync(join(project, file), 'utf8').split('\n')[0];
@@ -341,7 +342,7 @@ test('selected Runner operations retain setup, every attempt and their private d
       expect(body).toContain(summary);
       expect(body).toContain('fixture cleanup failure');
     }
-    expect(failed.product.attempts[0]).toMatchObject({ step: '2. Авторский шаг', expectation: expect.stringContaining('открыт раздел «Чаты»'), error: expect.stringContaining('echo ***'),
+    expect(failed.product.attempts[0]).toMatchObject({ step: '3. Авторский шаг', expectation: expect.stringContaining('открыт раздел «Чаты»'), error: expect.stringContaining('echo ***'),
       cleanupErrors: ['fixture cleanup failure'] });
     const html = readFileSync(join(failed.dir, 'report.html'), 'utf8');
     for (const attempt of failed.product.attempts) {
@@ -515,7 +516,7 @@ test('selected Runner operations retain setup, every attempt and their private d
     const args = ['--resume-publication', originalResult.operationId];
     const resumed = invoke('automation/runner/run.ts', args);
     expect(resumed.exit, resumed.output).toBe(1);
-    expect(resumed.output).toContain(originalResult.startedAt);
+    expect(resumed.output).toContain(`Прогон ${runReportName(originalResult.startedAt, originalResult.finishedAt)}.`);
     expect(resumed.output).toContain('код выхода тестов — 0');
     expect(resumed.output).toContain('SM-0001 · chromium — отложено');
     const edited = invoke('automation/runner/run.ts', args, { ...publishEnv, FIXTURE_CHANGED_JOURNAL:'1' } as typeof publishEnv);

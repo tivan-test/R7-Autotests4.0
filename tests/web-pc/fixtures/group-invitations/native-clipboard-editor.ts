@@ -144,7 +144,7 @@ export async function withLocalEditor(page: Page, body: (f: LocalEditor) => Prom
         requirePasteAvailable();
         await local.bringToFront();
         await local.evaluate(() => { document.querySelector('textarea')!.focus(); });
-        if (atEnd) await local.keyboard.press('ControlOrMeta+End');
+        if (atEnd) await local.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
         const base = await snapshot();
         const prefix = base.value.slice(0, base.start);
         const suffix = base.value.slice(base.end);

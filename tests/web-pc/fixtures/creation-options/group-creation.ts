@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { reloadCreatedGroup } from './reload-created-group';
 import { withClosedWizard } from '../call-history/group-channel-form';
 import { groupTile, infoPanel, setOption } from '../conferences/group';
 import { participantName } from '../calls-and-stickers/call';
@@ -81,11 +82,7 @@ export async function withCreatedGroup(page: Page, testInfo: TestInfo, blank: bo
       const names = page.getByTestId('info-panel-details').getByTestId('participant-title');
       const expected = [participantName(1), ...others].sort();
       await expect.poll(() => names.allInnerTexts().then(values => values.map(v => v.replace(/\(я\)/gi,'').trim()).sort())).toEqual(expected);
-      const url = page.url();
-      await page.goto(url);
-      await expect(titleOf(page)).toHaveText(observed);
-      info = await infoPanel(page,observed);
-      await expect(info.getByText(marker, { exact: true })).toBeVisible();
+      info = await reloadCreatedGroup(page, observed, marker);
       await info.getByTestId('action-button-delete-room').click();
       const modal = page.getByTestId('modal').filter({ hasText: 'Вы действительно хотите удалить группу?' });
       await modal.getByRole('button', { name: /^да$/i }).click();

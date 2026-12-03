@@ -90,6 +90,11 @@ def dialog():
             if not attributes(display,win,c.byref(info)) or info.map_state != IsViewable: continue
             # These actions use the Adwaita scale-1 list and bottom action area.
             if info.width < 440 or info.height < 270: continue
+            # Firefox's legacy WM_NAME can be COMPOUND_TEXT for Cyrillic page titles.
+            # EWMH exposes the same owned window's title as UTF-8.
+            utf8_name = prop(win, '_NET_WM_NAME')
+            if isinstance(utf8_name, bytes) and utf8_name:
+                return win, utf8_name.decode('utf-8', errors='replace')
             name = string()
             if title(display, win, c.byref(name)) and name:
                 try: return win, name.value.decode('utf-8', errors='replace')

@@ -298,6 +298,7 @@ nativeTest('a file action shows the native dialog and Cancel closes it without s
   await withNativeFilePicker({ browserId }, async (page, picker) => {
     for (const multiple of [false, true]) {
       await page.setContent(`
+        <title>Р7-Команда — Native file chooser</title>
         <button>Attachment</button>
         <output aria-label="File events">waiting</output>
         <script>
@@ -320,6 +321,7 @@ nativeTest('a file action shows the native dialog and Cancel closes it without s
       await picker.verifyAndCancel(page.getByRole('button', { name: 'Attachment' }), async dialog => {
         expect(dialog.kind).toBe('file-chooser');
         expect(dialog.title.length).toBeGreaterThan(0);
+        if (browserId === 'firefox') expect(dialog.title).toContain('Р7-Команда — Native file chooser');
         expect(dialog.multiple).toBe(multiple);
         expect(await events.textContent()).toBe('waiting');
       });

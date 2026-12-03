@@ -48,7 +48,7 @@ SM-0003, «Раздел „Контакты“». В исходной прове
 ## Как повторить проверку и прочитать результат
 
 1. Откройте «Связанные автотесты · web-pc» в ручной строке и возьмите ID, например SM-0003. Для новых автотестов «Готово» допустимо только после завершённой приёмки по правилам ниже.
-2. Выполните настройку по [START.md](https://github.com/tivan-test/R7-Autotests4.0/blob/release/cross-browser-navigation-9/START.md). В корне настроенного проекта запустите `./run-tests --local --ids SM-0003 --browsers all`. Runner добавит вход SM-0000 для каждого нужного движка.
+2. Выполните настройку по [START.md](https://github.com/tivan-test/R7-Autotests4.0/blob/main/START.md). В корне настроенного проекта запустите `./run-tests --local --ids SM-0003 --browsers all`. Runner добавит вход SM-0000 для каждого нужного движка.
 3. Откройте `report.html` или `report.md` по пути из вывода. Проверьте выбранные названия браузеров, фактические движки и выполненные ID. При падении сравните шаг, ожидание и сообщение нужной попытки. Успех только после повтора отмечается как нестабильный (`flaky`).
 
 ### Выбор браузеров
@@ -69,7 +69,7 @@ SM-0003, «Раздел „Контакты“». В исходной прове
 
 Дата и общий статус строки не заменяют результат каждого браузера. Смотрите попытки в отчёте. Если отчёт создан, но запись строки отложена или конфликтует с более свежими данными, Runner сообщает об этом; проверяйте число подтверждённых пар.
 
-Отчёты появляются в папке [Прогон автотестов](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3300). Для повторной отправки сохранённого результата без нового прогона используется `./run-tests --resume-publication UUID_ПРОГОНА`; нужен исходный образ прогона и токен. Подробности — в гайде [Разработчикам](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3286). Фактически подтверждённые сценарии перечислены в [описании принятого набора](https://github.com/tivan-test/R7-Autotests4.0/blob/release/cross-browser-navigation-9/docs/automation/cross-browser/engine-runner-acceptance.md).
+Отчёты появляются в папке [Прогон автотестов](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3300). Для повторной отправки сохранённого результата без нового прогона используется `./run-tests --resume-publication UUID_ПРОГОНА`; нужен исходный образ прогона и токен. Подробности — в гайде [Разработчикам](https://juxtaboard.com/projects/oVQ5He/navigator?explorerMode=docs&docId=3286). Фактически подтверждённые сценарии перечислены в [описании принятого набора](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/cross-browser/engine-runner-acceptance.md).
 
 ## Приёмка нового автотеста
 

@@ -10,14 +10,14 @@ Playwright выполняет существующие общие сценари
 
 `--browsers all` выбирает пять названий, но сценарий выполняется один раз в каждом из трёх движков. Если выбраны Chrome, Edge и Yandex, они получают один общий результат Chromium. Без `--browsers` выбирается Chrome через Chromium. В отчёте всегда указаны выбранные названия и фактические движки с версиями. Это проверка через движок, а не запуск брендовых приложений. Отдельная установка Яндекса или других браузеров на рабочий компьютер не нужна.
 
-Бизнес-сценарии не копируются под каждый браузер. Доступность ID в списке не подтверждает прохождение всего набора; фактическое принятое покрытие — в [отдельном документе](https://github.com/tivan-test/R7-Autotests4.0/blob/release/cross-browser-navigation-9/docs/automation/cross-browser/engine-runner-acceptance.md).
+Бизнес-сценарии не копируются под каждый браузер. Доступность ID в списке не подтверждает прохождение всего набора; фактическое принятое покрытие — в [отдельном документе](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/cross-browser/engine-runner-acceptance.md).
 
 ## Получить проект и настроить первый запуск
 
-Получите доступ к [tivan-test/R7-Autotests4.0](https://github.com/tivan-test/R7-Autotests4.0/tree/release/cross-browser-navigation-9) и клонируйте опубликованную ветку `release/cross-browser-navigation-9`. Полная инструкция настройки и пересборки — [START.md](https://github.com/tivan-test/R7-Autotests4.0/blob/release/cross-browser-navigation-9/START.md) в этой ветке.
+Получите доступ к [tivan-test/R7-Autotests4.0](https://github.com/tivan-test/R7-Autotests4.0/tree/main) и клонируйте опубликованную ветку `main`. Полная инструкция настройки и пересборки — [START.md](https://github.com/tivan-test/R7-Autotests4.0/blob/main/START.md) в этой ветке.
 
 ```
-git clone --branch release/cross-browser-navigation-9 https://github.com/tivan-test/R7-Autotests4.0.git r7-autotests
+git clone --branch main https://github.com/tivan-test/R7-Autotests4.0.git r7-autotests
 cd r7-autotests
 git --version
 docker info --format '{{.ServerVersion}}'
@@ -43,7 +43,7 @@ chmod 600 private/.env.r7
 Скрипт собирает Runner из точного архива опубликованного коммита, включая сведения об исходниках и зависимостях. Приватные файлы аккаунтов в образ не попадают. Docker выбирает архитектуру сервера; принудительная эмуляция x64 не нужна.
 
 ```sh
-./docker/runner/build-image.sh origin/release/cross-browser-navigation-9
+./docker/runner/build-image.sh origin/main
 ./run-tests --check-env --browsers all
 ./run-tests --list --browsers all
 ./run-tests --local --ids SM-0001 --browsers all
@@ -82,7 +82,7 @@ chmod 600 private/.env.r7
 
 Наличие отчёта ещё не означает, что все строки обновились. Смотрите число подтверждённых пар и `publication.json`: запись может быть отложена из-за отсутствия подтверждённых данных или конфликта с более свежей строкой. Защиту от перезаписи не обходят ручной расстановкой галочек. Общий статус и дата строки не заменяют результаты отдельных движков.
 
-Для следующего прогона нужен актуальный проверенный снимок таблиц. Экспорт читает Juxt и сохраняет локальный срез; он не изменяет строки и не регистрирует кандидатов. Команда и порядок публикации снимка в Git приведены в [README](https://github.com/tivan-test/R7-Autotests4.0/blob/release/cross-browser-navigation-9/README.md#%D0%BA%D0%B0%D0%BA-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%B8%D0%B7-juxt). Новый образ собирается после сохранения предназначенной для запуска редакции со снимком.
+Для следующего прогона нужен актуальный проверенный снимок таблиц. Экспорт читает Juxt и сохраняет локальный срез; он не изменяет строки и не регистрирует кандидатов. Команда и порядок публикации снимка в Git приведены в [README](https://github.com/tivan-test/R7-Autotests4.0/blob/main/README.md#%D0%BA%D0%B0%D0%BA-%D0%BE%D0%B1%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C-%D1%82%D0%B0%D0%B1%D0%BB%D0%B8%D1%86%D1%8B-%D0%B8%D0%B7-juxt). Новый образ собирается после сохранения предназначенной для запуска редакции со снимком.
 
 ## Где искать код и результат
 
@@ -94,7 +94,7 @@ chmod 600 private/.env.r7
 | `automation/snapshots/current.json` | Указатель на полный датированный срез. В нём `input.md` и `web-pc.md` удобны для чтения, JSON нужен скриптам. Экспорт идёт из Juxt в снимки. |
 | `automation/checks/` и `automation/catalog/` | Проверки самого Runner и снимков, состав переноса и история выданных ID. |
 | `private/runs/run/<запуск>/` | `report.html` и `report.md` — отчёты, `result.json` — попытки, `plan.json` — выбранные цели, `publication.json` — подтверждения записи, `attachments/` — доступные вложения. |
-| [Подтверждённый набор через движки](https://github.com/tivan-test/R7-Autotests4.0/blob/release/cross-browser-navigation-9/docs/automation/cross-browser/engine-runner-acceptance.md) | Проверенные сценарии, фактические движки и границы принятого покрытия. |
+| [Подтверждённый набор через движки](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/cross-browser/engine-runner-acceptance.md) | Проверенные сценарии, фактические движки и границы принятого покрытия. |
 
 ## Как разбирать падение
 

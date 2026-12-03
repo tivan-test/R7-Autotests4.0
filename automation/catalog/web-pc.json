@@ -603,7 +603,7 @@
       "id": "SM-0089",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0089-close-stickers.spec.ts",
-      "sourceSha256": "103c20157bca8f1970663a26769d8021a29f51da0b6e2879484ba3609ec12bd3",
+      "sourceSha256": "6b3522e1aa905757c0d1074beb6a59f3588bf8a9abbb7ec0ace0fd06cc86a8ec",
       "sourceUuid": "c6848f06-77ec-4aab-9530-92699780149a",
       "registryRowId": "1c7ff194-4fe1-4c96-ace8-82755e031157"
     },
@@ -2307,7 +2307,7 @@
       "id": "RG-0248",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0248-recipient-sees-same-sticker-image.spec.ts",
-      "sourceSha256": "64e86d951a3f8814e15a5a129734d742688edaa1827ffefbe400f38f68f6198b",
+      "sourceSha256": "0b85bfd336cbe70beec5322f7bd126ad7be72e64e03f348092683be0d202d6af",
       "sourceUuid": "92083856-3cde-4690-b1e1-84b72241f74f",
       "registryRowId": "95ae4a55-93d4-4ebd-8c3e-d013f68a0a5b"
     },
@@ -2315,7 +2315,7 @@
       "id": "RG-0249",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0249-receive-monster-and-panda-in-order.spec.ts",
-      "sourceSha256": "a90fb0c775c414414a6d76c2d0ab93448f740f0296ffc39ef64b200bfa4ebc05",
+      "sourceSha256": "eff3bc517fcb37ae16a796ddcd364283df2d600bf65cbd0e0da7df2819f82a42",
       "sourceUuid": "4cf443b5-5854-4a91-85b7-4e88ca089a3c",
       "registryRowId": "6ea275b3-2760-4341-a36e-3be116bb58fd"
     },

@@ -3,14 +3,15 @@
 import { expect, test } from '@playwright/test';
 import { messageClock } from '../fixtures/chat-map/message-clock';
 import { withPair } from '../fixtures/calls-and-stickers/call';
-import { peerView } from '../fixtures/chat-map/new-private-message';
+import { latestPeerHistory } from '../fixtures/personal-messages/latest-peer-history';
 import { withStickers, stickerImage } from '../fixtures/personal-messages/revisions/ced2697c23d8abcc/sent-sticker';
 
 test('RG-0248 Получение выбранного стикера у П2', {
   tag: ['@regress', '@accounts-2'],
-}, async ({ page, browser }, testInfo) => {
+}, async ({ page, browser, baseURL }, testInfo) => {
+  if (!baseURL) throw Error('Не задан адрес тестового стенда.');
   await withPair(browser, page, async peer => {
-    const history = await peerView(peer);
+    const history = await latestPeerHistory(peer, new URL(baseURL).origin);
     await withStickers(page, testInfo, '', async f => {
       const item = await f.select('MONSTER');
       await item.press();

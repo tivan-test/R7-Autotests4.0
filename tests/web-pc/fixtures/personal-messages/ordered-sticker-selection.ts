@@ -3,6 +3,7 @@ import { openPeerChat, withTestCleanup } from '../chat';
 import { stickerPicker } from '../message-composer/sticker-picker';
 import { confirmedMessage, observeOwnSends } from '../chat-map/confirmed-message';
 import { stickerImage } from './revisions/ced2697c23d8abcc/sent-sticker';
+import { prepareStickerDrawing } from './sticker-drawing';
 
 export async function withOrderedStickers(page: Page,testInfo:TestInfo,
   body:(f:{ select(name:string):Promise<{key:string;identity:ReturnType<typeof confirmedMessage>;press():Promise<void>}> }) => Promise<void>) {
@@ -10,7 +11,9 @@ export async function withOrderedStickers(page: Page,testInfo:TestInfo,
   const chat=await openPeerChat(page);
   const picker=stickerPicker(chat);
   const sent: { name: string; identity: ReturnType<typeof confirmedMessage> }[] = [];
+  const observations: Awaited<ReturnType<typeof prepareStickerDrawing>>[] = [];
   await withTestCleanup({page,testInfo,cleanup:async()=>{
+    for (const observation of observations) await observation.dispose().catch(() => {});
     const failures: { operation: string; error: unknown }[] = [];
     async function attempt(operation: string, action: () => Promise<void>) {
       try { await action(); } catch (error) { failures.push({ operation, error }); }
@@ -53,8 +56,7 @@ export async function withOrderedStickers(page: Page,testInfo:TestInfo,
           let group = row.previousElementSibling;
           while (group && (group.querySelector('button, img') || !group.textContent?.trim())) group = group.previousElementSibling;
           if (group?.textContent?.trim().toUpperCase() !== label) continue;
-          const candidates=[...row.querySelectorAll<HTMLImageElement>('button img')].filter(other=>other!==img && other.complete && other.naturalWidth>0);
-          return {x,y,src:img.currentSrc,others:[...new Set(candidates.map(other=>other.currentSrc))]};
+          return { src: img.currentSrc };
         }
         return null;
       }, name);
@@ -65,20 +67,12 @@ export async function withOrderedStickers(page: Page,testInfo:TestInfo,
       },{intervals:[60,100,150]}).toBe(true);
       const choice=await sample();
       if (!choice) throw Error('Не найден выбранный рисунок в именованном наборе.');
-      const drawings=await picker.root.evaluate((panel,sources)=>{
-        const nodes=[...panel.querySelectorAll('img')];
-        return sources.map(src=>{
-          const img=nodes.find(node=>(node as HTMLImageElement).currentSrc===src) as HTMLImageElement;
-          const c=document.createElement('canvas');c.width=32;c.height=32;
-          const ctx=c.getContext('2d')!;ctx.imageSmoothingQuality='high';ctx.drawImage(img,0,0,32,32);
-          return btoa(String.fromCharCode(...ctx.getImageData(0,0,32,32).data));
-        });
-      },[choice.src,...choice.others]);
-      const key=JSON.stringify({drawing:drawings[0],others:[...new Set(drawings.slice(1))].filter(other=>other!==drawings[0])});
+      const observation = await prepareStickerDrawing(picker.root, chat.input, name, choice.src, false);
+      observations.push(observation);
+      const key = observation.key;
       const identity=confirmedMessage(chat,transport);
       return {key,identity,async press() {
-        const point=await sample();
-        if(!point || point.src!==choice.src) throw Error('Картинка стикера сменилась перед нажатием.');
+        const point = await observation.point();
         sent.push({ name, identity });
         await identity.send(()=>page.mouse.click(point.x,point.y));
         const row=await identity.identify();

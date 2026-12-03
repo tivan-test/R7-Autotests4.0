@@ -46,6 +46,10 @@ export function lastMessageForRoom(pages: unknown[], room: string): string | nul
 
 // Opt-in for RG-0143. Observe only requests already made by the new UI document; never query the API ourselves.
 export async function openPeerChatAtLatest(page: Page, standOrigin: string) {
+  return openChatAtLatest(page, standOrigin, () => openPeerChat(page));
+}
+
+export async function openChatAtLatest(page: Page, standOrigin: string, openChat: () => Promise<PeerChat>) {
   await page.goto('about:blank');
   const pages = new Map<number, Promise<unknown>>();
   const observe = (response: Response) => {
@@ -57,7 +61,7 @@ export async function openPeerChatAtLatest(page: Page, standOrigin: string) {
   };
   page.on('response', observe);
   try {
-    const chat = await openPeerChat(page);
+    const chat = await openChat();
     const room = await activeRoom(chat);
     await expect.poll(() => pages.has(1), { message: 'Новый документ получил штатную первую страницу чатов' }).toBe(true);
     let last: string | null | undefined;

@@ -43,6 +43,18 @@ for (const [engine,type] of Object.entries({chromium,firefox,webkit})) {
         (image as HTMLImageElement).src=canvas.toDataURL();
       });
       expect(await stickerDrawing(page.getByTestId('drawing')).catch(error=>error)).toBeInstanceOf(Error);
+      for (const pattern of ['faint-pixel', 'fine-checker']) {
+        await page.getByTestId('drawing').evaluate((image, pattern) => {
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
+          const context = canvas.getContext('2d')!, data = context.createImageData(256, 256);
+          if (pattern === 'faint-pixel') data.data.set([255, 0, 0, 8], (31 * 256 + 21) * 4);
+          else for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+            const value = (x + y) % 2 ? 255 : 0; data.data.set([value, value, value, 255], (y * 256 + x) * 4);
+          }
+          context.putImageData(data, 0, 0); (image as HTMLImageElement).src = canvas.toDataURL();
+        }, pattern);
+        expect(await stickerDrawing(page.getByTestId('drawing')).catch(error => error)).toBeInstanceOf(Error);
+      }
     } finally {await browser.close();}
   });
 }
@@ -65,6 +77,36 @@ for (const [engine,type] of Object.entries({chromium,firefox,webkit})) {
       });
       const small=await stickerDrawing(page.getByTestId('small')),full=await stickerDrawing(page.getByTestId('full'));
       expect(matchesStickerThumbnail(small,full)).toBe(true);
+      // Exact 2x2 reduction of a detailed, non-square image: native interpolation must not
+      // change the verdict. Fractional 32px bins and transparent letterboxing are exercised.
+      await page.evaluate(async () => {
+        const w = 514, h = 386;
+        const full = document.createElement('canvas'); full.width = w; full.height = h;
+        const context = full.getContext('2d')!, data = context.createImageData(w, h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const color = Math.sin(x * .027) + Math.cos(y * .036) > .3 || Math.floor((x + y * 1.14) / 8) % 2 === 0 ? 25 : 244;
+          data.data.set([color, color, color, x < 20 || y < 20 ? 0 : 192], i);
+        }
+        context.putImageData(data, 0, 0);
+        const small = document.createElement('canvas'); small.width = w / 2; small.height = h / 2;
+        const target = small.getContext('2d')!, reduced = target.createImageData(w / 2, h / 2);
+        for (let y = 0; y < h / 2; y++) for (let x = 0; x < w / 2; x++) {
+          const sums = [0, 0, 0, 0];
+          for (let yy = 0; yy < 2; yy++) for (let xx = 0; xx < 2; xx++) {
+            const i = ((y * 2 + yy) * w + x * 2 + xx) * 4, alpha = data.data[i + 3];
+            for (let c = 0; c < 3; c++) sums[c] += data.data[i + c] * alpha;
+            sums[3] += alpha;
+          }
+          const i = (y * w / 2 + x) * 4;
+          for (let c = 0; c < 3; c++) reduced.data[i + c] = sums[3] ? Math.round(sums[c] / sums[3]) : 0;
+          reduced.data[i + 3] = Math.round(sums[3] / 4);
+        }
+        target.putImageData(reduced, 0, 0);
+        const a = document.querySelector<HTMLImageElement>('[data-testid="small"]')!, b = document.querySelector<HTMLImageElement>('[data-testid="full"]')!;
+        a.src = small.toDataURL(); b.src = full.toDataURL(); await Promise.all([a.decode(), b.decode()]);
+      });
+      expect(matchesStickerThumbnail(await stickerDrawing(page.getByTestId('small')), await stickerDrawing(page.getByTestId('full')))).toBe(true);
     } finally {await browser.close();}
   });
 }

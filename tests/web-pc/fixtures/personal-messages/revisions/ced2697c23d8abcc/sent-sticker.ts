@@ -55,7 +55,7 @@ export async function withStickers(page: Page, testInfo: TestInfo, initial: stri
         throw Error('В видимом наборе отсутствует загруженное изображение.');
       }, name);
       const choice=await sample();
-      const observation = await prepareStickerDrawing(picker.root, chat.input, name, choice.src, true);
+      const observation = await prepareStickerDrawing(picker.root, picker.stickers, name, choice.src, true);
       observations.push(observation);
       const key = observation.key;
       const identity = confirmedMessage(chat, transport);

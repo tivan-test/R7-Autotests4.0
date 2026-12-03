@@ -67,7 +67,7 @@ export async function withOrderedStickers(page: Page,testInfo:TestInfo,
       },{intervals:[60,100,150]}).toBe(true);
       const choice=await sample();
       if (!choice) throw Error('Не найден выбранный рисунок в именованном наборе.');
-      const observation = await prepareStickerDrawing(picker.root, chat.input, name, choice.src, false);
+      const observation = await prepareStickerDrawing(picker.root, picker.stickers, name, choice.src, false);
       observations.push(observation);
       const key = observation.key;
       const identity=confirmedMessage(chat,transport);

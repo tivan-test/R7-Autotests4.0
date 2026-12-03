@@ -16,32 +16,55 @@ export async function stickerDrawing(image: Locator): Promise<string> {
 }
 
 function decodedPixels(node: Element) {
-    const img = node as HTMLImageElement;
-    const width = img.naturalWidth, height = img.naturalHeight;
-    if (!img.complete || !width || !height || width * height > 4_194_304) throw Error('Некорректный размер рисунка стикера.');
-    const canvas = document.createElement('canvas'), context = canvas.getContext('2d')!;
-    function raster(w: number, h: number, contain: boolean, normalize = true) {
-      canvas.width = w; canvas.height = h;
-      context.imageSmoothingQuality = 'high';
-      const ratio = contain ? Math.min(w / width, h / height) : 1;
-      const dw = width * ratio, dh = height * ratio;
-      context.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      const rgba = context.getImageData(0, 0, w, h).data;
-      const original = normalize ? undefined : rgba.slice();
-      let visible = false, varied = false;
-      for (let i = 0; i < rgba.length; i += 4) {
-        visible ||= rgba[i + 3] > 0;
-        // Hidden RGB does not describe the drawing a person can see.
-        for (let c = 0; c < 3; c++) rgba[i + c] = Math.round(rgba[i + c] * rgba[i + 3] / 255);
-        if (i && (rgba[i] !== rgba[0] || rgba[i + 1] !== rgba[1] || rgba[i + 2] !== rgba[2] || rgba[i + 3] !== rgba[3])) varied = true;
+  const img = node as HTMLImageElement;
+  const width = img.naturalWidth, height = img.naturalHeight;
+  if (!img.complete || !width || !height || width * height > 4_194_304) throw Error('Некорректный размер рисунка стикера.');
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+  const context = canvas.getContext('2d')!;
+  // Decode 1:1 only. Native downsampling differs between Chromium, Firefox and WebKit.
+  context.drawImage(img, 0, 0);
+  const rgba = context.getImageData(0, 0, width, height).data;
+  const pixels = new Uint8ClampedArray(rgba.length);
+  let visible = false, varied = false;
+  for (let i = 0; i < rgba.length; i += 4) {
+    visible ||= rgba[i + 3] > 0;
+    for (let c = 0; c < 3; c++) pixels[i + c] = Math.round(rgba[i + c] * rgba[i + 3] / 255);
+    pixels[i + 3] = rgba[i + 3];
+    if (i && (pixels[i] !== pixels[0] || pixels[i + 1] !== pixels[1] || pixels[i + 2] !== pixels[2] || pixels[i + 3] !== pixels[3])) varied = true;
+  }
+  if (!visible || !varied) throw Error('Вместо рисунка стикера получен пустой или одноцветный слой.');
+  function encode(bytes: Uint8ClampedArray) {
+    let value = '';
+    for (let i = 0; i < bytes.length; i += 16_384) value += String.fromCharCode(...bytes.subarray(i, i + 16_384));
+    return btoa(value);
+  }
+  function areaSample(size: number) {
+    const scale = Math.min(size / width, size / height);
+    const offsetX = (size - width * scale) / 2, offsetY = (size - height * scale) / 2;
+    const result = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const left = Math.max(0, (x - offsetX) / scale), right = Math.min(width, (x + 1 - offsetX) / scale);
+      const top = Math.max(0, (y - offsetY) / scale), bottom = Math.min(height, (y + 1 - offsetY) / scale);
+      const sums = [0, 0, 0, 0];
+      for (let sy = Math.floor(top); sy < Math.ceil(bottom); sy++) for (let sx = Math.floor(left); sx < Math.ceil(right); sx++) {
+        const area = Math.max(0, Math.min(right, sx + 1) - Math.max(left, sx)) *
+          Math.max(0, Math.min(bottom, sy + 1) - Math.max(top, sy));
+        const i = (sy * width + sx) * 4, alpha = rgba[i + 3];
+        for (let c = 0; c < 3; c++) sums[c] += rgba[i + c] * alpha / 255 * area;
+        sums[3] += alpha * area;
       }
-      if (!visible || !varied) throw Error('Вместо рисунка стикера получен пустой или одноцветный слой.');
-      const output = original ?? rgba;
-      let bytes = '';
-      for (let i = 0; i < output.length; i += 16_384) bytes += String.fromCharCode(...output.subarray(i, i + 16_384));
-      return btoa(bytes);
+      // Fractional edge coverage and transparent letterboxing use the whole output pixel area.
+      for (let c = 0; c < 4; c++) result[(y * size + x) * 4 + c] = Math.round(sums[c] * scale * scale);
     }
-    return { width, height, pixels: raster(width, height, false), visual: raster(128, 128, true), comparison: raster(32, 32, true, false) };
+    let visible = false, varied = false;
+    for (let i = 0; i < result.length; i += 4) {
+      visible ||= result[i + 3] > 0;
+      if (i && (result[i] !== result[0] || result[i + 1] !== result[1] || result[i + 2] !== result[2] || result[i + 3] !== result[3])) varied = true;
+    }
+    if (!visible || !varied) throw Error('Уменьшенный образец не содержит различимого рисунка стикера.');
+    return encode(result);
+  }
+  return { width, height, pixels: encode(pixels), visual: areaSample(128), comparison: areaSample(32) };
 }
 
 function encodeDrawing(data: ReturnType<typeof decodedPixels>) {
@@ -53,10 +76,8 @@ export function matchesStickerThumbnail(thumbnail: string, full: string) {
   const b = Buffer.from((JSON.parse(full) as Drawing).comparison, 'base64');
   if (a.length !== 32 * 32 * 4 || a.length !== b.length) throw Error('Нет декодированных образцов миниатюры и увеличения.');
   let difference = 0;
-  for (let i = 0; i < a.length; i += 4) {
-    for (let c = 0; c < 3; c++) difference += Math.abs(a[i + c] * a[i + 3] / 255 - b[i + c] * b[i + 3] / 255);
-    difference += Math.abs(a[i + 3] - b[i + 3]);
-  }
+  // Both samples already contain one premultiplication of decoded RGBA.
+  for (let i = 0; i < a.length; i++) difference += Math.abs(a[i] - b[i]);
   // Retain the previous absolute thumbnail tolerance; only the unrelated-neighbor ratio was removed.
   return difference / a.length <= .75;
 }

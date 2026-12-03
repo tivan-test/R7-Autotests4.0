@@ -157,6 +157,8 @@ isolatedTest('sticker cleanup continues after panel and PANDA failures', async (
   let phase: 'selection' | 'cleanup';
   let failVisibility: boolean;
   let order: string[];
+  let released: string[];
+  const stickersTab = { click: async () => {} };
   const panelError = Error('panel failed');
   const pandaError = Error('PANDA deletion failed');
   const primary = Error('PANDA send failed after confirmation');
@@ -188,7 +190,7 @@ isolatedTest('sticker cleanup continues after panel and PANDA failures', async (
         },
       },
       openSmiles: async () => {},
-      stickers: { click: async () => {} },
+      stickers: stickersTab,
     }),
   }));
   mock.module('../../tests/web-pc/fixtures/chat-map/confirmed-message', () => ({
@@ -214,12 +216,21 @@ isolatedTest('sticker cleanup continues after panel and PANDA failures', async (
   mock.module('../../tests/web-pc/fixtures/personal-messages/revisions/ced2697c23d8abcc/sent-sticker', () => ({
     stickerImage: async () => {},
   }));
+  // Drawing validation has native-browser controls; this contract isolates cleanup failures.
+  mock.module('../../tests/web-pc/fixtures/personal-messages/sticker-drawing', () => ({
+    prepareStickerDrawing: async (_root: unknown, neutral: unknown, name: string, src: string, neighbors: boolean) => {
+      expect(neutral).toBe(stickersTab);
+      expect([name, src, neighbors]).toEqual([selected, selected, false]);
+      return { key: name, point: async () => ({ x: 1, y: 1 }), dispose: async () => { released.push(name); } };
+    },
+  }));
   const { withOrderedStickers } = await import('../../tests/web-pc/fixtures/personal-messages/ordered-sticker-selection');
 
   for (failVisibility of [true, false]) {
     const { attachments, testInfo, screenshot } = diagnostics();
     phase = 'selection';
     order = [];
+    released = [];
     const page = { screenshot, mouse: { click: async () => {} } } as unknown as Page;
     const thrown = await withOrderedStickers(page, testInfo, async fixture => {
       try {
@@ -229,6 +240,7 @@ isolatedTest('sticker cleanup continues after panel and PANDA failures', async (
     }).catch(error => error);
 
     expect(order).toEqual([failVisibility ? 'check panel' : 'close panel', 'PANDA', 'MONSTER']);
+    expect(released).toEqual(['MONSTER', 'PANDA']);
     if (failVisibility) expect(thrown).toBe(primary);
     else {
       expect(thrown).toBeInstanceOf(AggregateError);

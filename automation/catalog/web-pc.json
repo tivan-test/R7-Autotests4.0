@@ -299,7 +299,7 @@
       "id": "SM-0059",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0059-attachment-map.spec.ts",
-      "sourceSha256": "6e6f04379486876e8344a523fffa78fe6f7694498d3619f8bdfee5ab3bb386f1",
+      "sourceSha256": "277297ae1bd6298942d8536e13bf92336a4328f6368c036d41ed350cd60c57d7",
       "sourceUuid": "9429dded-7a35-466f-96ac-f5d3f31ac640",
       "registryRowId": "649cbe39-11eb-4afb-adf4-1bd5b5a9b705"
     },

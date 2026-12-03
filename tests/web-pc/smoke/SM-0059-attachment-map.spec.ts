@@ -26,7 +26,7 @@ test('SM-0059 Открыть карту из меню скрепки', {
 }, async ({ page }, testInfo) => {
   const chat = await test.step('Предусловие. Открыть личный чат П1 с П2 и проверить пустое поле.', () =>
     openPeerChat(page));
-  const modal = page.getByTestId('modal').filter({ has: page.getByTestId('location-select-map') });
+  const modal = page.getByTestId('modal').filter({ has: page.getByTestId('cancel-location-button') }).filter({ has: page.getByTestId('send-location-button') });
   const map = modal.getByTestId('location-select-map');
   const cancel = modal.getByRole('button', { name: /^отменить$/i });
   await expect(modal).toBeHidden();
@@ -43,7 +43,9 @@ test('SM-0059 Открыть карту из меню скрепки', {
     await test.step('1. Нажать «Точка на карте» и дождаться, пока появятся улицы и метка.', async () => {
       await menuOptionIn(menu, 'Точка на карте').click();
       // Ожидание 1: После шага 1 открылась карта с меткой, кнопками «Отменить» и «Отправить».
-      await expect(map).toBeVisible();
+      await expect(modal).toBeVisible();
+      // The client may wait up to 30 seconds for native geolocation before rendering its fallback map.
+      await expect(map).toBeVisible({ timeout: 35_000 });
       await expect.poll(() => visibleMapLayers(map), { timeout: 20_000 }).toEqual({ streets: true, marker: true });
       await expect(cancel).toBeVisible();
       await expect(modal.getByRole('button', { name: /^отправить$/i })).toBeVisible();

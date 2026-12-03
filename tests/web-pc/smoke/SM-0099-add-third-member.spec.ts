@@ -35,6 +35,9 @@ test('SM-0099 Открыть группу у добавленного П3', {
       // Ожидание 1: После шага 5 П3 видит группу с заданным названием и список из П1, П2 и П3.
       await expect(groupTile(third, name)).toBeVisible();
       await list.exact([participantName(1), participantName(2), thirdName()]);
+      await testInfo.attach('SM-0099-P3-members', {
+        body: await third.screenshot(), contentType: 'image/png',
+      });
     });
   });
 });

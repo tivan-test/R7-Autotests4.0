@@ -395,7 +395,7 @@
       "id": "SM-0071",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0071-cancel-map.spec.ts",
-      "sourceSha256": "c87007fff2a1a78406a7eaf83b260138576387a72a2db77b58ce5cb16a11fde5",
+      "sourceSha256": "d3c200519cb3853d1806276500f41d68864c1d952a37972dca5caaa5baa0e348",
       "sourceUuid": "5ea33566-e7d8-4166-bb32-011c250d0e7c",
       "registryRowId": "43a324c1-c7b8-4a9e-b144-88318495dfbc"
     },

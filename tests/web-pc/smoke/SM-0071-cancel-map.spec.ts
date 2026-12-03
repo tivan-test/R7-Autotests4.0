@@ -2,9 +2,10 @@
 // Редакция: 6326610147a8b62541051bf6845472ad26007b20746e1e9d71d80e6a8de3c981
 import { expect, test, type Locator } from '@playwright/test';
 import { observeMessageCount } from '../fixtures/personal-messages/observe-message-count';
-import { assertSameChat, openPeerChat, withTestCleanup } from '../fixtures/chat';
+import { assertSameChat, withTestCleanup } from '../fixtures/chat';
 import { dismissOpenMenus, menuOptionIn, openAttachmentMenu } from '../fixtures/attachment-ui';
-import { messageIds, readHistory } from '../fixtures/chat-dialogs/empty-draft';
+import { messageIds } from '../fixtures/chat-dialogs/empty-draft';
+import { openPeerChatAtLatest } from '../fixtures/chat-dialogs/latest-history';
 
 function visibleMapLayers(map: Locator) {
   return map.evaluate(container => {
@@ -25,24 +26,30 @@ function visibleMapLayers(map: Locator) {
 
 test('SM-0071 Отменить выбор точки без перемещения метки', {
   tag: ['@smoke', '@accounts-1'],
-}, async ({ page }, testInfo) => {
+}, async ({ page, baseURL }, testInfo) => {
   const socket=observeMessageCount(page);
-  const chat = await openPeerChat(page);
+  if (!baseURL) throw Error('Не задан адрес тестового стенда.');
+  const { chat, before: original } = await openPeerChatAtLatest(page, new URL(baseURL).origin);
   await expect.poll(socket.live).toBe(true);
   const initialSent=socket.sent();
-  const original = await readHistory(chat);
   expect(original.length, 'Последнее сообщение известно до открытия карты').toBeGreaterThan(0);
-  const modal = page.getByTestId('modal').filter({ has: page.getByTestId('location-select-map') });
+  const modal = page.getByTestId('modal').filter({ has: page.getByTestId('cancel-location-button') }).filter({ has: page.getByTestId('send-location-button') });
   const map = modal.getByTestId('location-select-map');
   const cancel = modal.getByRole('button', { name: /^отменить$/i });
   await withTestCleanup({ page, testInfo, cleanup: async () => {
-    if (await modal.isVisible()) await cancel.click();
+    if (await modal.isVisible()) {
+      await cancel.click();
+      await expect(modal).toBeHidden();
+      await assertSameChat(chat);
+    }
     await dismissOpenMenus(chat);
   } }, async () => {
     await test.step('Предусловие. Открыть карту, дождаться улиц и начальной метки.', async () => {
       const menu = await openAttachmentMenu(chat);
       await menuOptionIn(menu, 'Точка на карте').click();
-      await expect(map).toBeVisible();
+      await expect(modal).toBeVisible();
+      // The client may wait up to 30 seconds for native geolocation before rendering its fallback map.
+      await expect(map).toBeVisible({ timeout: 35_000 });
       await expect.poll(() => visibleMapLayers(map), { timeout: 20_000 }).toEqual({ streets: true, marker: true });
     });
     await test.step('1. Нажать «Отменить».', async () => {

@@ -114,7 +114,7 @@ worker('captures and stops native tracks in independent participant contexts', a
     await p2.goto(insecureUrl);
     expect(await p2.evaluate(() => ({ secure: isSecureContext, capture: !!navigator.mediaDevices })))
       .toEqual({ secure: false, capture: false });
-    const captureUnavailable = browser.browserType().name() === 'chromium'
+    const captureUnavailable = browser.browserType().name() === 'chromium' && info.project.name !== 'chromium'
       ? "Permission can't be granted in current context"
       : 'MediaDevicesUnavailable';
     await expect(confirmDevices(p2, true)).rejects.toThrow(captureUnavailable);

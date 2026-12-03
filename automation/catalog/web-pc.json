@@ -107,7 +107,7 @@
       "id": "SM-0032",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0032-do-not-disturb.spec.ts",
-      "sourceSha256": "a0a0232ac548649150f18398335a33aba1bbd2ac211e344507652d5f90120811",
+      "sourceSha256": "97dbafbb666251c43c66fad8f640139e2e7d117e8f5f38af386758b71f013238",
       "sourceUuid": "80d09c7b-0851-49b5-878f-39d241f4fd52",
       "registryRowId": "3939562b-7777-4e15-9a5a-53621acc2cd9"
     },

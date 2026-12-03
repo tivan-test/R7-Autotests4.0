@@ -5,7 +5,7 @@ import { coreBrowserIds } from '../../../runner/browsers';
 const launchMarker = '--r7-media-worker-project-option';
 const explicitChrome = process.env.R7_MEDIA_EXPLICIT_CHROME;
 
-const projects = coreBrowserIds.map(name => {
+const projects = [...coreBrowserIds, 'chromium' as const].map(name => {
   const project = mainConfig.projects?.find(candidate => candidate.name === name);
   if (!project?.use) throw Error(`Missing Playwright project ${name}`);
   const { storageState: _storageState, ...use } = project.use;

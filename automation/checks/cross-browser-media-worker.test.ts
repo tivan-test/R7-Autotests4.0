@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const mediaWorkerLaunches = {
+  chromium: `/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux${process.arch === 'arm64' ? '-arm64' : '64'}/chrome-headless-shell`,
   chrome: '/opt/google/chrome/chrome',
   edge: '/opt/microsoft/msedge/msedge',
   firefox: '/ms-playwright/firefox-1555/firefox/firefox',
@@ -41,12 +42,14 @@ for (const [profile, executable] of Object.entries(mediaWorkerLaunches)) {
       expect(processExits).toHaveLength(launches.length);
       for (const launch of launches) {
         expect(launch[1], `${profile} actual worker executable`).toBe(executable);
-        if (profile === 'chrome' || profile === 'edge' || profile === 'chrome-explicit-path') {
+        if (profile === 'chromium' || profile === 'chrome' || profile === 'edge' || profile === 'chrome-explicit-path') {
           expect(launch[0]).toContain('--r7-media-worker-project-option');
           expect(launch[0]).toContain('--use-fake-device-for-media-stream');
         } else {
           expect(launch[0]).not.toContain('--use-fake-device-for-media-stream');
         }
+        if (profile === 'chromium') expect(launch[0]).toContain('--auto-accept-camera-and-microphone-capture');
+        else expect(launch[0]).not.toContain('--auto-accept-camera-and-microphone-capture');
       }
       expect(output).toContain('R7_MEDIA_TRACKS ');
       expect(output).toContain('R7_MEDIA_LATE_TRACKS ');

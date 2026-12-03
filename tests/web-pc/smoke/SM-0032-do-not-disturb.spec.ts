@@ -28,7 +28,16 @@ test('SM-0032 Включить режим «Не беспокоить»', { tag:
       await openFreshProfile();
       if (await toggle.getAttribute('data-state') === 'true') {
         await expect(toggle).toBeEnabled();
-        await toggle.click();
+        const [response] = await Promise.all([
+          page.waitForResponse(response => {
+            const url = new URL(response.url());
+            return url.origin === new URL(page.url()).origin && url.pathname === '/api/v2/user/dnd'
+              && response.request().method() === 'POST' && response.request().postDataJSON()?.state === 0;
+          }),
+          toggle.click(),
+        ]);
+        expect(response.status(), 'Сервер подтвердил отключение режима до перезагрузки').toBe(200);
+        expect(await response.finished()).toBeNull();
       }
       await expect(toggle).toHaveAttribute('data-state', 'false');
       await openFreshProfile();

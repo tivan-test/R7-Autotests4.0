@@ -13,7 +13,14 @@ type LocalEditor = {
   copyFresh(copy: () => Promise<void>): Promise<(options?: { atEnd?: boolean }) => Promise<string>>;
 };
 
-export async function withLocalEditor(page: Page, body: (f: LocalEditor) => Promise<void>) {
+type PasteConfirmation = (check: () => Promise<boolean>, message: string) => Promise<void>;
+const confirmPaste: PasteConfirmation = async (check, message) => {
+  await expect.poll(check, { message }).toBe(true);
+};
+
+// Contracts can control when the polling deadline expires while retaining real keyboard input.
+export async function withLocalEditor(page: Page, body: (f: LocalEditor) => Promise<void>,
+  confirmation: PasteConfirmation = confirmPaste) {
   const context = page.context();
   const origin = new URL(page.url()).origin;
   const chromium = context.browser()?.browserType().name() === 'chromium';
@@ -75,7 +82,7 @@ export async function withLocalEditor(page: Page, body: (f: LocalEditor) => Prom
       let closed = false;
       let result = '';
       try {
-        await expect.poll(async () => {
+        await confirmation(async () => {
           if (closed) return false;
           if (attempt.state === 'ready') {
             const restored = await restore(base, operation);
@@ -93,7 +100,7 @@ export async function withLocalEditor(page: Page, body: (f: LocalEditor) => Prom
           }
           result = value;
           return true;
-        }, { message }).toBe(true);
+        }, message);
         return result;
       } finally {
         // The polling deadline may expire with a keyboard command still in flight.

@@ -1,4 +1,5 @@
 import { dockerWorkerSource } from './docker-execution';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { relative, sep } from 'node:path';
@@ -19,8 +20,9 @@ type Attempt = {
   annotation: TestInfo['annotations'][number];
   browsers: WeakMap<Browser, number>;
 };
-type NativeToken = { attempt: Attempt; index: number };
-type NativeBinding = { token: NativeToken; child: Launch };
+type NativeToken = { attempt: Attempt; index: number; browser?: Browser };
+type NativeBinding = { token: NativeToken; child: Launch | undefined };
+const nativeLaunchScope = new AsyncLocalStorage<{ token: NativeToken; profile: string }>();
 const localRequire = createRequire(import.meta.url);
 const attempts = new WeakMap<TestInfo, Attempt>();
 const native = new WeakMap<Browser, NativeBinding>();
@@ -65,19 +67,35 @@ function recordUnknownBrowser(attempt: Attempt, role: 'worker' | 'native-picker'
   if (index <= maxAttemptProcesses) mark(attempt, index, { ordinal: index + 1, role, status: 'unknown', reason: 'process-unconfirmed' });
 }
 
-function localLaunch(browser: Browser): Launch | undefined {
-  const internal = browser as Browser & {
-    _connection?: { toImpl?: (object: Browser) => { options?: { browserProcess?: { process?: Launch } } } | undefined };
+function localBrowserOptions(browser: Browser): {
+  userDataDir?: string;
+  browserProcess?: {
+  process: ChildProcess; close(): Promise<void>; kill(): Promise<void>;
   };
-  return internal._connection?.toImpl?.(browser)?.options?.browserProcess?.process;
+} | undefined {
+  if (packageInfo.version !== attemptPlaywrightVersion) return;
+  const internal = browser as Browser & {
+    _connection?: { toImpl?: (object: Browser) => { options?: { userDataDir?: string; browserProcess?: {
+      process: ChildProcess; close(): Promise<void>; kill(): Promise<void>;
+    } } } | undefined };
+  };
+  return internal._connection?.toImpl?.(browser)?.options;
 }
+
+export function localBrowserProcess(browser: Browser) { return localBrowserOptions(browser)?.browserProcess; }
 
 function observe(context: BrowserContext): void {
   try {
     const browser = context.browser();
-    const attempt = currentAttempt();
+    const scope = nativeLaunchScope.getStore();
+    const scoped = scope && browser && localBrowserOptions(browser)?.userDataDir === scope.profile ? scope.token : undefined;
+    const attempt = scoped?.attempt ?? currentAttempt();
     if (!attempt) return;
     if (!browser) return recordUnknownBrowser(attempt, 'worker');
+    if (scoped && !scoped.browser) {
+      scoped.browser = browser;
+      native.set(browser, { token: scoped, child: localBrowserProcess(browser)?.process });
+    }
     if (attempt.browsers.has(browser)) return;
     const binding = native.get(browser);
     const nativeIndex = binding?.token.attempt === attempt ? binding.token.index : undefined;
@@ -87,7 +105,7 @@ function observe(context: BrowserContext): void {
     const entry = { ordinal: index + 1, role } as const;
     attempt.browsers.set(browser, index);
     mark(attempt, index, { ...entry, status: 'pending' });
-    const launch = binding ? (nativeIndex === undefined ? undefined : binding.child) : localLaunch(browser);
+    const launch = binding ? (nativeIndex === undefined ? undefined : binding.child) : localBrowserProcess(browser)?.process;
     const id = browserIdForProject(attempt.observation.key.project);
     const profile = browserProfile(id, { R7_YANDEX_EXECUTABLE: process.env[verifiedYandexExecutableKey] });
     if (browser.browserType().name() !== profile.engine) {
@@ -115,6 +133,10 @@ function observe(context: BrowserContext): void {
       finish({ ...entry, status: 'unknown', reason: 'process-unconfirmed' });
     }).finally(() => clearTimeout(deadline));
   } catch { /* An unsupported observer must not interfere with context creation. */ }
+}
+
+export function observeNativeLaunch<T>(token: NativeToken | undefined, profile: string, launch: () => Promise<T>): Promise<T> {
+  return token ? nativeLaunchScope.run({ token, profile }, launch) : launch();
 }
 
 export function installAttemptEvidence(): void {

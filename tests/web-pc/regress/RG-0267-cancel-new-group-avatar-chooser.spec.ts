@@ -21,7 +21,7 @@ test('RG-0267 Закрыть диалог без выбора и провери�
       await expect.poll(cameraShape).not.toBe('');
       const initialCamera = await cameraShape();
       await picker.verifyAndCancel({ trigger: avatar.button, input: avatar.file }, dialog => {
-        expect(dialog.role).toBe('GtkFileChooserDialog');
+        expect(dialog.kind).toBe('file-chooser');
       }, cancel => test.step('1. Закрыть системное окно выбора файла кнопкой отмены.', async () => {
         await cancel();
         // Ожидание 1: После шага 1 снова видна форма создания группы, вместо аватара остаётся значок камеры.

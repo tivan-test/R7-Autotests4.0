@@ -46,7 +46,8 @@ test('SM-0034 Найти заметку «Избранного» в общем �
             row.getByTestId('message-preview-search-item').evaluateAll(readVisibleTexts),
             row.getByTestId('contact-header-name-search-item').evaluateAll(readVisibleTexts),
           ]);
-          return previews.includes(text) ? { previews, names } : null;
+          // Source labels collapse the template's surrounding whitespace in the rendered UI.
+          return previews.includes(text) ? { previews, names: names.map(name => name.trim()) } : null;
         }));
         return results.filter(result => result !== null);
       }, {

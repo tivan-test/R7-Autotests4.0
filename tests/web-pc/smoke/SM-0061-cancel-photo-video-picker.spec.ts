@@ -27,7 +27,7 @@ test('SM-0061 Закрыть выбор фото или видео без вло
         return command;
       });
       await picker.verifyAndCancel(option, dialog => {
-        expect(dialog.role).toBe('GtkFileChooserDialog');
+        expect(dialog.kind).toBe('file-chooser');
       }, cancel => test.step('1. В системном окне нажать «Отмена», оставив выбор файла пустым.', async () => {
         await cancel();
         // Ожидание 1: После шага 1 снова виден чат с П2. Поле ввода пустое, превью вложения и нового сообщения в переписке нет.

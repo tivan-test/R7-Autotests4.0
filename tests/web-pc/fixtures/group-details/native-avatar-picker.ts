@@ -28,10 +28,10 @@ async function observeFile(input: Locator, testInfo?: NativePickerOptions['testI
   };
 }
 
-async function calibrate(browser: Browser, native: NativeAction, testInfo?: NativePickerOptions['testInfo']) {
-  const context=await browser.newContext();
-  return withNativeCleanup({ testInfo, cleanup: [['Закрыть контекст калибровки аватара', () => context.close()]] }, async () => {
-    const page=await context.newPage();
+async function calibrate(browser: Browser, native: NativeAction, options: NativePickerOptions) {
+  const testInfo = options.testInfo;
+  let names!: { first: string; last: string };
+  await withNativePage(browser, { ...options, source: undefined }, async page => {
     await page.setContent('<input type="file" aria-label="Контроль" accept=".txt,.png">');
     const file=page.getByLabel('Контроль');
     const signature = async (which:'first'|'last', name:string) => {
@@ -49,8 +49,9 @@ async function calibrate(browser: Browser, native: NativeAction, testInfo?: Nati
     expect(first).toMatch(/^[0-9a-f]{64}$/);
     expect(last).toMatch(/^[0-9a-f]{64}$/);
     expect(first).not.toBe(last);
-    return { first,last };
+    names = { first,last };
   });
+  return names;
 }
 
 export async function withNativeAvatar(options: NativePickerOptions,
@@ -59,10 +60,10 @@ export async function withNativeAvatar(options: NativePickerOptions,
   await withNativeFileBrowser(options.browserId, async (browser,native,files) => {
     await writeFile(join(files,png),Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+a7H8AAAAASUVORK5CYII=','base64'));
     await writeFile(join(files,txt),'TEST ordinary text file\n');
-    const names=await calibrate(browser,native,options.testInfo);
+    const names=await calibrate(browser,native,options);
     await withNativePage(browser, options, page =>
       withNativeAvatarPicker(native, names, picker => body(page, picker), options.testInfo));
-  }, options.source, options.testInfo);
+  }, options.source, options.testInfo, options.baseURL);
 }
 
 export function withNativeAvatarPicker(native: NativeAction, names: { first: string; last: string },

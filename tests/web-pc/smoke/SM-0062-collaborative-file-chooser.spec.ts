@@ -22,7 +22,7 @@ test('SM-0062 Открыть выбор совместного документ�
       await test.step('1. Нажать «Загрузить документ с устройства».', async () => {
         await picker.verifyAndCancel(command, dialog => {
           // Ожидание 1: После шага 1 открылось системное окно выбора файла с компьютера.
-          expect(dialog.role).toBe('GtkFileChooserDialog');
+          expect(dialog.kind).toBe('file-chooser');
         });
       });
       await test.step('Постусловие. После подтверждённой браузером отмены вернуться в исходный чат.', async () => {

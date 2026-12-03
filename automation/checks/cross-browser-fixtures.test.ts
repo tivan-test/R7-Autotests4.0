@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { chromium, firefox, webkit, expect as pwExpect, type Browser, type Locator } from '@playwright/test';
 import { browserProfile, coreBrowserIds } from '../runner/browsers';
 import { copyInvitationAddress, withLocalEditor } from '../../tests/web-pc/fixtures/group-invitations/native-clipboard-editor';
@@ -334,6 +334,8 @@ for (const id of ['chromium', 'firefox', 'webkit'] as const) {
       const selection: TextareaSelection = [start, end, 'backward'];
       const restored = { value: base, selection };
       for (const stage of ['result', 'sentinel'] as const) {
+        let expireConfirmation = false;
+        let expiredConfirmations = 0;
         await withLocalEditor(page, async sink => {
           const field = sink.editor;
           const local = field.page();
@@ -351,6 +353,7 @@ for (const id of ['chromium', 'firefox', 'webkit'] as const) {
           }
           const takeEvents = await observeEditorClipboard(field);
           const confirmation = await holdPasteConfirmation(field);
+          expireConfirmation = true;
           if (paste) {
             await expect(paste()).rejects.toThrow('После команды «Копировать» получен свежий текст из буфера');
             expect(await takeEvents()).toEqual([
@@ -376,12 +379,112 @@ for (const id of ['chromium', 'firefox', 'webkit'] as const) {
           await expect(sink.copyFresh(performCopy)).rejects.toThrow('Предыдущая клавиатурная вставка');
           expect(await takeEvents()).toEqual([]);
           if (paste) await expect(paste()).rejects.toThrow('Предыдущая клавиатурная вставка');
+        }, async (check, message) => {
+          if (!expireConfirmation) {
+            await pwExpect.poll(check, { message }).toBe(true);
+            return;
+          }
+          // Expire only after the actual keyboard command and one withheld observation.
+          // A loaded engine can otherwise time out before it reaches that observation.
+          expect(await check()).toBe(false);
+          expiredConfirmations++;
+          throw Error(message);
         });
+        expect(expiredConfirmations).toBe(1);
       }
     } finally {
       await browser.close();
     }
   }, 60_000);
+
+  for (const stage of ['result', 'sentinel'] as const) {
+    for (const timing of ['acknowledgment', 'dispatch'] as const) {
+      test.serial(`CLIP-INVITE delayed ${id}: expiry during ${stage} keyboard ${timing} blocks late changes`, async () => {
+        const browser = await engines[id].launch();
+        try {
+          const { page, copy, performCopy } = await delayedPasteSource(browser);
+        let armed = false;
+        let reach!: () => void;
+        let release!: () => void;
+        const reached = new Promise<void>(resolve => { reach = resolve; });
+        const released = new Promise<void>(resolve => { release = resolve; });
+        let parked: Promise<boolean> | undefined;
+        let commands = 0;
+        const base = 'Первая строка\nвыбор\nПоследняя строка';
+        const start = 'Первая строка\n'.length;
+        const selection: TextareaSelection = [start, start + 'выбор'.length, 'backward'];
+        await withLocalEditor(page, async sink => {
+          const local = sink.editor.page();
+          await sink.editor.fill(base);
+          await local.evaluate(range => {
+            document.querySelector('textarea')!.setSelectionRange(...range);
+          }, selection);
+          const state = () => local.evaluate(() => {
+            const field = document.querySelector('textarea')!;
+            return { value: field.value, selection: [field.selectionStart, field.selectionEnd, field.selectionDirection] };
+          });
+          const before = await state();
+          const paste = stage === 'result' ? await sink.copyFresh(performCopy) : undefined;
+          if (!paste) await copy.evaluate(button => button.removeAttribute('data-written'));
+          const takeEvents = await observeEditorClipboard(sink.editor);
+          const confirmation = await holdPasteConfirmation(sink.editor);
+          const realPress = local.keyboard.press.bind(local.keyboard);
+          const press = spyOn(local.keyboard, 'press').mockImplementation(async (key, options) => {
+            if (!armed || key !== 'ControlOrMeta+v') return realPress(key, options);
+            commands++;
+            if (timing === 'acknowledgment') await realPress(key, options);
+            reach();
+            await released;
+            if (timing === 'dispatch') await realPress(key, options);
+          });
+          try {
+            armed = true;
+            await expect(paste ? paste() : sink.copyFresh(performCopy)).rejects.toThrow(
+              paste ? 'После команды «Копировать» получен свежий текст из буфера' : 'Проверочная строка действительно попала в буфер');
+            expect(commands).toBe(1);
+            expect(await state()).toEqual(before);
+            expect(await confirmation.reads()).toBe(0);
+            const early = await takeEvents();
+            const text = paste ? address : early[0]?.text ?? '';
+            if (!paste) {
+              expect(text).toMatch(/^TEST_Буфер_/u);
+              expect(await copy.getAttribute('data-written')).toBeNull();
+            }
+            if (timing === 'acknowledgment') {
+              if (!paste) expectConfirmedCopy(early, text);
+              else expect(early).toEqual([
+                { type: 'paste', text, before: base, selection },
+                { type: 'input', text: base.slice(0, selection[0]) + text + base.slice(selection[1]) },
+              ]);
+            } else {
+              expect(early).toEqual(paste ? [] : [{ type: 'copy', text }]);
+            }
+            release();
+            expect(await parked).toBe(false);
+            expect(await takeEvents()).toEqual(timing === 'acknowledgment' ? [] : [
+              { type: 'paste', text, before: base, selection },
+            ]);
+            expect(await state()).toEqual(before);
+            await expect(sink.copyFresh(performCopy)).rejects.toThrow('Предыдущая клавиатурная вставка');
+            if (paste) await expect(paste()).rejects.toThrow('Предыдущая клавиатурная вставка');
+            expect(await takeEvents()).toEqual([]);
+          } finally {
+            release();
+            try { await parked; } finally { press.mockRestore(); }
+          }
+        }, async (check, message) => {
+          if (!armed) return pwExpect.poll(check, { message }).toBe(true);
+          parked = check();
+          void parked.catch(() => {});
+            await Promise.race([reached, parked.then(() => {
+              throw Error('Проверка вставки завершилась до клавиатурного барьера');
+            })]);
+          throw Error(message);
+        });
+        } finally { await browser.close(); }
+      }, 60_000);
+    }
+  }
 }
 
 for (const id of coreBrowserIds) {

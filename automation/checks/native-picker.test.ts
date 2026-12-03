@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { menuOptionIn } from '../../tests/web-pc/fixtures/attachment-ui';
 import { BEFORE_CLEANUP_SCREENSHOT, CLEANUP_FAILURE } from '../runner/test-cleanup';
 import { gtkController } from '../../tests/web-pc/fixtures/group-details/gtk-avatar-controller';
+import { localBrowserProcess } from '../runner/attempt-browser-evidence';
+import * as browserEnvironment from '../runner/browser-environment';
 import { withNativeAvatar, withNativeAvatarPicker } from '../../tests/web-pc/fixtures/group-details/native-avatar-picker';
 import { nativePicker, withNativeCleanup, withNativeFileBrowser, withNativeFilePicker, withNativePage, withOpenedNativeDialog, type NativeAction } from '../../tests/web-pc/fixtures/native-file-picker';
 
@@ -75,8 +77,20 @@ function portablePicker(failures: Partial<Record<PickerOperation, unknown>> = {}
       }
     },
   };
-  return { calls, diagnostics, trigger, input, browser, native, testInfo };
+  return { calls, diagnostics, trigger, input, browser, native, testInfo, watch };
 }
+
+test('rejects a second file activation while the native dialog is becoming visible', async () => {
+  const fake = portablePicker();
+  let entered = false;
+  const native: NativeAction = async operation => {
+    if (operation === 'visible') fake.watch.result = () => ({ activated: true, ambiguous: true, multiple: false });
+    return fake.native(operation);
+  };
+  await expect(withOpenedNativeDialog(native, fake.trigger, async () => { entered = true; }, fake.testInfo))
+    .rejects.toThrow('Не подтверждено точное поле выбора файла');
+  expect(entered).toBe(false);
+});
 
 test('preserves the body rejection across dialog cleanup and context close', async () => {
   const bodyError = Error('original assertion');
@@ -304,7 +318,7 @@ nativeTest('a file action shows the native dialog and Cancel closes it without s
         </script>`);
       const events = page.getByLabel('File events');
       await picker.verifyAndCancel(page.getByRole('button', { name: 'Attachment' }), async dialog => {
-        expect(dialog.role).toBe('GtkFileChooserDialog');
+        expect(dialog.kind).toBe('file-chooser');
         expect(dialog.title.length).toBeGreaterThan(0);
         expect(dialog.multiple).toBe(multiple);
         expect(await events.textContent()).toBe('waiting');
@@ -373,16 +387,17 @@ nativeTest('the selected browser rejects a real file Open in place of Cancel', a
   await withNativeFileBrowser(browserId, async (browser, native, files) => {
     expect(browser.browserType().name()).toBe(browserProfile(browserId, {}).engine);
     await writeFile(join(files, 'only.txt'), 'synthetic');
-    const page = await browser.newPage();
-    await page.setContent('<input type="file">');
-    const picker = nativePicker(async action => {
-      if (action !== 'cancel') return native(action);
-      await native('folder');
-      await native('first');
-      return native('open');
+    await withNativePage(browser, { browserId }, async page => {
+      await page.setContent('<input type="file">');
+      const picker = nativePicker(async action => {
+        if (action !== 'cancel') return native(action);
+        await native('folder');
+        await native('first');
+        return native('open');
+      });
+      await expect(picker.verifyAndCancel(page.locator('input'), () => {})).rejects.toThrow(/Нативная отмена/);
+      expect(await page.locator('input').inputValue()).toEndWith('only.txt');
     });
-    await expect(picker.verifyAndCancel(page.locator('input'), () => {})).rejects.toThrow(/Нативная отмена/);
-    expect(await page.locator('input').inputValue()).toEndWith('only.txt');
   });
 }, 40_000);
 
@@ -422,7 +437,7 @@ nativeTest('a locator-only command rejects a page listener opening a neighboring
     const menu = page.getByTestId('context-menu');
     const command = menuOptionIn(menu, 'Attachment');
     const verify = () => picker.verifyAndCancel(command, dialog => {
-      expect(dialog.role).toBe('GtkFileChooserDialog');
+      expect(dialog.kind).toBe('file-chooser');
     });
     expect(await command.isVisible()).toBe(true);
     await expect(verify()).rejects.toThrow(/точное поле/);
@@ -502,13 +517,12 @@ for (const stage of ['launch', 'connect'] as const) {
     let entered!: () => void, release!: () => void;
     const blocked = new Promise<void>(resolve => { entered = resolve; });
     const gate = new Promise<void>(resolve => { release = resolve; });
-    let owned: BrowserServer | undefined;
+    let owned: Pick<BrowserServer, 'process' | 'kill'> | undefined;
     let directory = '';
     let displayPids: number[] = [];
     let bodyEntered = false;
     let attempt: Promise<unknown> | undefined;
-    const launch = spyOn(engine, 'launchServer').mockImplementation(async options => {
-      const env = options!.env!;
+    const rememberDisplay = async (env: Record<string, string | undefined>) => {
       directory = env.TMPDIR!;
       const xpid = Number((await readFile('/tmp/.X' + env.DISPLAY!.slice(1) + '-lock', 'utf8')).trim());
       const { stdout } = await promisify(execFile)('dbus-send', [
@@ -519,14 +533,31 @@ for (const stage of ['launch', 'connect'] as const) {
       expect(xpid).toBeGreaterThan(1);
       expect(busPid).toBeGreaterThan(1);
       displayPids = [xpid, busPid];
+    };
+    const launch = spyOn(engine, 'launchServer').mockImplementation(async options => {
+      await rememberDisplay(options!.env!);
       // A real headless server can survive the loss of X. Delay handing its handle to the helper.
       owned = await originalLaunch({ ...options, headless: true });
       if (stage === 'launch') { entered(); await gate; }
-      return owned;
+      return owned as BrowserServer;
     });
     const connect = spyOn(engine, 'connect').mockImplementation(async (endpoint: string | Parameters<typeof engine.connect>[0], options?: Parameters<typeof engine.connect>[0]) => {
       if (stage === 'connect') { entered(); await gate; }
       return typeof endpoint === 'string' ? originalConnect(endpoint, options) : originalConnect(endpoint);
+    });
+    const originalPersistent = webkit.launchPersistentContext.bind(webkit);
+    const persistent = spyOn(webkit, 'launchPersistentContext').mockImplementation(async (dir, options) => {
+      await rememberDisplay(options!.env!);
+      const context = await originalPersistent(dir, { ...options, headless: true });
+      const process = localBrowserProcess(context.browser()!)!;
+      owned = { process: () => process.process, kill: () => process.kill() };
+      if (stage === 'launch') { entered(); await gate; }
+      return context;
+    });
+    const originalObserve = browserEnvironment.observeAttemptBrowser;
+    const observe = spyOn(browserEnvironment, 'observeAttemptBrowser').mockImplementation(async (...args) => {
+      if (profile.engine === 'webkit' && stage === 'connect') { entered(); await gate; }
+      return originalObserve(...args);
     });
     try {
       attempt = withNativeFileBrowser(browserId, async () => { bodyEntered = true; }, source)
@@ -549,6 +580,8 @@ for (const stage of ['launch', 'connect'] as const) {
       await attempt;
       launch.mockRestore();
       connect.mockRestore();
+      persistent.mockRestore();
+      observe.mockRestore();
       await owned?.kill();
       await outer.close();
     }
@@ -563,6 +596,7 @@ nativeTest('source closure during private display preparation stops Xvfb before 
   const barrier = await mkdtemp(join(tmpdir(), 'r7-dbus-barrier-'));
   const originalPath = process.env.PATH;
   const launch = spyOn(engine, 'launchServer');
+  const persistentLaunch = spyOn(engine, 'launchPersistentContext');
   let attempt: Promise<unknown> | undefined;
   try {
     // The real Xvfb has started. Hold its child before the private session prints DISPLAY and bus address.
@@ -581,11 +615,13 @@ exec cat >/dev/null
     const result = await Promise.race([attempt, Bun.sleep(3000).then(() => 'still pending')]);
     expect(result).toMatch(/Исходная страница закрыта/);
     expect(launch).not.toHaveBeenCalled();
+    expect(persistentLaunch).not.toHaveBeenCalled();
     for (const path of [dir, '/proc/' + xpid, '/proc/' + childPid]) await expect(access(path)).rejects.toThrow();
   } finally {
     process.env.PATH = originalPath;
     await attempt;
     launch.mockRestore();
+    persistentLaunch.mockRestore();
     await rm(barrier, { recursive: true, force: true });
     await outer.close();
   }

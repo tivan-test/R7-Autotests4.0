@@ -57,6 +57,7 @@ atom = bind(x, 'XInternAtom', word, ptr, string, integer)
 property_value = bind(x, 'XGetWindowProperty', integer, ptr, word, word, c.c_long, c.c_long,
                       integer, word, ref(word), ref(integer), ref(word), ref(word), ref(ptr))
 owner = int(os.environ['R7_NATIVE_OWNER'])
+gtk4 = os.environ.get('R7_NATIVE_GTK') == '4'
 
 def prop(win, name):
     kind, fmt, count, remaining, value = word(), integer(), word(), word(), ptr()
@@ -76,10 +77,15 @@ def dialog():
     assert tree(display, root, c.byref(returned), c.byref(parent), c.byref(children), c.byref(count))
     try:
         for win in children[:count.value]:
-            if prop(win, 'WM_WINDOW_ROLE') != b'GtkFileChooserDialog': continue
+            if not gtk4 and prop(win, 'WM_WINDOW_ROLE') != b'GtkFileChooserDialog': continue
             if prop(win, '_NET_WM_WINDOW_TYPE') != atom(display,b'_NET_WM_WINDOW_TYPE_DIALOG',0): continue
             parent_win = prop(win, 'WM_TRANSIENT_FOR')
             if not parent_win or prop(win, '_NET_WM_PID') != owner or prop(parent_win, '_NET_WM_PID') != owner: continue
+            if gtk4:
+                # GTK4 no longer sets WM_WINDOW_ROLE. The verified MiniBrowser owns both windows.
+                if prop(win, 'WM_CLASS') != b'MiniBrowser\x00MiniBrowser\x00': continue
+                if prop(win, '_NET_WM_NAME') not in (b'Select File', b'Select Files'): continue
+                if prop(parent_win, '_NET_WM_WINDOW_TYPE') != atom(display,b'_NET_WM_WINDOW_TYPE_NORMAL',0): continue
             info = WindowAttributes()
             if not attributes(display,win,c.byref(info)) or info.map_state != IsViewable: continue
             # These actions use the Adwaita scale-1 list and bottom action area.
@@ -150,7 +156,7 @@ elif command=='open' or command=='cancel':
     bounds = WindowAttributes()
     assert attributes(display,win,c.byref(bounds)) and bounds.map_state == IsViewable
     # Adwaita at scale 1 places Cancel immediately to the left of Open in the bottom action area.
-    from_right = 45 if command=='open' else 138
+    from_right = 45 if command=='open' else (106 if gtk4 else 138)
     raise_window(display,win)
     motion(display,-1,bounds.x+bounds.width-from_right,bounds.y+bounds.height-24,0)
     button(display,1,1,0)

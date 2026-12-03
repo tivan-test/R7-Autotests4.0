@@ -17,7 +17,7 @@ test('RG-0287 Открыть диалог выбора аватара', {
       await test.step('1. Нажать круглый значок камеры над названием группы.', async () => {
         await picker.verifyAndCancel({ trigger: avatar.button, input: avatar.file }, dialog => {
           // Ожидание 1: После шага 1 открывается окно выбора файла на компьютере.
-          expect(dialog.role).toBe('GtkFileChooserDialog');
+          expect(dialog.kind).toBe('file-chooser');
         });
         await expect(avatar.file).toHaveJSProperty('value', '');
       });

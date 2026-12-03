@@ -1,4 +1,4 @@
-import { chromium, firefox, webkit, expect, type Browser, type BrowserServer, type ElementHandle, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { chromium, firefox, webkit, expect, type Browser, type BrowserContext, type BrowserServer, type ElementHandle, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -9,12 +9,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { inspect, promisify } from 'node:util';
 import { BEFORE_CLEANUP_SCREENSHOT, CLEANUP_FAILURE } from '../../../automation/runner/test-cleanup';
-import { beginNativeBrowserObservation, bindNativeBrowser } from '../../../automation/runner/attempt-browser-evidence';
+import { beginNativeBrowserObservation, bindNativeBrowser, localBrowserProcess, observeNativeLaunch } from '../../../automation/runner/attempt-browser-evidence';
+import { observeAttemptBrowser } from '../../../automation/runner/browser-environment';
 import { browserProfile, requireYandexExecutable, verifiedYandexExecutableKey, type BrowserId } from '../../../automation/runner/browsers';
 import { redact } from '../../../automation/runner/env';
 import { gtkController } from './group-details/gtk-avatar-controller';
 
 const command = promisify(execFile);
+const persistentPages = new WeakMap<Browser, { context: BrowserContext; page: Page; borrowed: boolean }>();
 export type NativeAction = (name: 'visible' | 'folder' | 'first' | 'last' | 'open' | 'cancel' | 'dismiss') => Promise<string>;
 
 export type NativePickerOptions = {
@@ -75,7 +77,7 @@ async function bounded<T>(work: Promise<T>, millis: number, reason: string) {
 
 export async function withNativeFileBrowser(browserId: BrowserId,
   body: (browser: Browser, native: NativeAction, files: string) => Promise<void>, source?: Page,
-  testInfo?: NativePickerOptions['testInfo']) {
+  testInfo?: NativePickerOptions['testInfo'], baseURL?: string) {
   const observation = beginNativeBrowserObservation();
   if (process.platform !== 'linux') throw Error(`Нативный выбор файла (${browserId}) требует Linux Runner с GTK/X11.`);
   const profile = browserProfile(browserId, {
@@ -88,7 +90,7 @@ export async function withNativeFileBrowser(browserId: BrowserId,
   const env: Record<string, string> = {
     HOME: join(dir, 'home'), TMPDIR: dir, XDG_CONFIG_HOME: join(dir, 'config'), XDG_CACHE_HOME: join(dir, 'cache'),
     XDG_DATA_HOME: join(dir, 'data'), PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: 'C.UTF-8',
-    GTK_THEME: 'Adwaita', GDK_BACKEND: 'x11', NO_AT_BRIDGE: '1', GDK_SCALE: '1', GDK_DPI_SCALE: '1',
+    GTK_THEME: 'Adwaita', GDK_BACKEND: 'x11', NO_AT_BRIDGE: '1', GTK_A11Y: 'none', GDK_SCALE: '1', GDK_DPI_SCALE: '1',
   };
   // Worker teardown closes the original page even when the independent headed page is waiting on GTK.
   const abort = new AbortController();
@@ -99,7 +101,8 @@ export async function withNativeFileBrowser(browserId: BrowserId,
   void interrupted.catch(() => {}); // A pre-closed source can abort before the first awaited stage.
   const setupMillis = 30_000;
   const setupDeadline = setTimeout(() => abort.abort(Error('Истекло время подготовки нативного браузера.')), setupMillis);
-  let serverBrowser: BrowserServer | undefined;
+  let serverBrowser: Pick<BrowserServer, 'close' | 'kill'> | undefined;
+  let persistentBrowser: Browser | undefined;
   let stop: (() => Promise<void>) | undefined;
   let aborted = false;
   return withNativeCleanup({ testInfo, cleanup: [
@@ -111,6 +114,7 @@ export async function withNativeFileBrowser(browserId: BrowserId,
     // On abort, release Xvfb/DBus even when a launch or connection has not returned.
     ['Остановить Xvfb/DBus', () => aborted ? stop?.() : undefined],
     ['Завершить нативный браузер', async () => {
+      if (persistentBrowser) persistentPages.delete(persistentBrowser);
       if (!serverBrowser) return;
       if (aborted) await serverBrowser.kill();
       else {
@@ -130,6 +134,9 @@ export async function withNativeFileBrowser(browserId: BrowserId,
     await Promise.all([mkdir(env.HOME), mkdir(files), mkdir(gtkConfig, { recursive: true })]);
     // The first GTK bookmark opens precisely the two calibration files, even when Firefox creates ~/Downloads.
     await writeFile(join(gtkConfig, 'bookmarks'), pathToFileURL(files).href + ' R7 picker samples\n');
+    const gtk4Config = join(env.XDG_CONFIG_HOME, 'gtk-4.0');
+    await mkdir(gtk4Config, { recursive: true });
+    await writeFile(join(gtk4Config, 'settings.ini'), '[Settings]\ngtk-enable-animations=false\n');
     abort.signal.throwIfAborted();
     const server = spawn('xvfb-run', ['-a', '-s', '-screen 0 1280x960x24 -nolisten tcp', 'dbus-run-session', '--', 'sh', '-c',
       'printf "%s|%s|%s\\n" "$DISPLAY" "$XAUTHORITY" "$DBUS_SESSION_BUS_ADDRESS"; cat >/dev/null'],
@@ -168,28 +175,62 @@ export async function withNativeFileBrowser(browserId: BrowserId,
     if (!/^:\d+$/.test(display) || !auth || !bus) throw Error('Не получено изолированное окружение GTK.');
     Object.assign(env, { DISPLAY: display, XAUTHORITY: auth, DBUS_SESSION_BUS_ADDRESS: bus, R7_NATIVE_DISPLAY: display });
     const engine = { chromium, firefox, webkit }[profile.engine];
-    const launch = engine.launchServer({
-      timeout: setupMillis, headless: false, env, channel: profile.channel, executablePath: profile.executablePath,
-      args: profile.engine === 'chromium' ? ['--lang=en-US', '--disable-dev-shm-usage'] : [],
-    }).then(async server => {
-      // launchServer has no AbortSignal. A handle delivered after cancellation still belongs to this attempt.
-      if (abort.signal.aborted) {
-        return withNativeCleanup({ testInfo, cleanup: [
-          ['Завершить браузер, запустившийся после отмены', () => server.kill()],
-          ['Удалить временное окружение позднего браузера', () => rm(dir, { recursive: true, force: true })],
-        ] }, () => { throw abort.signal.reason; });
-      }
-      serverBrowser = server;
-      return server;
-    });
-    const launched = await Promise.race([launch, interrupted]);
+    let browser: Browser;
+    let pid: number;
+    if (profile.engine === 'webkit') {
+      // MiniBrowser's initial persistent tab can open GTK; newPage is automation-controlled.
+      // Explicit undefined stops Playwright Test injecting locale and replacing that initial tab.
+      const options = { timeout: setupMillis, headless: false, env, baseURL,
+        locale: undefined, storageState: undefined };
+      const profileDir = join(dir, 'profile');
+      const launch = observeNativeLaunch(observation, profileDir, () => webkit.launchPersistentContext(profileDir, options))
+        .then(async context => {
+          const launchedBrowser = context.browser();
+          const process = launchedBrowser && localBrowserProcess(launchedBrowser);
+          const handle = { close: () => context.close(), kill: () => process ? process.kill() : context.close() };
+          if (abort.signal.aborted) {
+            return withNativeCleanup({ testInfo, cleanup: [
+              ['Завершить WebKit, запустившийся после отмены', handle.kill],
+              ['Удалить временное окружение позднего WebKit', () => rm(dir, { recursive: true, force: true })],
+            ] }, () => { throw abort.signal.reason; });
+          }
+          serverBrowser = handle;
+          if (!launchedBrowser || !process) throw Error('Не подтверждён локальный процесс нативного WebKit.');
+          persistentBrowser = launchedBrowser;
+          const page = context.pages()[0];
+          if (!page) throw Error('Не найдена начальная вкладка нативного WebKit.');
+          persistentPages.set(launchedBrowser, { context, page, borrowed: false });
+          const observed = await observeAttemptBrowser(profile, 'native-picker', launchedBrowser.version(), process.process);
+          if (!observed || !('browserPid' in observed)) throw Error('Не подтверждён владелец системного окна WebKit.');
+          return { browser: launchedBrowser, pid: observed.browserPid };
+        });
+      ({ browser, pid } = await Promise.race([launch, interrupted]));
+    } else {
+      const launch = engine.launchServer({
+        timeout: setupMillis, headless: false, env, channel: profile.channel, executablePath: profile.executablePath,
+        args: profile.engine === 'chromium' ? ['--lang=en-US', '--disable-dev-shm-usage'] : [],
+      }).then(async server => {
+        // launchServer has no AbortSignal. A handle delivered after cancellation still belongs to this attempt.
+        if (abort.signal.aborted) {
+          return withNativeCleanup({ testInfo, cleanup: [
+            ['Завершить браузер, запустившийся после отмены', () => server.kill()],
+            ['Удалить временное окружение позднего браузера', () => rm(dir, { recursive: true, force: true })],
+          ] }, () => { throw abort.signal.reason; });
+        }
+        serverBrowser = server;
+        return server;
+      });
+      const launched = await Promise.race([launch, interrupted]);
+      abort.signal.throwIfAborted();
+      const launchedPid = launched.process().pid;
+      if (!launchedPid) throw Error('Не определён процесс браузера для проверки GTK.');
+      pid = launchedPid;
+      browser = await Promise.race([engine.connect(launched.wsEndpoint(), { timeout: setupMillis }), interrupted]);
+      bindNativeBrowser(observation, browser, launched);
+    }
     abort.signal.throwIfAborted();
-    const pid = launched.process().pid;
-    if (!pid) throw Error('Не определён процесс браузера для проверки GTK.');
-    const browser = await Promise.race([engine.connect(launched.wsEndpoint(), { timeout: setupMillis }), interrupted]);
-    bindNativeBrowser(observation, browser, launched);
     clearTimeout(setupDeadline);
-    const nativeEnv = { ...env, R7_NATIVE_OWNER: String(pid) };
+    const nativeEnv = { ...env, R7_NATIVE_OWNER: String(pid), R7_NATIVE_GTK: profile.engine === 'webkit' ? '4' : '3' };
     const native: NativeAction = async name => {
       try {
         const result = await command('python3', ['-c', gtkController, name], {
@@ -224,13 +265,21 @@ async function captureBeforeCleanup(getPage: () => Page | undefined, testInfo?: 
 
 export async function withNativePage(browser: Browser, { source, baseURL, testInfo }: NativePickerOptions,
   body: (page: Page) => Promise<void>) {
-  const context = await browser.newContext({ storageState: await source?.context().storageState(), baseURL, locale: 'ru-RU' });
+  const persistent = persistentPages.get(browser);
+  if (persistent?.borrowed) throw Error('Начальная вкладка нативного браузера уже используется.');
+  const context = persistent?.context ?? await browser.newContext({ storageState: await source?.context().storageState(), baseURL, locale: 'ru-RU' });
+  if (persistent) persistent.borrowed = true;
   let page: Page | undefined;
   await withNativeCleanup({ testInfo, cleanup: [
     ['Снять страницу перед закрытием контекста', failed => failed && captureBeforeCleanup(() => page, testInfo)],
-    ['Закрыть контекст нативной страницы', () => context.close()],
+    ['Закрыть контекст нативной страницы', () => persistent ? persistent.page.goto('about:blank', { timeout: 3000 }) : context.close()],
+    ['Освободить начальную вкладку', () => { if (persistent) persistent.borrowed = false; }],
   ] }, async () => {
-    page = await context.newPage();
+    page = persistent?.page ?? await context.newPage();
+    if (persistent) {
+      await page.goto('about:blank');
+      await context.setStorageState(await source?.context().storageState() ?? { cookies: [], origins: [] });
+    }
     await body(page);
   });
 }
@@ -238,7 +287,7 @@ export async function withNativePage(browser: Browser, { source, baseURL, testIn
 export async function withNativeFilePicker(options: NativePickerOptions,
   body: (page: Page, picker: ReturnType<typeof nativePicker>) => Promise<void>) {
   await withNativeFileBrowser(options.browserId, (browser, native) =>
-    withNativePage(browser, options, page => body(page, nativePicker(native, options.testInfo))), options.source, options.testInfo);
+    withNativePage(browser, options, page => body(page, nativePicker(native, options.testInfo))), options.source, options.testInfo, options.baseURL);
 }
 
 type Trigger = Locator | { trigger: Locator; input: Locator };
@@ -336,7 +385,7 @@ function watchActivation(trigger: Locator, expected?: ElementHandle<HTMLElement 
     }, expected ?? null);
 }
 
-type NativeDialog = { role: 'GtkFileChooserDialog'; title: string; multiple: boolean };
+type NativeDialog = { kind: 'file-chooser'; title: string; multiple: boolean };
 type ActivationWatch = Awaited<ReturnType<typeof watchActivation>>;
 
 export async function withOpenedNativeDialog<T>(native: NativeAction, action: Trigger,
@@ -363,10 +412,12 @@ export async function withOpenedNativeDialog<T>(native: NativeAction, action: Tr
     onClickStart?.();
     clickStarted = true;
     await trigger.click();
-    const title = await native('visible');
     const state = await watch.evaluate(observer => observer.result());
     if (!state.activated || state.ambiguous) throw Error('Не подтверждено точное поле выбора файла.');
-    return body({ role: 'GtkFileChooserDialog', title, multiple: state.multiple === true }, watch);
+    const title = await native('visible');
+    const displayed = await watch.evaluate(observer => observer.result());
+    if (!displayed.activated || displayed.ambiguous) throw Error('Не подтверждено точное поле выбора файла.');
+    return body({ kind: 'file-chooser', title, multiple: state.multiple === true }, watch);
   });
 }
 

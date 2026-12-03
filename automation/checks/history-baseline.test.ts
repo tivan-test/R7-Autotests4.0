@@ -3,7 +3,7 @@ import { chromium, firefox, webkit } from '@playwright/test';
 import type { PeerChat } from '../../tests/web-pc/fixtures/chat';
 import { messageIds, readHistory } from '../../tests/web-pc/fixtures/chat-dialogs/empty-draft';
 
-import { readLatestHistory as readBaseline, lastMessageForRoom, openPeerChatAtLatest } from '../../tests/web-pc/fixtures/chat-dialogs/latest-history';
+import { readLatestHistory as readBaseline, lastMessageForRoom, openPeerChatAtLatest, openChatAtLatest } from '../../tests/web-pc/fixtures/chat-dialogs/latest-history';
 
 for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit })) {
   test(`HISTORY-BASELINE ${engine}: wait for the confirmed final message without hiding a new sticker`, async () => {
@@ -94,3 +94,38 @@ test('HISTORY-BASELINE waits for a delayed UI page and never returns rows captur
     else process.env.R7_USER2_FULL_NAME = previousName;
   }
 }, 15_000);
+
+for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit })) {
+  test(`HISTORY-PREPARE ${engine}: receives the fresh exact ID and cannot bypass final history validation`, async () => {
+    let revealed = 'latest';
+    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
+      if (new URL(request.url).pathname === '/api/v2/user/history/1') {
+        return Response.json({ data: { list: [{ chatType: 1, roomID: '1-synthetic', lastMessage: { messageId: 'latest' } }] } });
+      }
+      return new Response(`<section data-testid="chat-item" data-state="active">Synthetic peer</section>
+        <main data-testid="chat-main"><div data-testid="messages-list" style="min-height:80px"><div data-testid="message-bubble-wrapper" id="obsolete">old window</div></div></main>
+        <button onclick="document.querySelector('[data-testid=message-bubble-wrapper]').id='${revealed}'">Reveal</button>
+        <script>history.replaceState({__tempLocation:{pathname:'/chats/roomId/1-synthetic'}},'','/chats');fetch('/api/v2/user/history/1');</script>`,
+      { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }});
+    const browser = await browserType.launch();
+    try {
+      const page = await browser.newPage();
+      for (revealed of ['latest', 'wrong']) {
+        let prepared = 0;
+        const result = await openChatAtLatest(page, server.url.origin, async () => {
+          await page.goto(server.url.origin + '/chats');
+          return { page, chat: page.getByTestId('chat-item'), history: page.getByTestId('messages-list') } as PeerChat;
+        }, async (chat, lastId) => {
+          expect(lastId).toBe('latest');
+          expect(await messageIds(chat)).toEqual(['obsolete']);
+          await page.getByRole('button', { name: 'Reveal', exact: true }).click();
+          prepared++;
+        }).catch(error => error);
+        expect(prepared).toBe(1);
+        if (revealed === 'latest') expect(result.before).toEqual(['latest']);
+        else expect(result).toBeInstanceOf(Error);
+      }
+    } finally { await browser.close(); await server.stop(true); }
+  }, 20_000);
+}

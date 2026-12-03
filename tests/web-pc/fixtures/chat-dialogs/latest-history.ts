@@ -49,7 +49,8 @@ export async function openPeerChatAtLatest(page: Page, standOrigin: string) {
   return openChatAtLatest(page, standOrigin, () => openPeerChat(page));
 }
 
-export async function openChatAtLatest(page: Page, standOrigin: string, openChat: () => Promise<PeerChat>) {
+export async function openChatAtLatest(page: Page, standOrigin: string, openChat: () => Promise<PeerChat>,
+  beforeRead?: (chat: PeerChat, lastMessageId: string | null) => Promise<void>) {
   await page.goto('about:blank');
   const pages = new Map<number, Promise<unknown>>();
   const observe = (response: Response) => {
@@ -71,6 +72,7 @@ export async function openChatAtLatest(page: Page, standOrigin: string, openChat
         return true;
       } catch { return false; }
     }, { message: 'Свежие страницы списка подтвердили последнее сообщение активного личного чата' }).toBe(true);
+    if (beforeRead) await beforeRead(chat, last!);
     const before = await readLatestHistory(chat, last!);
     return { chat, before };
   } finally { page.off('response', observe); }

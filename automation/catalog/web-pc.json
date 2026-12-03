@@ -371,7 +371,7 @@
       "id": "SM-0068",
       "role": "smoke",
       "file": "tests/web-pc/smoke/SM-0068-panda-sticker-set.spec.ts",
-      "sourceSha256": "9cc67780e6926f0203748371a41d43fd42aed5c2cc2c4799af9791111a1b7f64",
+      "sourceSha256": "44ba53c5a68b8e6beee05f757e04f66cf624b00c86c815a7fee382923d1e2d3a",
       "sourceUuid": "22616d28-0810-4343-803b-a149c6d4a997",
       "registryRowId": "536e023e-e5ac-415c-89a9-a20168d6c81f"
     },
@@ -2539,7 +2539,7 @@
       "id": "RG-0271",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0271-create-group-for-owner-only.spec.ts",
-      "sourceSha256": "0091e5a49feb80c5440467a9c44dbf4558393e41d18a2c2c216bb620f96ef363",
+      "sourceSha256": "aa199d23770b3bd03ee0d9e4383477c9c344db67e23f9b4c0f0d9efe63483d3e",
       "sourceUuid": "8d226b01-689f-4ad4-a606-1ea5e46cea1c",
       "registryRowId": "71ea5aec-a6f9-4c8a-a6ea-a967f87c83bf"
     },

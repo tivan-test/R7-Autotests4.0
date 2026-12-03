@@ -28,6 +28,5 @@ test('RG-0271 Подтвердить создание группы только 
       await expect(members.getByTestId('participant-title')).toContainText(participantName(1));
       await expect(members.getByTestId('role-icon').and(page.locator('[data-state="admin"]'))).toBeVisible();
     });
-    await page.goto(page.url());
   });
 });

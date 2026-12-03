@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Locator } from '@playwright/test';
 import { assertSameChat, openPeerChat, withTestCleanup } from '../fixtures/chat';
+import { openChatAtLatest } from '../fixtures/chat-dialogs/latest-history';
 import { observeStickerCatalog } from '../fixtures/message-composer/sticker-catalog';
 import { closePanel, inspectNamedPacks, stickerPicker } from '../fixtures/message-composer/sticker-picker';
 
@@ -37,33 +38,43 @@ async function observeHistory(history: Locator) {
 
 test('SM-0068 Перейти к набору PANDA', {
   tag: ['@smoke', '@accounts-1'],
-}, async ({ page }, testInfo) => {
+}, async ({ page, baseURL }, testInfo) => {
+  if (!baseURL) throw Error('Не задан адрес тестового стенда.');
   const catalog = observeStickerCatalog(page);
   try {
-    const chat = await test.step('Предусловие. Открыть личный чат П1 с П2 и проверить пустой черновик.', () =>
-      openPeerChat(page));
+    const { chat, before: latest } = await test.step('Предусловие. Открыть личный чат П1 с П2 и проверить пустой черновик.', () =>
+      openChatAtLatest(page, new URL(baseURL).origin, () => openPeerChat(page), async (chat, lastId) => {
+        if (!lastId) throw Error('В личном чате нет требуемого существующего сообщения.');
+        const scrollDown = page.getByTestId('chat-main').getByTestId('chat-scroll-down-button');
+        const history = () => observeHistory(chat.history);
+        await expect.poll(async () => (await history()).signature?.id === lastId || await scrollDown.isVisible()).toBe(true);
+        const before = await history();
+        if (before.signature?.id !== lastId) {
+          await scrollDown.click();
+          let needsSecondClick = false;
+          await expect.poll(async () => {
+            const current = await history();
+            needsSecondClick = current.signature?.id !== lastId && !before.atUnreadAnchor && current.atUnreadAnchor;
+            return current.signature?.id === lastId || needsSecondClick;
+          }).toBe(true);
+          if (needsSecondClick && (await history()).signature?.id !== lastId) await scrollDown.click();
+        }
+        await expect.poll(async () => (await history()).signature?.id).toBe(lastId);
+      }));
     const panel = stickerPicker(chat);
-    const scrollDown = page.getByTestId('chat-main').getByTestId('chat-scroll-down-button');
     await expect(panel.root).toBeHidden();
     await withTestCleanup({ page, testInfo, cleanup: async () => {
       if (await panel.root.isVisible()) await closePanel(chat, panel.root);
     } }, async () => {
       const { original, packs } = await test.step('Предусловие. Записать последнее сообщение и проверить исходный набор MONSTER.', async () => {
         const history = () => observeHistory(chat.history);
-        await expect.poll(async () => Boolean((await history()).signature) || await scrollDown.isVisible()).toBe(true);
-        const before = await history();
-        if (!before.signature) {
-          await scrollDown.click();
-          let needsSecondClick = false;
-          await expect.poll(async () => {
-            const current = await history();
-            needsSecondClick = !current.signature && !before.atUnreadAnchor && current.atUnreadAnchor;
-            return Boolean(current.signature) || needsSecondClick;
-          }).toBe(true);
-          if (needsSecondClick && !(await history()).signature) await scrollDown.click();
-        }
-        await expect.poll(async () => (await history()).signature).not.toBeNull();
-        const { signature: original } = await history();
+        let original: Awaited<ReturnType<typeof observeHistory>>['signature'] = null;
+        await expect.poll(async () => {
+          const { signature } = await history();
+          if (!signature || signature.id !== latest.at(-1)) return false;
+          original = signature;
+          return true;
+        }).toBe(true);
         expect(original).not.toBeNull();
         await panel.openSmiles();
         await panel.stickers.click();

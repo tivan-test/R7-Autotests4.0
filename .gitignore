@@ -7,3 +7,6 @@ playwright-report/
 .patrol-tmp/
 .superpowers/
 .DS_Store
+
+# Local implementation plans and agent journals; maintained spec is in docs/automation.
+docs/superpowers/

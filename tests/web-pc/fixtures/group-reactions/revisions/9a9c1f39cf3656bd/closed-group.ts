@@ -8,6 +8,7 @@ import { groupSettings } from '../../../group-notifications/group-management';
 import { sendGroupText } from '../../../group-notifications/revisions/8f876a6d38188441/rendered-group-search';
 import { choosePerson, members } from '../../../group-search/revisions/9c8d8b539f18f332/members';
 import { reactions } from '../../../group-numbers/rendered-message-reactions';
+import { withConferenceSignals } from '../../../calls-and-stickers/conference-signals';
 
 type ClosedGroup = { name: string; peer: Page; create(): Promise<void>; start(): Promise<void>; confirmRemoval(): Promise<void> };
 type Options = { staged?: boolean; chatReactions?: boolean; requireMedia?: boolean };
@@ -58,7 +59,7 @@ export async function withClosedGroup(browser: Browser, page: Page, testInfo: Te
         }
       } finally { await recovery.close(); }
     }
-    await withTestCleanup({ page, testInfo, cleanup: async () => {
+    await withConferenceSignals([page, peer], testInfo, captureSignals => withTestCleanup({ page, testInfo, cleanup: async () => {
       try {
         if (callAttempted) {
           if (await firstCall.view.isVisible()) await firstCall.end();
@@ -113,7 +114,8 @@ export async function withClosedGroup(browser: Browser, page: Page, testInfo: Te
         if (options.chatReactions !== undefined) await assertSavedReactionPermissions(page, name, options.chatReactions);
       }, async start() {
         callAttempted = true;
-        await connectGroup(page, peer, name);
+        try { await connectGroup(page, peer, name); }
+        catch (error) { await captureSignals(); throw error; }
       }, async confirmRemoval() {
         const dialog = removalDialog(page);
         await expect(dialog).toBeVisible();
@@ -123,7 +125,7 @@ export async function withClosedGroup(browser: Browser, page: Page, testInfo: Te
       } };
       if (!options.staged) await group.create();
       await body(group);
-    });
+    }));
   });
 }
 

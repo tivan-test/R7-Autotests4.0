@@ -10,7 +10,7 @@ Playwright выполняет существующие общие сценари
 
 `--browsers all` выбирает пять названий, но сценарий выполняется один раз в каждом из трёх движков. Если выбраны Chrome, Edge и Yandex, они получают один общий результат Chromium. Без `--browsers` выбирается Chrome через Chromium. В отчёте всегда указаны выбранные названия и фактические движки с версиями. Это проверка через движок, а не запуск брендовых приложений. Отдельная установка Яндекса или других браузеров на рабочий компьютер не нужна.
 
-Бизнес-сценарии не копируются под каждый браузер. Доступность ID в списке не подтверждает прохождение всего набора; фактическое принятое покрытие — в [отдельном документе](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/cross-browser/engine-runner-acceptance.md).
+Бизнес-сценарии не копируются под каждый браузер. Доступность ID в списке не подтверждает прохождение всего набора; фактическое принятое покрытие — в [отдельном документе](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/results/engine-runner-acceptance.md).
 
 ## Получить проект и настроить первый запуск
 
@@ -94,7 +94,7 @@ chmod 600 private/.env.r7
 | `automation/snapshots/current.json` | Указатель на полный датированный срез. В нём `input.md` и `web-pc.md` удобны для чтения, JSON нужен скриптам. Экспорт идёт из Juxt в снимки. |
 | `automation/checks/` и `automation/catalog/` | Проверки самого Runner и снимков, состав переноса и история выданных ID. |
 | `private/runs/run/<запуск>/` | `report.html` и `report.md` — отчёты, `result.json` — попытки, `plan.json` — выбранные цели, `publication.json` — подтверждения записи, `attachments/` — доступные вложения. |
-| [Подтверждённый набор через движки](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/cross-browser/engine-runner-acceptance.md) | Проверенные сценарии, фактические движки и границы принятого покрытия. |
+| [Подтверждённый набор через движки](https://github.com/tivan-test/R7-Autotests4.0/blob/main/docs/automation/results/engine-runner-acceptance.md) | Проверенные сценарии, фактические движки и границы принятого покрытия. |
 
 ## Как разбирать падение
 

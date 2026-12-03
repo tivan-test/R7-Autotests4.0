@@ -102,6 +102,11 @@ export async function withMeeting(browser: Browser, page: Page, testInfo: TestIn
         await expect(start).toHaveAttribute('data-spika-title', 'Начать звонок с модерацией');
         await start.click();
         await Promise.all([acceptModerated(second, group.name), acceptModerated(third, group.name)]);
+        // Foreground every role before waiting for all three: Firefox may defer device enumeration.
+        for (const p of [page, second, third]) {
+          await p.bringToFront();
+          await expect(conference(p, group.name).view).toBeVisible({ timeout: 30_000 });
+        }
         for (const p of [page, second, third]) await expect(conference(p, group.name).connected).toHaveText('3', { timeout: 30_000 });
       });
       await body({ first: firstCall, second: secondCall, secondPage: second, thirdPage: third, group: group.name, restore: fn => restores.push(fn) });

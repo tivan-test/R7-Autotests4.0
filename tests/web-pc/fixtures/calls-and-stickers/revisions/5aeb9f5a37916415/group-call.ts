@@ -291,7 +291,9 @@ export async function connectGroup(first: Page, second: Page, name: string) {
   }
   for (const page of [first, second]) {
     const call = conference(page, name);
+    // Let each participant finish native device enumeration before checking the shared count.
+    await page.bringToFront();
     await expect(call.view).toBeVisible({ timeout: 30_000 });
-    await expect(call.connected).toHaveText('2', { timeout: 30_000 });
   }
+  for (const page of [first, second]) await expect(conference(page, name).connected).toHaveText('2', { timeout: 30_000 });
 }

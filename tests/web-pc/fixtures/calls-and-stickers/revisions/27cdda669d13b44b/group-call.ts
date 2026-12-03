@@ -289,9 +289,14 @@ export async function connectGroup(first: Page, second: Page, name: string) {
       failedActor = index + 1;
       failureStage = 'view';
       const call = conference(page, name);
+      // Firefox defers native device enumeration in a background participant window.
+      await page.bringToFront();
       await expect(call.view).toBeVisible({ timeout: 30_000 });
+    }
+    for (const [index, page] of [first, second].entries()) {
+      failedActor = index + 1;
       failureStage = 'connected';
-      await expect(call.connected).toHaveText('2', { timeout: 30_000 });
+      await expect(conference(page, name).connected).toHaveText('2', { timeout: 30_000 });
     }
   } catch (error) {
     // Keep both actors' actual state before outer cleanup closes or reloads their pages.

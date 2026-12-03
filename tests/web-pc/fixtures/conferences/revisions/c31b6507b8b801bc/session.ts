@@ -146,12 +146,16 @@ export async function prepareMedia(f: Meeting) {
 }
 
 type FrameProof = { firstFrames: number; lastFrames: number; firstMediaTime: number; lastMediaTime: number };
+type FrameSample = { frames: number | null; mediaTime: number | null; framesFinite: boolean; mediaTimeFinite: boolean };
+type FrameObservation = { callbacks: number; first?: FrameSample; last?: FrameSample };
 type RemoteVideoState = ({
   tileMatched: boolean;
+  documentVisibility: DocumentVisibilityState;
   videos: { primary: boolean; width: number; height: number; readyState: number; paused: boolean;
     visible: boolean; currentTime: number; totalVideoFrames: number | null; droppedVideoFrames: number | null;
+    rectWidth: number; rectHeight: number; intersectsViewport: boolean;
     state: string; tracks: { live: boolean; enabled: boolean; muted: boolean }[] }[];
-} | { unavailable: true }) & { frameProof?: FrameProof; frameError?: string };
+} | { unavailable: true }) & { frameProof?: FrameProof; frameError?: string; frameObservation?: FrameObservation };
 
 export async function remoteVideo(grid: Call['grid'], id: string, observe?: (state: RemoteVideoState) => void) {
   const result = await grid.evaluate(async (grid, { id, collect }): Promise<{
@@ -163,10 +167,12 @@ export async function remoteVideo(grid: Call['grid'], id: string, observe?: (sta
     let active = videos.some(video => video.id.endsWith('-video') && video.videoWidth > 0 &&
       video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !video.paused && video.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
     let frameProof: FrameProof | undefined, frameError: string | undefined;
+    let frameObservation: FrameObservation | undefined;
     if (!active) {
       const video = videos.find(video => video.id.endsWith('-video') && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
         !video.paused && video.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
       if (video) {
+        if (collect) frameObservation = { callbacks: 0 };
         // WebKit can paint a late-added RTC camera track while both reported dimensions stay zero.
         // Require two fresh native presentation callbacks; a frozen visible frame is not proof of camera-off.
         const outcome = await new Promise<{ active: boolean; proof?: FrameProof; error?: string }>(resolve => {
@@ -194,6 +200,15 @@ export async function remoteVideo(grid: Call['grid'], id: string, observe?: (sta
           let first: { frames: number; time: number } | undefined;
           const frame = (_now: number, metadata: VideoFrameCallbackMetadata) => {
             try {
+              if (frameObservation) {
+                // Keep failed observations distinguishable without recording a stream or participant ID.
+                frameObservation.callbacks++;
+                const framesFinite = Number.isFinite(metadata.presentedFrames), mediaTimeFinite = Number.isFinite(metadata.mediaTime);
+                const sample = { frames: framesFinite ? metadata.presentedFrames : null,
+                  mediaTime: mediaTimeFinite ? metadata.mediaTime : null, framesFinite, mediaTimeFinite };
+                frameObservation.first ??= sample;
+                frameObservation.last = sample;
+              }
               if (!video.isConnected || document.getElementById(id) !== tile || !video.id.endsWith('-video') ||
                 !grid.contains(tile) || !tile!.contains(video) || video.paused ||
                 video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
@@ -219,19 +234,23 @@ export async function remoteVideo(grid: Call['grid'], id: string, observe?: (sta
     }
     if (!collect) return { active, error: frameError };
     try {
-      return { active, error: frameError, diagnostic: { tileMatched, frameProof, frameError, videos: videos.map(video => {
+      return { active, error: frameError, diagnostic: { tileMatched, frameProof, frameError, frameObservation,
+        documentVisibility: document.visibilityState, videos: videos.map(video => {
         const quality = video.getVideoPlaybackQuality?.();
+        const rect = video.getBoundingClientRect();
         return { primary: video.id.endsWith('-video'), width: video.videoWidth, height: video.videoHeight,
           readyState: video.readyState, paused: video.paused,
           visible: video.checkVisibility({ visibilityProperty: true, opacityProperty: true }), currentTime: video.currentTime,
           totalVideoFrames: quality?.totalVideoFrames ?? null, droppedVideoFrames: quality?.droppedVideoFrames ?? null,
+          rectWidth: rect.width, rectHeight: rect.height,
+          intersectsViewport: rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight,
           state: ['play', 'stop'].includes(video.dataset.state ?? '') ? video.dataset.state! : 'other',
           tracks: video.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks().map(track => ({
             live: track.readyState === 'live', enabled: track.enabled, muted: track.muted,
           })) : [],
         };
       }) } };
-    } catch { return { active, error: frameError, diagnostic: { unavailable: true, frameProof, frameError } }; }
+    } catch { return { active, error: frameError, diagnostic: { unavailable: true, frameProof, frameError, frameObservation } }; }
   }, { id, collect: !!observe });
   if (result.diagnostic) observe?.(result.diagnostic);
   // expect.poll retries an indeterminate value, but an exception would end the original wait early.

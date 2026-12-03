@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { diagnostic } from '../../diagnostic';
 import { channelWizard } from '../../../chat-dialogs/channel-wizard';
 import { callModal, callView, participantName, startButton } from '../../call';
@@ -269,19 +269,54 @@ export async function connectGroup(first: Page, second: Page, name: string) {
     await confirm.click();
   }
   await expect.poll(async () => await incoming.answer.isVisible() || await join.isVisible(), { timeout: 20_000 }).toBe(true);
+  let joinedBy: 'answer' | 'join';
   if (await incoming.answer.isVisible()) {
     await expect(incoming.modal).toContainText(/Входящий/i);
     const groupOrCaller = incoming.modal.getByText(name, { exact: true }).or(incoming.modal.getByText(participantName(1), { exact: true }));
     await expect.poll(() => groupOrCaller.count()).toBeGreaterThan(0);
     await incoming.answer.click();
+    joinedBy = 'answer';
   } else {
     await expect(groupTile(second, name)).toHaveAttribute('data-state', 'active');
     await expect(join).toHaveAttribute('data-spika-title', 'Присоединиться к звонку');
     await join.click();
+    joinedBy = 'join';
   }
-  for (const page of [first, second]) {
-    const call = conference(page, name);
-    await expect(call.view).toBeVisible({ timeout: 30_000 });
-    await expect(call.connected).toHaveText('2', { timeout: 30_000 });
+  let failedActor = 0;
+  let failureStage: 'view' | 'connected' = 'view';
+  try {
+    for (const [index, page] of [first, second].entries()) {
+      failedActor = index + 1;
+      failureStage = 'view';
+      const call = conference(page, name);
+      await expect(call.view).toBeVisible({ timeout: 30_000 });
+      failureStage = 'connected';
+      await expect(call.connected).toHaveText('2', { timeout: 30_000 });
+    }
+  } catch (error) {
+    // Keep both actors' actual state before outer cleanup closes or reloads their pages.
+    await Promise.all([first, second].map(async (actor, index) => {
+      for (const [tab, page] of actor.context().pages().entries()) {
+        try {
+          const panels = await page.locator('#callingview').evaluateAll((nodes, group) => nodes.map(node => ({
+            visible: node.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+            groupTextPresent: node.textContent?.includes(group) ?? false,
+            exactGroupText: [...node.querySelectorAll('*')].some(child => child.textContent?.trim() === group),
+            connected: [...node.querySelectorAll('.js-conference-participants-count')]
+              .map(count => /^\d+$/.test(count.textContent?.trim() ?? '') ? Number(count.textContent?.trim()) : null),
+          })), name);
+          const call = conference(page, name);
+          const matchedViews = await call.view.count();
+          const connectedValues = await call.connected.allTextContents()
+            .then(values => values.map(value => /^\d+$/.test(value.trim()) ? Number(value.trim()) : null));
+          const point = `call-connection-P${index + 1}-tab${tab}`;
+          await test.info().attach(point, { contentType: 'application/json',
+            body: JSON.stringify({ actor: index + 1, tab, primaryPage: page === actor, joinedBy,
+              failedActor, failureStage, matchedViews, connectedValues, panels }) });
+          await test.info().attach(point + '-screen', { contentType: 'image/png', body: await page.screenshot({ timeout: 3000 }) });
+        } catch { /* Diagnostics cannot replace the original connection failure. */ }
+      }
+    }));
+    throw error;
   }
 }

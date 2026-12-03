@@ -51,11 +51,13 @@ export async function withClosedGroup(browser: Browser, page: Page, testInfo: Te
           await expect(info.getByText('Вы создатель этой группы', { exact: true })).toBeVisible();
           await info.getByTestId('action-button-delete-room').click();
           await removalDialog(recovery).getByRole('button', { name: /^да$/i }).click();
+          // The click starts DELETE; room_deleted removes this exact tile after the server accepts it.
+          await expect(groupTile(recovery, name), 'Своя группа исчезла до перехода со страницы удаления').toHaveCount(0);
         }
-        for (const actor of [recovery, peer]) {
+        for (const [index, actor] of [recovery, peer].entries()) {
           await actor.goto('/chats');
           await expect(actor.getByTestId('chats-list')).toBeVisible();
-          await expect(groupTile(actor, name)).toHaveCount(0);
+          await expect(groupTile(actor, name), `П${index + 1} не видит удалённую группу после загрузки списка`).toHaveCount(0);
         }
       } finally { await recovery.close(); }
     }

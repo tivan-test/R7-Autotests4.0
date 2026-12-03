@@ -118,7 +118,7 @@ function redactCookieRecords(text: string): string {
   return output + text.slice(copied);
 }
 
-export function redactor(secretValues: readonly string[]): (text: string) => string {
+export function redactor(secretValues: readonly string[], options: { preserveAttachmentReferences?: boolean } = {}): (text: string) => string {
   const variants = new Set<string>();
   for (const secret of secretValues) {
     if (!secret) continue;
@@ -134,7 +134,10 @@ export function redactor(secretValues: readonly string[]): (text: string) => str
     const withoutCalls = redactBlocks(withoutKeys, sensitiveCall);
     const withoutArguments = redactBlocks(withoutCalls, quotedCookieArgument);
     const sanitizedBlocks = redactBlocks(withoutArguments, blockValue);
-    const clean = withoutLocalPng(redactCookieRecords(sanitizedBlocks))
+    const records = redactCookieRecords(sanitizedBlocks);
+    // Typed attachment metadata has already rejected local paths and embedded bytes.
+    // Preserve its server PNG URLs/basenames; all credential filters still apply.
+    const clean = (options.preserveAttachmentReferences ? records : withoutLocalPng(records))
       .replace(cookieArgument, marker)
       .replace(assignment, marker)
       .replace(/\b(?:Bearer|Basic)\s+[A-Za-z\d+/=_~.-]+/gi, marker)

@@ -1,7 +1,7 @@
 import { DOC, PROJECT, isRowId, type DocumentId, type Row } from './juxt';
 import { redactor } from './export-redaction';
 
-const fieldTypes = ['text', 'multilineText', 'select', 'datetime', 'boolean', 'reference', 'url', 'documents'] as const;
+const fieldTypes = ['text', 'multilineText', 'select', 'datetime', 'boolean', 'reference', 'url', 'documents', 'files', 'imageList'] as const;
 type Column = Record<string, unknown> & { id: string; name: string; type: typeof fieldTypes[number] };
 export type Snapshot = {
   project: typeof PROJECT; documentId: DocumentId; exportedAt: string;
@@ -54,13 +54,54 @@ export function referenceLinks(value: unknown): { id: string; label: string }[] 
   return typed;
 }
 
-export type DocumentLink = { documentId: number; name: string; type: 'document' };
+export type DocumentLink = { documentId: number; name: string; type: 'document'; link?: boolean };
 export function documentLinks(value: unknown): DocumentLink[] {
   if (value == null) return [];
-  if (!Array.isArray(value) || !value.every(link => object(link) && Object.keys(link).length === 3 &&
+  if (!Array.isArray(value) || !value.every(link => object(link) &&
+      Object.keys(link).every(key => ['documentId', 'name', 'type', 'link'].includes(key)) &&
+      (!Object.hasOwn(link, 'link') || typeof link.link === 'boolean') &&
       typeof link.documentId === 'number' && Number.isSafeInteger(link.documentId) && link.documentId > 0 &&
       typeof link.name === 'string' && link.name.trim().length > 0 && link.type === 'document') ||
       new Set(value.map(link => link.documentId)).size !== value.length) throw Error('Некорректная ссылка на документ.');
+  return value;
+}
+
+type AttachmentKind = 'files' | 'imageList';
+type Attachment = Record<string, string | number> & { url: string };
+const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+
+function attachmentUrl(value: unknown): string {
+  const invalid = () => Error('Некорректная ссылка вложения.');
+  if (!nonempty(value) || /[\u0000-\u0020\u007f\\]/.test(value)) throw invalid();
+  const relative = value.startsWith('/') && !value.startsWith('//');
+  if (!relative && !/^https?:\/\//i.test(value)) throw invalid();
+  let url: URL;
+  let path: string;
+  try {
+    url = new URL(value, 'https://juxtaboard.com');
+    path = decodeURIComponent(url.pathname);
+  } catch { throw invalid(); }
+  if (!['http:', 'https:'].includes(url.protocol) || relative && (url.origin !== 'https://juxtaboard.com' ||
+      url.pathname.startsWith('//') || path.startsWith('//')) || /[\u0000-\u001f\u007f\\]/.test(path) ||
+      /^\/(?:Users|home|root|private|tmp|var|etc|Volumes|Applications|Library)(?:\/|$)/i.test(path)) throw invalid();
+  // Juxt may return a temporary capability in ?t=; signed storage URLs use other
+  // query keys. A snapshot retains the object path, never a download credential.
+  url.search = ''; url.hash = ''; url.username = ''; url.password = '';
+  return relative ? url.pathname : url.href;
+}
+
+function attachmentReferences(value: unknown, kind: AttachmentKind): Attachment[] {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw Error('Некорректные метаданные вложения.');
+  const allowed = kind === 'files' ? ['guid', 'url', 'name', 'mimeType', 'size'] : ['url', 'thumb'];
+  for (const item of value) {
+    if (!object(item) || Object.keys(item).some(key => !allowed.includes(key)) ||
+        kind === 'files' && (!nonempty(item.guid) || !nonempty(item.name) || /[\\/\u0000-\u001f\u007f]/.test(item.name) ||
+          !nonempty(item.mimeType) || !Number.isSafeInteger(item.size) || Number(item.size) < 0))
+      throw Error('Некорректные метаданные вложения.');
+    attachmentUrl(item.url);
+    if (Object.hasOwn(item, 'thumb')) attachmentUrl(item.thumb);
+  }
   return value;
 }
 
@@ -71,6 +112,7 @@ const timestamp = (value: unknown): value is string =>
 export function makeSnapshot(documentId: DocumentId, columns: unknown, rows: unknown, exportedAt: unknown,
   secretValues: readonly string[] = [], sanitize = true): Snapshot {
   const clean = sanitize ? redactor(secretValues) : (value: string) => value;
+  const cleanAttachment = sanitize ? redactor(secretValues, { preserveAttachmentReferences: true }) : (value: string) => value;
   if (!timestamp(exportedAt)) throw Error(`Таблица ${documentId}: неверное время экспорта.`);
   const schema = schemaColumns(documentId, columns);
   if (!Array.isArray(rows) || !rows.length) throw Error(`Таблица ${documentId}: нет строк среза.`);
@@ -91,6 +133,22 @@ export function makeSnapshot(documentId: DocumentId, columns: unknown, rows: unk
           return { ...link, name: name.trim() ? name : '[REDACTED]' };
         });
         return [id, links];
+      }
+      if (column.type === 'files' || column.type === 'imageList') {
+        const refs = attachmentReferences(value, column.type).map(item => Object.fromEntries(Object.entries(item).map(([key, field]) => {
+          // Validate again after redaction: a masked hostname or entire URL must
+          // fail before returning a snapshot that cannot survive its own reader.
+          if (key === 'url' || key === 'thumb') {
+            const canonical = attachmentUrl(field);
+            // A persisted snapshot is evidence, not fresh input to sanitize.
+            if (!sanitize && canonical !== field) throw Error('Сохранённая ссылка вложения неканонична.');
+            return [key, attachmentUrl(cleanAttachment(canonical))];
+          }
+          if (typeof field !== 'string') return [key, field];
+          const cleaned = (key === 'name' ? cleanAttachment : clean)(field);
+          return [key, cleaned.trim() ? cleaned : '[REDACTED]'];
+        })));
+        return [id, refs];
       }
       if (column.type === 'reference') {
         if (Array.isArray(value) === (column.referenceMultiple === true)) {
@@ -146,7 +204,10 @@ export function snapshotMarkdown(snapshot: Snapshot): string {
     cells(['UUID', ...columns.map(column => column.name)]),
     cells(columns.map(() => '---').concat('---')),
     ...rows.map(row => cells([row.id, ...columns.map(column => column.type === 'documents'
-      ? documentLinks(row.data[column.id]).map(doc => `${doc.name} (${doc.documentId})`).join(', ') : row.data[column.id])])),
+      ? documentLinks(row.data[column.id]).map(doc => `${doc.name} (${doc.documentId})`).join(', ')
+      : column.type === 'files' || column.type === 'imageList'
+        ? attachmentReferences(row.data[column.id], column.type).map(item => JSON.stringify(item)).join(', ')
+        : row.data[column.id])])),
     '',
   ].join('\n');
 }

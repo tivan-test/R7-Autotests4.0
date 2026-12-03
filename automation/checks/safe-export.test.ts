@@ -196,6 +196,107 @@ test('document cells remain readable when redaction removes the entire title', (
   expect(markdown).not.toContain('image.png');
 });
 
+const attachmentColumns = [...registryColumns,
+  { id: 'samples', name: 'Эталон', type: 'documents' },
+  { id: 'files', name: 'Trace', type: 'files' },
+  { id: 'images', name: 'PNG', type: 'imageList' }];
+const attachmentFile = { guid: 'fixture-file', url: '/api/files/1/a.pdf', name: 'capture.png', mimeType: 'application/pdf', size: 12 };
+
+test('typed attachments and linked documents roundtrip without fetching or embedding files', () => {
+  const values = { samples: [
+    { documentId: 3512, name: 'Эталон', type: 'document', link: true },
+    { documentId: 3513, name: 'Другой', type: 'document', link: false },
+    { documentId: 3514, name: 'Дочерний', type: 'document' },
+  ], files: [attachmentFile], images: [{ url: '/uploads/a.png', thumb: 'https://files.example/a-thumb.png' }] };
+  const snapshot = makeSnapshot(3282, attachmentColumns, [{ id: uuid(101), data: values }], time);
+  expect(snapshot.rows[0].data).toEqual(values);
+  expect(parseSnapshot(JSON.parse(JSON.stringify(snapshot)), 3282)).toEqual(snapshot);
+  const md = snapshotMarkdown(snapshot);
+  expect(md).toContain('capture.png');
+  expect(md).toContain('/uploads/a.png');
+  expect(md).toContain('/api/files/1/a.pdf');
+  expect(md).not.toContain('![');
+  for (const empty of [null, []]) {
+    const blank = makeSnapshot(3282, attachmentColumns, [{ id: uuid(102), data: { files: empty, images: empty } }], time);
+    expect(blank.rows[0].data).toEqual({ files: empty, images: empty });
+    expect(parseSnapshot(blank, 3282)).toEqual(blank);
+  }
+});
+
+test('typed attachments remove capabilities and credentials but preserve server paths and filenames', () => {
+  const snapshot = makeSnapshot(3282, attachmentColumns, [{ id: uuid(101), data: {
+    files: [{ ...attachmentFile, guid: 'known-marker', url: '/api/files/1/a.pdf?t=unguessable-fixture#fragment-secret', name: 'known-marker.png' }],
+    images: [{ url: '/uploads/a.png?t=another-capability', thumb: 'https://user:password@files.example/a.png?X-Amz-Signature=signed-marker#private-fragment' }],
+  } }], time, ['known-marker']);
+  const text = JSON.stringify(snapshot) + snapshotMarkdown(snapshot);
+  for (const secret of ['known-marker', 'unguessable-fixture', 'fragment-secret', 'another-capability', 'signed-marker', 'private-fragment', 'user:password']) expect(text).not.toContain(secret);
+  expect(snapshot.rows[0].data.images).toEqual([{ url: '/uploads/a.png', thumb: 'https://files.example/a.png' }]);
+  expect(snapshot.rows[0].data.files).toEqual([{ ...attachmentFile, guid: '[REDACTED]', name: '[REDACTED].png' }]);
+  expect(parseSnapshot(JSON.parse(JSON.stringify(snapshot)), 3282)).toEqual(snapshot);
+});
+
+test('typed attachments and linked documents reject malformed metadata and local or executable URLs', () => {
+  const reject = (data: unknown) => expect(() => makeSnapshot(3282, attachmentColumns, [{ id: uuid(101), data }], time)).toThrow();
+  for (const files of ['file', [null], ['file'], [{ ...attachmentFile, extra: true }],
+    [{ ...attachmentFile, url: undefined }], [{ ...attachmentFile, guid: 12 }], [{ ...attachmentFile, mimeType: false }],
+    ...[-1, 0.1, Number.MAX_SAFE_INTEGER + 1, NaN].map(size => [{ ...attachmentFile, size }])]) reject({ files });
+  for (const images of [{ url: '/uploads/a.png' }, ['image'], [{ url: '/uploads/a.png', thumb: 1 }],
+    [{ url: '/uploads/a.png', extra: 'unexpected' }]]) reject({ images });
+  for (const url of ['data:image/png;base64,AAAA', 'blob:https://files.example/id', 'javascript:alert(1)', 'file:///tmp/a.png',
+    '//foreign.example/a.png', '/\\foreign.example/a.png', '/uploads/a\n.png', '/uploads/a\t.png', '/Users/operator/a.png',
+    '/home/operator/a.png', '/root/operator/a.png', '/private/runs/a.png', 'C:\\Users\\operator\\a.png', '../a.png',
+    '/uploads/a%0a.png', '/uploads/a%5c.png', '/uploads/..//files.example/a.png']) {
+    reject({ files: [{ ...attachmentFile, url }] });
+    reject({ images: [{ url }] });
+    reject({ images: [{ url: '/uploads/a.png', thumb: url }] });
+  }
+  for (const link of ['false', null, 1]) reject({ samples: [{ documentId: 3512, name: 'Эталон', type: 'document', link }] });
+  reject({ samples: [{ documentId: 3512, name: 'Эталон', type: 'document', link: true, extra: true }] });
+  reject({ files: [{ ...attachmentFile, name: '/Users/operator/capture.png' }] });
+});
+
+test('typed attachment URL sanitization never returns an unreadable snapshot', () => {
+  for (const [url, secret] of [['https://private-host.example/a.png', 'private-host.example'],
+    ['/uploads/secret.png', '/uploads/secret.png']]) {
+    expect(() => makeSnapshot(3282, attachmentColumns, [{ id: uuid(101), data: { images: [{ url }] } }], time, [secret])).toThrow();
+  }
+  const snapshot = makeSnapshot(3282, attachmentColumns, [{ id: uuid(101), data: {
+    images: [{ url: '/uploads/a%20b.png', thumb: '/uploads/thumb.png' }],
+  } }], time);
+  expect(parseSnapshot(JSON.parse(JSON.stringify(snapshot)), 3282)).toEqual(snapshot);
+  expect(snapshotMarkdown(snapshot)).toContain('/uploads/a%20b.png');
+  for (const url of ['/uploads/a%20b.png?t=secret', '/uploads/a%20b.png#fragment',
+    'https://user:password@files.example/a.png', '/uploads/folder/../a%20b.png']) {
+    const changed = structuredClone(snapshot);
+    changed.rows[0].data.images = [{ url }];
+    expect(() => parseSnapshot(changed, 3282)).toThrow();
+  }
+});
+
+test('malformed typed attachment leaves the complete live snapshot and pointer unchanged', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'r7-attachment-export-'));
+  try {
+    const { client } = fixture();
+    const call = client.call.bind(client);
+    let bad = false;
+    client.call = async <T>(tool: ReadTool, args: Record<string, unknown>) => {
+      const result = await call<T>(tool, args);
+      if (args.documentId !== 3282) return result;
+      if (tool === 'datatable_get_schema') return { ...result, columns: attachmentColumns } as T;
+      const page = result as { rows: { id: string; data: object }[] };
+      return { ...page, rows: page.rows.map((row, i) => args.offset === 0 && i === 0
+        ? { ...row, data: { ...row.data, files: [{ ...attachmentFile, size: bad ? -1 : 12 }] } } : row) } as T;
+    };
+    await refreshSnapshot(root, client, () => time);
+    const before = await readCurrentSnapshot(root);
+    const pointer = await readFile(join(root, 'current.json'));
+    bad = true;
+    await expect(refreshSnapshot(root, client, () => time)).rejects.toThrow();
+    expect(await readFile(join(root, 'current.json'))).toEqual(pointer);
+    expect(await readCurrentSnapshot(root)).toEqual(before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('trusted import preserves original timestamps and rechecks the whole pair', async () => {
   const root = await mkdtemp(join(tmpdir(), 'r7-export-'));
   const dest = await mkdtemp(join(tmpdir(), 'r7-import-'));

@@ -1,7 +1,7 @@
 import { expect, type Locator } from '@playwright/test';
 
 export async function requireExtensionNumberOff(scope: Locator) {
-  const label = scope.getByTestId('extension-number-switch');
+  const label = scope.getByTestId('extension-number-switch-wrapper');
   await expect(label, 'Ручной шаг требует переключатель добавочного номера').toHaveCount(1);
   await expect(label).toBeVisible();
   await expect(label.getByText('Добавочный номер', { exact: true })).toBeVisible();

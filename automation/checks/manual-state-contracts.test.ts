@@ -40,7 +40,7 @@ for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit }
       await page.setContent('<form data-testid="wizard"></form>');
       const form = page.getByTestId('wizard');
       expect(await requireExtensionNumberOff(form).catch(error => error)).toBeInstanceOf(Error);
-      await page.setContent('<form data-testid="wizard"><label data-testid="extension-number-switch" style="display:block;padding:10px">' +
+      await page.setContent('<form data-testid="wizard"><label data-testid="extension-number-switch-wrapper" style="display:block;padding:10px">' +
         '<input type="checkbox" checked style="position:absolute;opacity:0;width:1px;height:1px;pointer-events:none">' +
         '<span>Добавочный номер</span></label></form>');
       await requireExtensionNumberOff(form);

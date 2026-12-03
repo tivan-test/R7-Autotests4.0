@@ -109,7 +109,43 @@ export async function withClosedGroup(browser: Browser, page: Page, testInfo: Te
         await expect(panel.getByText('Вы создатель этой группы', { exact: true })).toBeVisible();
         await panel.getByTestId('action-button-close-info-panel').click();
         const list = members(peer);
-        await list.open(name);
+        try { await list.open(name); }
+        catch (error) {
+          // Capture the failing participant before owner cleanup removes the group.
+          try {
+            const state = await peer.evaluate(name => {
+              const all = (id: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
+              const visible = (el: HTMLElement) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+              const exactVisible = (el: HTMLElement, text: string) => [el, ...el.querySelectorAll<HTMLElement>('*')]
+                .some(child => visible(child) && child.textContent?.replace(/\s+/g, ' ').trim() === text);
+              const details = all('info-panel-details');
+              const groupInfo = all('chat-info-panel-room-info');
+              const titles = details.flatMap(el => [...el.querySelectorAll<HTMLElement>('[data-testid="info-panel-details-title"]')]);
+              const exactTitles = (text: string) => titles.filter(el => el.textContent?.replace(/\s+/g, ' ').trim() === text);
+              return {
+                documentVisibility: document.visibilityState, atChatsPath: location.pathname === '/chats',
+                exactTargetTileActive: all('chat-item').some(tile => tile.dataset.state === 'active' &&
+                  tile.querySelector('[data-testid="chat-name"]')?.textContent?.trim() === name),
+                exactGroupPanel: groupInfo.some(el => exactVisible(el, name)),
+                memberButtons: all('action-button-open-room-members').length,
+                visibleMemberButtons: all('action-button-open-room-members').filter(visible).length,
+                detailsDrawers: details.length, visibleDetailsDrawers: details.filter(visible).length,
+                groupTitlePresent: exactTitles('Участники группы').length > 0,
+                groupTitleVisible: exactTitles('Участники группы').some(visible),
+                channelTitlePresent: exactTitles('Участники канала').length > 0,
+                channelTitleVisible: exactTitles('Участники канала').some(visible),
+                participantRows: details.reduce((sum, el) => sum + el.querySelectorAll('[data-testid="participant"]').length, 0),
+                neutralChat: all('chat-main').some(el => exactVisible(el, 'Выберите чат для начала общения!')),
+                visibleEditors: all('chat-keyboard-input').filter(visible).length,
+              };
+            }, name);
+            await testInfo.attach('members-open-P2-state', { body: JSON.stringify(state), contentType: 'application/json' });
+          } catch { /* Optional observations must not replace the original assertion. */ }
+          try {
+            await testInfo.attach('members-open-P2-before-cleanup', { body: await peer.screenshot({ timeout: 2000 }), contentType: 'image/png' });
+          } catch { /* Keep the original assertion if this page cannot be captured. */ }
+          throw error;
+        }
         await list.exact([participantName(1), participantName(2)]);
         await peer.goto('/chats');
         await openGroup(peer, name);

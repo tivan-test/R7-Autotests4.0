@@ -1419,7 +1419,7 @@
       "id": "RG-0147",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0147-clear-missing-contact-search.spec.ts",
-      "sourceSha256": "e106eb156351da1e1aa392f90f8bac1356a2094637fd67e0808b5dc0aee35475",
+      "sourceSha256": "f7d465bb01058a0380bd82ebb89070baa76d675b096a05c0a68b51e17b8f1800",
       "sourceUuid": "5bca0d92-d866-4901-a7e7-cd17b4cd3579",
       "registryRowId": "5415f64b-9942-4752-aacf-97f0a95659ba"
     },

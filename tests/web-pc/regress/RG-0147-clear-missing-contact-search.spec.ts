@@ -3,18 +3,19 @@
 import { expect, test } from '@playwright/test';
 import { withMembers,missing } from '../fixtures/selected-members/revisions/6c4e7f7d9015f593/participants';
 import { participantName } from '../fixtures/calls-and-stickers/call';
+import { expectNoMatchingContacts, revealUnfilteredContact } from '../fixtures/selected-members/reveal-contact';
 
 test('RG-0147 Очистить поиск участников группы и восстановить список контактов', {
   tag: ['@regress', '@accounts-2'],
 }, async ({ page, browser }, testInfo) => {
   await withMembers(page,testInfo,browser,2,async (f) => {
     const p2=participantName(2);
-    await expect(f.nameRow(p2)).toBeVisible();
-    await f.search.fill(missing); await expect(f.form.getByTestId('contact-list-item')).toHaveCount(0);
+    await revealUnfilteredContact(f.form, f.search, f.nameRow(p2));
+    await f.search.fill(missing); await expectNoMatchingContacts(f.form);
     await test.step('1. Нажать крестик в поле поиска.', async () => {
       await f.form.getByTestId('add-participants-search-clear-button').click();
       // Ожидание 1: После шага 1 поле очищено, снова отображается список контактов.
-      await expect(f.search).toHaveValue(''); await expect(f.nameRow(p2)).toBeVisible();
+      await expect(f.search).toHaveValue(''); await revealUnfilteredContact(f.form, f.search, f.nameRow(p2));
     });
   });
 });

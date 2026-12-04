@@ -2171,7 +2171,7 @@
       "id": "RG-0224",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0224-cancel-moved-marker.spec.ts",
-      "sourceSha256": "d8eaf10f11e40968fce2a3f2ef0cc8008291ca65ddba5ee9b905dc4f27582b68",
+      "sourceSha256": "3568b24c3ae724aababae26dbd91ee68cf5ab93512d5ce9f25c2540e5b41708b",
       "sourceUuid": "86c6719a-36f1-4f88-ab9b-c567978fb6d0",
       "registryRowId": "9060f681-63c4-4a90-a1da-03982a5d0faf"
     },
@@ -2219,7 +2219,7 @@
       "id": "RG-0227",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0227-single-emoji-not-yet-sent.spec.ts",
-      "sourceSha256": "052679c68823169b19757e6d0f790a138de1212d83650755f38aaa4bbb1f764c",
+      "sourceSha256": "a117ce220779cf1759af2dff8f3843ce71087a227317e11bed97d34cf5033fff",
       "sourceUuid": "5656679f-3a05-414b-9e4e-cd7545ae7fe4",
       "registryRowId": "58fb3927-03ae-447e-b3dd-b0c69661599d"
     },
@@ -2235,7 +2235,7 @@
       "id": "RG-0229",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0229-backspace-after-emoji.spec.ts",
-      "sourceSha256": "8fd5d1a078a36646a7868c9ef6bb1a73a680827cb175aec6f8b6cb8b26ede914",
+      "sourceSha256": "3229223ee0b7b72e57b8ec1a53dac856824069ade635a8dbdcd1fcbc4cf926c6",
       "sourceUuid": "1e35dceb-f4b7-42e0-9626-c3c57c24a739",
       "registryRowId": "d40c447c-adf7-4113-af81-301f77b2df22"
     },

@@ -4,10 +4,12 @@ import { expect, test } from '@playwright/test';
 import { observeMessageCount } from '../fixtures/personal-messages/observe-message-count';
 import { messageIds } from '../fixtures/chat-dialogs/empty-draft';
 import { withEmojiDraft } from '../fixtures/chat-map/emoji-draft';
+import { openPeerChatAtLatest } from '../fixtures/chat-dialogs/latest-history';
 
 test('RG-0229 Удалить один смайлик клавишей Backspace, сохранив текст', {
   tag: ['@regress', '@accounts-1'],
-}, async ({ page }, testInfo) => {
+}, async ({ page, baseURL }, testInfo) => {
+  if (!baseURL) throw Error('Не задан адрес тестового стенда.');
   const socket=observeMessageCount(page);
   await withEmojiDraft(page, testInfo, 'TEST_', async f => {
     await expect.poll(socket.live).toBe(true);
@@ -22,5 +24,5 @@ test('RG-0229 Удалить один смайлик клавишей Backspace,
       await expect.poll(async()=> (await messageIds(f.chat)).at(-1)).toBe(f.before.at(-1));
       expect(socket.sent()).toBe(previousCount);
     });
-  });
+  }, () => openPeerChatAtLatest(page, new URL(baseURL).origin));
 });

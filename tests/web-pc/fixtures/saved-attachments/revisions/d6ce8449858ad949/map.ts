@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { openPeerChat, assertSameChat, withTestCleanup } from '../../../chat';
+import { openPeerChat, assertSameChat, withTestCleanup, type PeerChat } from '../../../chat';
 import { openAttachmentMenu, menuOptionIn } from '../../../attachment-ui';
 import { observeMessageCount } from '../../../personal-messages/observe-message-count';
 import { messageIds, readHistory } from '../../../chat-dialogs/empty-draft';
@@ -41,12 +41,23 @@ async function frame(map: Locator) {
   }, sites);
 }
 
-export async function withMap(page: Page, testInfo: TestInfo, body: (m: Awaited<ReturnType<typeof mapTools>>) => Promise<void>) {
+export async function readMapFrame(map: Locator) {
+  let state: Awaited<ReturnType<typeof frame>> = null;
+  await expect.poll(async () => state = await frame(map), {
+    timeout: 20_000, message: 'Загружены улицы и координаты двух видимых перекрёстков Москвы',
+  }).not.toBeNull();
+  if (!state) throw Error('Видимый слой карты изменился при чтении.');
+  return state as NonNullable<Awaited<ReturnType<typeof frame>>>;
+}
+
+export async function withMap(page: Page, testInfo: TestInfo, body: (m: Awaited<ReturnType<typeof mapTools>>) => Promise<void>,
+  prepareHistory?: () => Promise<{ chat: PeerChat; before: string[] }>) {
   const socket = observeMessageCount(page);
-  const chat = await openPeerChat(page);
+  const prepared = prepareHistory ? await prepareHistory() : undefined;
+  const chat = prepared?.chat ?? await openPeerChat(page);
   await expect.poll(socket.live).toBe(true);
   const initialSent = socket.sent();
-  const baseline = await readHistory(chat);
+  const baseline = prepared?.before ?? await readHistory(chat);
   await page.context().setGeolocation({ latitude: 55.751244, longitude: 37.618423 });
   await page.context().grantPermissions(['geolocation'], { origin: new URL(page.url()).origin });
   const map = page.getByTestId('location-select-map');
@@ -79,12 +90,7 @@ async function mapTools(map: Locator, modal: Locator, sameHistory: () => Promise
   const minus = map.locator('.leaflet-control-zoom-out');
   await expect(marker).toBeVisible();
   await expect(confirm).toBeEnabled();
-  async function read() {
-    await expect.poll(() => frame(map), { timeout: 20_000, message: 'Загружены улицы и координаты двух видимых перекрёстков Москвы' }).not.toBeNull();
-    const state = await frame(map);
-    if (!state) throw Error('Видимый слой карты изменился при чтении.');
-    return state;
-  }
+  const read = () => readMapFrame(map);
   await read();
   async function pin() {
     const r = await marker.boundingBox();

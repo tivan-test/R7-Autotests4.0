@@ -1,7 +1,8 @@
 import { expect, type Page, type Locator, type TestInfo } from '@playwright/test';
-import { openPeerChat, withTestCleanup } from '../chat';
+import { openPeerChat, withTestCleanup, type PeerChat } from '../chat';
 import { stickerPicker, closePanel } from '../message-composer/sticker-picker';
 import { readHistory } from '../chat-dialogs/empty-draft';
+import { blankHistory } from '../personal-messages/private-text';
 
 export async function visibleRow(tabs: Locator) {
   return tabs.evaluate((element) => {
@@ -40,15 +41,26 @@ export async function visibleRow(tabs: Locator) {
 
 export async function withEmojiDraft(page: Page, testInfo: TestInfo, prefix: string,
   body: (f: { picker: ReturnType<typeof stickerPicker>; chat: Awaited<ReturnType<typeof openPeerChat>>;
-    before: string[]; choose(emoji: string): Promise<void> }) => Promise<void>) {
-  const chat = await openPeerChat(page);
-  const before = await readHistory(chat);
+    before: string[]; choose(emoji: string): Promise<void> }) => Promise<void>,
+  prepareHistory?: () => Promise<{ chat: PeerChat; before: string[] }>) {
+  const prepared = prepareHistory ? await prepareHistory() : undefined;
+  const chat = prepared?.chat ?? await openPeerChat(page);
+  const before = prepared?.before ?? await readHistory(chat);
   const picker = stickerPicker(chat);
   await withTestCleanup({ page, testInfo, cleanup: async () => {
-    if (await picker.root.isVisible()) await chat.input.click();
-    const value = (await chat.input.innerText()).trim();
-    if (value && ['', 'TEST_', 'TEST_😀', 'TEST_😀😉', '😀', '😉'].includes(value)) await chat.input.fill('');
-    await expect(chat.input).toHaveText('');
+    const failures: unknown[] = [];
+    for (const action of [async () => {
+      if (await picker.root.isVisible()) await blankHistory(chat.history);
+      await expect(picker.root).toBeHidden();
+    }, async () => {
+      const value = (await chat.input.innerText()).trim();
+      if (value && ['', 'TEST_', 'TEST_😀', 'TEST_😀😉', '😀', '😉'].includes(value)) await chat.input.fill('');
+      await expect(chat.input).toHaveText('');
+    }]) {
+      try { await action(); } catch (error) { failures.push(error); }
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, failures.map(String).join('\n'));
   } }, async () => {
     if (prefix) { await chat.input.fill(prefix); await chat.input.press('End'); }
     await picker.openSmiles();

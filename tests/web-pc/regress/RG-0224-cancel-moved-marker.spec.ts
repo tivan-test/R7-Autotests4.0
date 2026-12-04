@@ -2,10 +2,12 @@
 // Редакция: dc56dac342abf4dcc1e495694ef6dfb15f13bc8bf9bfe51ee523579435b208f2
 import { expect, test } from '@playwright/test';
 import { withMap } from '../fixtures/saved-attachments/revisions/d6ce8449858ad949/map';
+import { openPeerChatAtLatest } from '../fixtures/chat-dialogs/latest-history';
 
 test('RG-0224 Отменить выбор изменённой точки без отправки карточки', {
   tag: ['@regress', '@accounts-1'],
-}, async ({ page }, testInfo) => {
+}, async ({ page, baseURL }, testInfo) => {
+  if (!baseURL) throw Error('Не задан адрес тестового стенда.');
   await withMap(page, testInfo, async m => {
     await m.dragTo('varvarka');
     await test.step('1. Нажать «Отменить».', () => m.cancel.click());
@@ -14,5 +16,5 @@ test('RG-0224 Отменить выбор изменённой точки без
       await expect(m.modal).toBeHidden();
       await m.sameHistory();
     });
-  });
+  }, () => openPeerChatAtLatest(page, new URL(baseURL).origin));
 });

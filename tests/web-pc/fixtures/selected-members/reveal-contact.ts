@@ -10,29 +10,38 @@ export async function revealUnfilteredContact(form: Locator, search: Locator, ex
     return time;
   };
   // Use the browser's clipping calculation for both scrolling and acceptance.
-  const observe = (locator: Locator) => locator.evaluateAll(async (nodes, wait) => {
-    if (nodes.length !== 1) return null;
-    const node = nodes[0];
-    return new Promise<{
-      ratio: number; readable: boolean; uncovered: boolean;
-      bounds: { x: number; y: number; width: number; height: number };
-      visible: { x: number; y: number; width: number; height: number };
-    }>((resolve, reject) => {
-      const timer = setTimeout(() => { observer.disconnect(); reject(Error('Contact observation timed out.')); }, wait);
-      const observer = new IntersectionObserver(([entry]) => {
-        clearTimeout(timer); observer.disconnect();
-        const rect = (value: DOMRectReadOnly) => ({ x: value.x, y: value.y, width: value.width, height: value.height });
-        const area = entry.intersectionRect, style = getComputedStyle(node);
-        const hit = document.elementFromPoint(area.x + area.width / 2, area.y + area.height / 2);
-        const row = node.closest('[data-testid="contact-list-item"]');
-        resolve({ ratio: entry.intersectionRatio, bounds: rect(entry.boundingClientRect), visible: rect(entry.intersectionRect),
-          uncovered: area.width > 0 && area.height > 0 && (node.contains(hit) || !!hit && !!row && row.contains(hit) && hit.contains(node)),
-          readable: (style.overflowX === 'visible' || node.scrollWidth <= node.clientWidth) &&
-            (style.overflowY === 'visible' || node.scrollHeight <= node.clientHeight) });
-      });
-      observer.observe(node);
-    });
-  }, Math.min(1_000, remaining()));
+  const observe = async (locator: Locator) => {
+    for (;;) {
+      const value = await locator.evaluateAll(async (nodes, wait) => {
+        if (nodes.length !== 1) return null;
+        const node = nodes[0];
+        return new Promise<{
+          ratio: number; readable: boolean; uncovered: boolean;
+          bounds: { x: number; y: number; width: number; height: number };
+          visible: { x: number; y: number; width: number; height: number };
+        } | 'changed'>((resolve, reject) => {
+          const timer = setTimeout(() => { observer.disconnect(); reject(Error('Contact observation timed out.')); }, wait);
+          const observer = new IntersectionObserver(([entry]) => {
+            clearTimeout(timer); observer.disconnect();
+            if (!node.isConnected || entry.boundingClientRect.width <= 0 || entry.boundingClientRect.height <= 0) {
+              resolve('changed');
+              return;
+            }
+            const rect = (value: DOMRectReadOnly) => ({ x: value.x, y: value.y, width: value.width, height: value.height });
+            const area = entry.intersectionRect, style = getComputedStyle(node);
+            const hit = document.elementFromPoint(area.x + area.width / 2, area.y + area.height / 2);
+            const row = node.closest('[data-testid="contact-list-item"]');
+            resolve({ ratio: entry.intersectionRatio, bounds: rect(entry.boundingClientRect), visible: rect(entry.intersectionRect),
+              uncovered: area.width > 0 && area.height > 0 && (node.contains(hit) || !!hit && !!row && row.contains(hit) && hit.contains(node)),
+              readable: (style.overflowX === 'visible' || node.scrollWidth <= node.clientWidth) &&
+                (style.overflowY === 'visible' || node.scrollHeight <= node.clientHeight) });
+          });
+          observer.observe(node);
+        });
+      }, Math.min(1_000, remaining()));
+      if (value !== 'changed') return value;
+    }
+  };
   const revealed = (value: Awaited<ReturnType<typeof observe>>) => !!value && value.ratio >= 0.99 && value.readable && value.uncovered;
   const position = () => list.evaluateAll(nodes => {
     if (nodes.length !== 1) throw Error('The exact contact list is unavailable.');

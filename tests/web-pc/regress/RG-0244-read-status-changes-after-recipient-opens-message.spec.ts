@@ -4,15 +4,20 @@ import { messageSearch } from '../fixtures/group-notifications/group-management'
 import { readHistory } from '../fixtures/chat-dialogs/empty-draft';
 import { expect, test } from '@playwright/test';
 import { withPair } from '../fixtures/calls-and-stickers/call';
-import { openPeerChat, withNewText, secondChat } from '../fixtures/personal-messages/private-text';
+import { withNewText, secondChat } from '../fixtures/personal-messages/private-text';
+import { observeOwnSends } from '../fixtures/chat-map/confirmed-message';
+import { openPeerChatAtLatest } from '../fixtures/chat-dialogs/latest-history';
 
 test('RG-0244 Проверить смену отметки после прочтения', {
   tag: ['@regress', '@accounts-2'],
-}, async ({ page, browser }, testInfo) => {
+}, async ({ page, browser, baseURL }, testInfo) => {
+  if (!baseURL) throw Error('Не задан адрес тестового стенда.');
   await withPair(browser, page, async peer => {
     await peer.goto('/contacts');
     await expect(peer.getByTestId('users-search-input')).toBeVisible();
-    const chat = await openPeerChat(page);
+    const transport = observeOwnSends(page);
+    const { chat: latest } = await openPeerChatAtLatest(page, new URL(baseURL).origin);
+    const chat = { ...latest, transport };
     await withNewText(chat, testInfo, async f => {
       const sent = await f.send();
       const menu = page.getByTestId('context-menu').filter({ visible: true });

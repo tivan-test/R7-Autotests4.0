@@ -2147,7 +2147,7 @@
       "id": "RG-0221",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0221-pan-map-street-crossing.spec.ts",
-      "sourceSha256": "c75dcb26904d73becbcc2688c949deb0e73d075bef23e18e0e54db5bc30e4f4d",
+      "sourceSha256": "47d50c387ab5d4d919d19d2cb486b3c5d70e0142c231ec4b9ccbaffe9841af6a",
       "sourceUuid": "70eeabe3-8f2a-4052-a588-d0294182d010",
       "registryRowId": "581b2ebe-08fc-4508-a732-09185b806617"
     },
@@ -2163,7 +2163,7 @@
       "id": "RG-0223",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0223-marker-stays-on-public-landmark.spec.ts",
-      "sourceSha256": "97095b2ba6691c14f57cde41aca802b77bb1170508a2957b8a39085321f543bc",
+      "sourceSha256": "0f08970180f8fa4d5acd33d548365b385dc54b7567fcc08325eb0ffb2ca67499",
       "sourceUuid": "7415cf24-95f8-4c73-b2d0-4c858cdf7474",
       "registryRowId": "8f7fdd3b-fe94-4f74-8011-488ecbbb4649"
     },
@@ -2187,7 +2187,7 @@
       "id": "RG-0231",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0231-receive-public-map-point-at-sent-time.spec.ts",
-      "sourceSha256": "576e6d773b7ce0df60a35b8afc2e2e3cb166b04727139e36931dfb8808637ef2",
+      "sourceSha256": "48c4f31b4e6568d6ce3bc7935e170b32334698f100fee903c9d5c7a4b48a34ee",
       "sourceUuid": "57b82eee-318a-48b4-a91d-315a532d0b2a",
       "registryRowId": "065beb95-e4e0-4cba-9702-aa0bff54b643"
     },
@@ -2275,7 +2275,7 @@
       "id": "RG-0244",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0244-read-status-changes-after-recipient-opens-message.spec.ts",
-      "sourceSha256": "20afcbde00aebc2b1e8120b417f69c004d1095691cdfe40478c34acc3a77a221",
+      "sourceSha256": "13a699a4f55fad33c46f66ce749995ed9af74491c42fc45958a8c7ec9ccc92fa",
       "sourceUuid": "9d9e84d3-72bb-4991-b4f8-57f68b16e5ad",
       "registryRowId": "4e1e7ab7-2d66-4e91-b09f-e787ac4aba46"
     },

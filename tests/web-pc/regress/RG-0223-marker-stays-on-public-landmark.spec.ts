@@ -11,10 +11,15 @@ test('RG-0223 Положение метки после изменения мас
     const address = await test.step('2. Записать его.', () => m.address.innerText());
     const before = await m.read();
     await test.step('3. Нажать «+», затем «−», чтобы вернуться к прежнему масштабу.', async () => {
+      // Техдолг: .leaflet-map-pane; проверен: уникален и работает; завершение анимации штатной панели Leaflet.
+      const pane = m.map.locator('.leaflet-map-pane');
+      const idle = () => pane.evaluateAll(nodes => nodes.length === 1 && !nodes[0].classList.contains('leaflet-zoom-anim'));
       await m.plus.click();
       await expect.poll(async () => (await m.read()).z).toBe(before.z+1);
+      await expect.poll(idle).toBe(true);
       await m.minus.click();
       await expect.poll(async () => (await m.read()).z).toBe(before.z);
+      await expect.poll(idle).toBe(true);
     });
     await test.step('4. Сравнить адрес и положение метки относительно ориентира с исходными.', async () => {
       // Ожидание 1: После шага 4 после возврата масштаба адрес прежний и метка указывает на тот же ориентир.

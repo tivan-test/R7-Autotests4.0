@@ -5,13 +5,14 @@ import { visiblePayload } from '../fixtures/channels/visible-message-payload';
 import { expect, test } from '@playwright/test';
 import { withPublicPoint, sameLandmark } from '../fixtures/chat-map/public-map-point';
 import { withPair } from '../fixtures/calls-and-stickers/call';
-import { peerView } from '../fixtures/chat-map/new-private-message';
+import { latestPeerHistory } from '../fixtures/personal-messages/latest-peer-history';
 
 test('RG-0231 Получение точки на карте у П2', {
   tag: ['@regress', '@accounts-2'],
-}, async ({ page, browser }, testInfo) => {
+}, async ({ page, browser, baseURL }, testInfo) => {
+  if (!baseURL) throw Error('Не задан адрес тестового стенда.');
   await withPair(browser, page, async peer => {
-    const history = await peerView(peer);
+    const history = await latestPeerHistory(peer, new URL(baseURL).origin);
     await withPublicPoint(page, testInfo, async f => {
       await f.send();
       const own = await f.identify();

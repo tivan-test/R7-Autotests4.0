@@ -15,7 +15,13 @@ test('RG-0221 Перемещение карты перетаскиванием',
       const free = await m.map.evaluate((el, p) => !!document.elementFromPoint(p.x,p.y)?.closest('.leaflet-tile-pane,.leaflet-container') && !document.elementFromPoint(p.x,p.y)?.closest('button,a,.leaflet-marker-icon,.leaflet-control'), {x,y});
       expect(free).toBe(true);
       await page.mouse.move(x,y); await page.mouse.down();
-      await page.mouse.move(x+before.width/3,y, {steps:25});
+      // Move over real animation frames and slow down at the endpoint before releasing.
+      // Synchronous mouse events otherwise become a high-speed inertial fling in Leaflet.
+      for (let frame = 1; frame <= 22; frame++) {
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+        const progress = 1 - (1 - frame / 22) ** 2;
+        await page.mouse.move(x + before.width / 3 * progress, y);
+      }
     });
     await test.step('3. Отпустить указатель.', () => page.mouse.up());
     await test.step('4. Посмотреть на тот же ориентир.', async () => {

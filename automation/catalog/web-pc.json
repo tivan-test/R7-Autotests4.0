@@ -2275,7 +2275,7 @@
       "id": "RG-0244",
       "role": "regress",
       "file": "tests/web-pc/regress/RG-0244-read-status-changes-after-recipient-opens-message.spec.ts",
-      "sourceSha256": "e6e0934c3d0a3bd97f2354b43dffb24684548852972909a3fa1ce0206fa57898",
+      "sourceSha256": "f2008d041e4bd153ed69bbbda79f553e65bb2c030eb68291e5814622a0205c94",
       "sourceUuid": "9d9e84d3-72bb-4991-b4f8-57f68b16e5ad",
       "registryRowId": "4e1e7ab7-2d66-4e91-b09f-e787ac4aba46"
     },

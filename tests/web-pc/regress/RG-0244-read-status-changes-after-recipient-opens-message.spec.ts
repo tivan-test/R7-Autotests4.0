@@ -64,7 +64,7 @@ test('RG-0244 Проверить смену отметки после прочт
         await expect(received.getByTestId('message-text')).toBeVisible();
         await expect(received.getByTestId('message-text')).toContainText(f.text);
         // The menu captures a label when opened; finish observing the read receipt first.
-        const readMark = sent.getByTestId('message-status-read');
+        const readMark = sent.getByTestId('message-status-read').filter({ visible: true });
         await expect(readMark).toBeVisible();
         await expect(readMark).toHaveAttribute('data-state', 'read');
       });

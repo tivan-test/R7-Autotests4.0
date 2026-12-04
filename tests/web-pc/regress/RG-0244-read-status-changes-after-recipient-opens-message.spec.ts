@@ -63,6 +63,10 @@ test('RG-0244 Проверить смену отметки после прочт
         await expect(received).toHaveClass(/\bincoming__/);
         await expect(received.getByTestId('message-text')).toBeVisible();
         await expect(received.getByTestId('message-text')).toContainText(f.text);
+        // The menu captures a label when opened; finish observing the read receipt first.
+        const readMark = sent.getByTestId('message-status-read');
+        await expect(readMark).toBeVisible();
+        await expect(readMark).toHaveAttribute('data-state', 'read');
       });
       await test.step('2. П1 снова открыть меню того же сообщения.', async () => {
         await sent.getByTestId('message-bubble').click({ button: 'right' });

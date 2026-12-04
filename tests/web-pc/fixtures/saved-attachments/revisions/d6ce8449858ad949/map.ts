@@ -16,7 +16,19 @@ export function distance(a: XY, b: XY) { return Math.hypot(a.x - b.x, a.y - b.y)
 async function frame(map: Locator) {
   return map.evaluate((el, landmarks) => {
     const rect = el.getBoundingClientRect(), cx = rect.left+rect.width/2, cy = rect.top+rect.height/2;
-    const tiles = [...el.querySelectorAll<HTMLImageElement>('img.leaflet-tile-loaded')].filter(tile => {
+    // Leaflet keeps decoded old levels underneath the current one while tiles load.
+    // Its _updateLevels gives the current level the unique highest z-index, also on zoom-out.
+    const layers = [...el.querySelectorAll<HTMLElement>('.leaflet-tile-pane > .leaflet-layer')].filter(layer =>
+      layer.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+    if (layers.length !== 1) return null;
+    const levels = [...layers[0].children].filter((level): level is HTMLElement =>
+      level instanceof HTMLElement && level.classList.contains('leaflet-tile-container'));
+    const priorities = levels.map(level => Number(getComputedStyle(level).zIndex));
+    if (!levels.length || priorities.some(priority => !Number.isFinite(priority))) return null;
+    const highest = Math.max(...priorities);
+    const active = levels.filter((_, index) => priorities[index] === highest);
+    if (active.length !== 1 || !active[0].checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+    const tiles = [...active[0].querySelectorAll<HTMLImageElement>('img.leaflet-tile-loaded')].filter(tile => {
       const r = tile.getBoundingClientRect();
       return tile.complete && tile.naturalWidth > 0 && tile.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && r.width > 0 && r.height > 0;
     });

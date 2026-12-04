@@ -10,12 +10,12 @@ test('RG-0147 Очистить поиск участников группы и �
 }, async ({ page, browser }, testInfo) => {
   await withMembers(page,testInfo,browser,2,async (f) => {
     const p2=participantName(2);
-    await revealUnfilteredContact(f.form, f.search, f.nameRow(p2));
+    await revealUnfilteredContact(f.form, f.search, p2);
     await f.search.fill(missing); await expectNoMatchingContacts(f.form);
     await test.step('1. Нажать крестик в поле поиска.', async () => {
       await f.form.getByTestId('add-participants-search-clear-button').click();
       // Ожидание 1: После шага 1 поле очищено, снова отображается список контактов.
-      await expect(f.search).toHaveValue(''); await revealUnfilteredContact(f.form, f.search, f.nameRow(p2));
+      await expect(f.search).toHaveValue(''); await revealUnfilteredContact(f.form, f.search, p2);
     });
   });
 });
